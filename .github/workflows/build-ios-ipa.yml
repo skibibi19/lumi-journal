@@ -59,16 +59,24 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             ONLY_ACTIVE_ARCH=NO
 
+      - name: Read app version
+        id: app_ver
+        working-directory: lumi-mobile
+        run: |
+          VER=$(node -p "require('./app.json').expo.version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building Lumi v$VER"
+
       - name: Package unsigned IPA
         working-directory: lumi-mobile/ios
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/*.app Payload/
-          zip -r ../../Lumi-unsigned.ipa Payload
+          zip -r "../../Lumi-v${{ steps.app_ver.outputs.version }}-unsigned.ipa" Payload
 
-      - name: Upload Lumi-unsigned.ipa artifact
+      - name: Upload versioned unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lumi-unsigned-ipa
-          path: Lumi-unsigned.ipa
+          name: Lumi-v${{ steps.app_ver.outputs.version }}-unsigned-ipa
+          path: Lumi-v${{ steps.app_ver.outputs.version }}-unsigned.ipa
           retention-days: 14

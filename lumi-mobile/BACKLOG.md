@@ -15,5 +15,5 @@
 - [x] **Theme / Giao diện:** Thêm 5 giao diện UI tự chọn trực tiếp trong Cài đặt (`Field Instrument`, `Tokyo Risograph`, `OLED Night`, `Atelier Sage`, `Pure Minimal`).
 
 ## Lịch sử build
-- `2026-12-28` — Run #2 (`4e2b5d1`) — `Lumi-unsigned.ipa` (14.4 MB) build thành công trên `macos-26` + Supabase `lumi-journal`.
-- `2026-12-28` — Backlog batch #1 hoàn tất — sẵn sàng push & build Run #3 (`Lumi-unsigned.ipa`).
+- `2026-12-28` — **v1.0.0** (Run #2, `4e2b5d1`) — `Lumi-unsigned.ipa` (14.4 MB) build thành công trên `macos-26` + Supabase `lumi-journal`.
+- `2026-12-28` — **v1.1.0** (Run #3) — 5 giao diện UI, icon nghệ thuật mới, macro %, auth success UX, fix bug AI tên món cũ, xóa tài khoản + Privacy Policy (`Lumi-v1.1.0-unsigned.ipa`).
