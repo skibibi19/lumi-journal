@@ -5,6 +5,9 @@ lumi-mobile/node_modules/
 # Build outputs & deploy archives
 dist/
 lumi-netlify-deploy.zip
+Lumi-unsigned-ipa.zip
+Lumi-unsigned-ipa/
+*.ipa
 lumi-mobile/.expo/
 lumi-mobile/dist/
 lumi-mobile/web-build/
