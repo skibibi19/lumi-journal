@@ -13,7 +13,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { getSupabaseClient } from '../lib/supabase';
-import { COLORS, DISPLAY, MONO, SANS } from '../theme';
+import { COLORS, DISPLAY, MONO, SANS, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from './ArtElements';
 
 interface AuthModalProps {
@@ -27,6 +27,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onAuthed,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -114,11 +116,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         style={styles.backdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { backgroundColor: tc.surface, borderColor: tc.line }]}>
           <View style={styles.top}>
-            <TapeLabel text="ACCESS // AUTH" bg={COLORS.volt} color={COLORS.ink} />
-            <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={18} color={COLORS.ink} />
+            <TapeLabel text="ACCESS // AUTH" bg={tc.volt} color={tc.onVolt} />
+            <Pressable
+              onPress={onClose}
+              style={[styles.closeBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+            >
+              <Ionicons name="close" size={18} color={tc.ink} />
             </Pressable>
           </View>
 
@@ -149,25 +154,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </View>
           ) : (
             <>
-              <Text style={styles.title}>
+              <Text style={[styles.title, { color: tc.ink }]}>
                 {mode === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản mới'}
               </Text>
-              <Text style={styles.sub}>
+              <Text style={[styles.sub, { color: tc.inkSecondary }]}>
                 Đồng bộ ảnh Instant, calo và nhật ký giữa iPhone & máy tính.
               </Text>
 
-              <View style={styles.switchRow}>
+              <View style={[styles.switchRow, { backgroundColor: tc.bg, borderColor: tc.line }]}>
                 <Pressable
                   onPress={() => {
                     setMode('login');
                     setMsg(null);
                   }}
-                  style={[styles.switchBtn, mode === 'login' && styles.switchActive]}
+                  style={[styles.switchBtn, mode === 'login' && { backgroundColor: tc.darkPlate }]}
                 >
                   <Text
                     style={[
                       styles.switchTxt,
-                      mode === 'login' && { color: COLORS.volt },
+                      { color: mode === 'login' ? tc.volt : tc.ink },
                     ]}
                   >
                     ĐĂNG NHẬP
@@ -178,12 +183,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     setMode('signup');
                     setMsg(null);
                   }}
-                  style={[styles.switchBtn, mode === 'signup' && styles.switchActive]}
+                  style={[styles.switchBtn, mode === 'signup' && { backgroundColor: tc.darkPlate }]}
                 >
                   <Text
                     style={[
                       styles.switchTxt,
-                      mode === 'signup' && { color: COLORS.volt },
+                      { color: mode === 'signup' ? tc.volt : tc.ink },
                     ]}
                   >
                     ĐĂNG KÝ
@@ -196,8 +201,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={name}
                   onChangeText={setName}
                   placeholder="Tên hiển thị"
-                  placeholderTextColor={COLORS.inkTertiary}
-                  style={styles.input}
+                  placeholderTextColor={tc.inkTertiary}
+                  style={[styles.input, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
                 />
               )}
 
@@ -205,20 +210,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={email}
                 onChangeText={setEmail}
                 placeholder="Email"
-                placeholderTextColor={COLORS.inkTertiary}
+                placeholderTextColor={tc.inkTertiary}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                style={styles.input}
+                style={[styles.input, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
               />
 
               <TextInput
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Mật khẩu (tối thiểu 6 ký tự)"
-                placeholderTextColor={COLORS.inkTertiary}
+                placeholderTextColor={tc.inkTertiary}
                 secureTextEntry
-                style={styles.input}
+                style={[styles.input, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
               />
 
               {msg && (

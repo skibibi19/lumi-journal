@@ -132,14 +132,15 @@ export const AIScreen: React.FC<AIScreenProps> = ({
               style={[
                 styles.statusBadge,
                 {
-                  backgroundColor: hasLiveKey ? COLORS.successSoft : COLORS.warnSoft,
+                  backgroundColor: hasLiveKey ? tc.volt : tc.surfaceAlt,
+                  borderColor: tc.line,
                 },
               ]}
             >
               <Text
                 style={[
                   styles.statusText,
-                  { color: hasLiveKey ? COLORS.successText : COLORS.warnText },
+                  { color: hasLiveKey ? tc.onVolt : tc.ink },
                 ]}
               >
                 {hasLiveKey ? '● LINKED' : '○ OFFLINE'}
@@ -152,16 +153,16 @@ export const AIScreen: React.FC<AIScreenProps> = ({
                   { text: 'Xóa', style: 'destructive', onPress: onClearChats },
                 ]);
               }}
-              style={styles.clearBtn}
+              style={[styles.clearBtn, { backgroundColor: tc.surface, borderColor: tc.line }]}
             >
-              <Ionicons name="trash-outline" size={16} color={COLORS.inkTertiary} />
+              <Ionicons name="trash-outline" size={16} color={tc.inkSecondary} />
             </Pressable>
           </View>
         </View>
 
         {/* Mode selector + context switch */}
         <View style={styles.controlsRow}>
-          <View style={styles.modeBar}>
+          <View style={[styles.modeBar, { backgroundColor: tc.surface, borderColor: tc.line }]}>
             {(
               [
                 { key: 'standard', label: 'Nhanh', icon: 'sparkles-outline' },
@@ -178,14 +179,19 @@ export const AIScreen: React.FC<AIScreenProps> = ({
                     animateLayout();
                     setMode(m.key);
                   }}
-                  style={[styles.modePill, active && styles.modePillActive]}
+                  style={[styles.modePill, active && { backgroundColor: tc.volt }]}
                 >
                   <Ionicons
                     name={m.icon}
                     size={14}
-                    color={active ? COLORS.ink : COLORS.inkSecondary}
+                    color={active ? tc.onVolt : tc.inkSecondary}
                   />
-                  <Text style={[styles.modeText, active && styles.modeTextActive]}>
+                  <Text
+                    style={[
+                      styles.modeText,
+                      { color: active ? tc.onVolt : tc.inkSecondary },
+                    ]}
+                  >
                     {m.label}
                   </Text>
                 </Pressable>
@@ -194,11 +200,11 @@ export const AIScreen: React.FC<AIScreenProps> = ({
           </View>
 
           <View style={styles.ctxSwitch}>
-            <Text style={styles.ctxLabel}>Đọc dữ liệu</Text>
+            <Text style={[styles.ctxLabel, { color: tc.inkSecondary }]}>Đọc dữ liệu</Text>
             <Switch
               value={includeContext}
               onValueChange={setIncludeContext}
-              trackColor={{ false: '#E5E5EA', true: COLORS.blue }}
+              trackColor={{ false: tc.surfaceAlt, true: tc.cobalt }}
               style={{ transform: [{ scale: 0.78 }] }}
             />
           </View>
@@ -220,27 +226,35 @@ export const AIScreen: React.FC<AIScreenProps> = ({
                 offsetY={8}
                 style={[styles.bubbleRow, { justifyContent: isUser ? 'flex-end' : 'flex-start' }]}
               >
-                <View style={[styles.bubble, isUser ? styles.userBubble : styles.aiBubble]}>
+                <View
+                  style={[
+                    styles.bubble,
+                    { borderColor: tc.line },
+                    isUser
+                      ? { backgroundColor: tc.cobalt }
+                      : { backgroundColor: tc.bg },
+                  ]}
+                >
                   {isUser ? (
                     <Text style={styles.userText}>{msg.content}</Text>
                   ) : (
-                    <RichText text={msg.content} />
+                    <RichText text={msg.content} color={tc.ink} />
                   )}
 
                   {msg.sources && msg.sources.length > 0 && (
-                    <View style={styles.sourcesWrap}>
-                      <Text style={styles.sourcesLabel}>NGUỒN THAM KHẢO</Text>
+                    <View style={[styles.sourcesWrap, { borderTopColor: tc.line }]}>
+                      <Text style={[styles.sourcesLabel, { color: tc.inkSecondary }]}>NGUỒN THAM KHẢO</Text>
                       <View style={styles.sourcesList}>
                         {msg.sources.slice(0, 4).map((s, idx) => (
                           <Pressable
                             key={idx}
                             onPress={() => Linking.openURL(s.uri)}
-                            style={styles.sourceChip}
+                            style={[styles.sourceChip, { backgroundColor: tc.surface, borderColor: tc.line }]}
                           >
-                            <Text style={styles.sourceText} numberOfLines={1}>
+                            <Text style={[styles.sourceText, { color: tc.cobalt }]} numberOfLines={1}>
                               {s.title}
                             </Text>
-                            <Ionicons name="open-outline" size={11} color={COLORS.blue} />
+                            <Ionicons name="open-outline" size={11} color={tc.cobalt} />
                           </Pressable>
                         ))}
                       </View>
@@ -278,9 +292,9 @@ export const AIScreen: React.FC<AIScreenProps> = ({
             <Pressable
               key={s}
               onPress={() => sendPrompt(s)}
-              style={styles.sugPill}
+              style={[styles.sugPill, { backgroundColor: tc.surface, borderColor: tc.line }]}
             >
-              <Text style={styles.sugText}>{s}</Text>
+              <Text style={[styles.sugText, { color: tc.ink }]}>{s}</Text>
             </Pressable>
           ))}
         </ScrollView>

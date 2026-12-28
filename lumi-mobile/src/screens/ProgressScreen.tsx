@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -63,8 +63,14 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   const [metric, setMetric] = useState<MetricTab>('calories');
 
   const todayKey = formatDateKey(new Date());
-  const [stepsInput, setStepsInput] = useState(String(stepsMap[todayKey] ?? 0));
+  const todayStepsValue = stepsMap[todayKey] ?? 0;
+  const [stepsInput, setStepsInput] = useState(String(todayStepsValue));
   const [readingStepsAI, setReadingStepsAI] = useState(false);
+
+  // Keep input synced when steps update from cloud pull or date rollover
+  useEffect(() => {
+    setStepsInput(String(todayStepsValue));
+  }, [todayStepsValue, todayKey]);
 
   const dayStats = useMemo(() => {
     const keys = Array.from({ length: period }, (_, i) =>
@@ -351,8 +357,8 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                 style={[
                   styles.metricKey,
                   {
-                    backgroundColor: active ? tc.ink : tc.bg,
-                    borderColor: tc.line,
+                    backgroundColor: active ? tc.darkPlate : tc.bg,
+                    borderColor: active ? tc.volt : tc.line,
                   },
                 ]}
               >

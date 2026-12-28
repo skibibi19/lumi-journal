@@ -182,9 +182,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         ))}
       </View>
 
-      {/* Tactile Hardware Key Triggers */}
+      {/* Tactile Hardware Key Triggers (aligned single-line row) */}
       <View style={styles.actionRow}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1.08 }}>
           <HardwareKey
             shadowColor={tc.line}
             onPress={() => {
@@ -193,11 +193,11 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             }}
             style={[styles.hwBtn, { backgroundColor: tc.signal, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="add" size={16} color={tc.onSignal} />
-            <Text style={[styles.hwBtnTxt, { color: tc.onSignal }]}>MÓN ĂN</Text>
+            <Ionicons name="add" size={15} color={tc.onSignal} />
+            <Text style={[styles.hwBtnTxt, { color: tc.onSignal }]} numberOfLines={1}>MÓN ĂN</Text>
           </HardwareKey>
         </View>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 0.92 }}>
           <HardwareKey
             shadowColor={tc.line}
             onPress={() => {
@@ -206,11 +206,11 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             }}
             style={[styles.hwBtn, { backgroundColor: tc.volt, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="flash-outline" size={15} color={tc.onVolt} />
-            <Text style={[styles.hwBtnTxt, { color: tc.onVolt }]}>TẬP LUYỆN</Text>
+            <Ionicons name="flash-outline" size={14} color={tc.onVolt} />
+            <Text style={[styles.hwBtnTxt, { color: tc.onVolt }]} numberOfLines={1}>TẬP</Text>
           </HardwareKey>
         </View>
-        <View style={{ flex: 0.9 }}>
+        <View style={{ flex: 0.95 }}>
           <HardwareKey
             shadowColor={tc.line}
             onPress={() => {
@@ -219,8 +219,8 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             }}
             style={[styles.hwBtn, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="aperture-outline" size={15} color={tc.ink} />
-            <Text style={[styles.hwBtnTxt, { color: tc.ink }]}>35MM</Text>
+            <Ionicons name="aperture-outline" size={14} color={tc.ink} />
+            <Text style={[styles.hwBtnTxt, { color: tc.ink }]} numberOfLines={1}>35MM</Text>
           </HardwareKey>
         </View>
         <View style={{ flex: 0.78 }}>
@@ -232,8 +232,8 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             }}
             style={[styles.hwBtn, { backgroundColor: tc.cobalt, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="terminal-outline" size={15} color="#FFF" />
-            <Text style={[styles.hwBtnTxt, { color: '#FFF' }]}>AI</Text>
+            <Ionicons name="terminal-outline" size={14} color="#FFF" />
+            <Text style={[styles.hwBtnTxt, { color: '#FFF' }]} numberOfLines={1}>AI</Text>
           </HardwareKey>
         </View>
       </View>
@@ -316,10 +316,10 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       </View>
 
       {dayEntries.length === 0 ? (
-        <View style={styles.emptyBox}>
-          <Text style={styles.emptyCode}>[ 00 // EMPTY ]</Text>
-          <Text style={styles.emptySub}>
-            Bấm MÓN ĂN hoặc CHỤP 35MM để ghi bản ghi đầu tiên.
+        <View style={[styles.emptyBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+          <Text style={[styles.emptyCode, { color: tc.ink }]}>[ 00 // EMPTY ]</Text>
+          <Text style={[styles.emptySub, { color: tc.inkSecondary }]}>
+            Bấm MÓN ĂN, TẬP hoặc 35MM để ghi bản ghi đầu tiên.
           </Text>
         </View>
       ) : (
@@ -504,9 +504,9 @@ const styles = StyleSheet.create({
   },
   hwBtnTxt: {
     fontFamily: MONO,
-    fontSize: 11.5,
+    fontSize: 10.5,
     fontWeight: '700',
-    letterSpacing: 0.6,
+    letterSpacing: 0.4,
     color: COLORS.ink,
   },
 

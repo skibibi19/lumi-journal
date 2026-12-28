@@ -28,7 +28,7 @@ import {
   type SportType,
 } from '../types';
 import { estimateMealWithAI, estimateWorkoutWithAI } from '../lib/aiService';
-import { COLORS } from '../theme';
+import { COLORS, useTheme } from '../theme';
 import { animateLayout } from './AppleMotion';
 
 interface CaptureModalProps {
@@ -48,6 +48,8 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const [type, setType] = useState<EntryType>(initialType);
   const [title, setTitle] = useState('');
   const [portionDescription, setPortionDescription] = useState('');
@@ -304,23 +306,43 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      <View
+        style={
+          Platform.OS === 'web'
+            ? { flex: 1, backgroundColor: '#191918', alignItems: 'center' }
+            : { flex: 1 }
+        }
+      >
+      <SafeAreaView
+        style={[
+          styles.root,
+          { backgroundColor: tc.bg },
+          Platform.OS === 'web' && {
+            width: '100%',
+            maxWidth: 430,
+            borderLeftWidth: 2,
+            borderRightWidth: 2,
+            borderColor: '#3A3A36',
+          },
+        ]}
+        edges={['top', 'bottom']}
+      >
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           {/* Sheet Header */}
-          <View style={styles.header}>
-            <View style={styles.segment}>
+          <View style={[styles.header, { backgroundColor: tc.surface, borderBottomColor: tc.line }]}>
+            <View style={[styles.segment, { backgroundColor: tc.bg, borderColor: tc.line }]}>
               <Pressable
                 onPress={() => {
                   Haptics.selectionAsync();
                   animateLayout();
                   setType('meal');
                 }}
-                style={[styles.segBtn, type === 'meal' && styles.segBtnActive]}
+                style={[styles.segBtn, type === 'meal' && { backgroundColor: tc.volt }]}
               >
-                <Text style={[styles.segText, type === 'meal' && styles.segTextActive]}>
+                <Text style={[styles.segText, { color: type === 'meal' ? tc.onVolt : tc.inkSecondary }]}>
                   Món ăn
                 </Text>
               </Pressable>
@@ -330,9 +352,9 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                   animateLayout();
                   setType('workout');
                 }}
-                style={[styles.segBtn, type === 'workout' && styles.segBtnActive]}
+                style={[styles.segBtn, type === 'workout' && { backgroundColor: tc.volt }]}
               >
-                <Text style={[styles.segText, type === 'workout' && styles.segTextActive]}>
+                <Text style={[styles.segText, { color: type === 'workout' ? tc.onVolt : tc.inkSecondary }]}>
                   Tập luyện
                 </Text>
               </Pressable>
@@ -342,15 +364,19 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                   animateLayout();
                   setType('moment');
                 }}
-                style={[styles.segBtn, type === 'moment' && styles.segBtnActive]}
+                style={[styles.segBtn, type === 'moment' && { backgroundColor: tc.volt }]}
               >
-                <Text style={[styles.segText, type === 'moment' && styles.segTextActive]}>
+                <Text style={[styles.segText, { color: type === 'moment' ? tc.onVolt : tc.inkSecondary }]}>
                   Khoảnh khắc
                 </Text>
               </Pressable>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
-              <Ionicons name="close" size={20} color={COLORS.inkSecondary} />
+            <Pressable
+              onPress={onClose}
+              style={[styles.closeBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={20} color={tc.ink} />
             </Pressable>
           </View>
 
@@ -404,24 +430,24 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
               <View style={styles.photoActions}>
                 <Pressable
                   onPress={() => pickPhoto(true)}
-                  style={styles.camBtnPrimary}
+                  style={[styles.camBtnPrimary, { backgroundColor: tc.signal, borderColor: tc.line }]}
                 >
-                  <Ionicons name="camera" size={16} color="#FFF" />
-                  <Text style={styles.camBtnPrimaryText}>Mở camera</Text>
+                  <Ionicons name="camera" size={16} color={tc.onSignal} />
+                  <Text style={[styles.camBtnPrimaryText, { color: tc.onSignal }]}>Mở camera</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => pickPhoto(false)}
-                  style={styles.camBtnSecondary}
+                  style={[styles.camBtnSecondary, { backgroundColor: tc.surface, borderColor: tc.line }]}
                 >
-                  <Ionicons name="images-outline" size={16} color={COLORS.ink} />
-                  <Text style={styles.camBtnSecondaryText}>Chọn ảnh</Text>
+                  <Ionicons name="images-outline" size={16} color={tc.ink} />
+                  <Text style={[styles.camBtnSecondaryText, { color: tc.ink }]}>Chọn ảnh</Text>
                 </Pressable>
               </View>
             </View>
 
             {/* (1) Title + (2) Meal description / portion + AI button */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>
+              <Text style={[styles.label, { color: tc.ink }]}>
                 {type === 'meal'
                   ? '1. Tên món ăn'
                   : type === 'workout'
@@ -441,8 +467,8 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                       ? 'VD: Chạy sáng 5km, Bơi tự do 1000m...'
                       : 'VD: Ly cà phê buổi chiều...'
                 }
-                placeholderTextColor={COLORS.inkTertiary}
-                style={styles.input}
+                placeholderTextColor={tc.inkTertiary}
+                style={[styles.input, { backgroundColor: tc.surface, borderColor: tc.line, color: tc.ink }]}
               />
             </View>
 
@@ -458,14 +484,19 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                           Haptics.selectionAsync();
                           setSport(sp);
                         }}
-                        style={[styles.mealPill, active && styles.mealPillActive]}
+                        style={[
+                          styles.mealPill,
+                          {
+                            backgroundColor: active ? tc.darkPlate : tc.surface,
+                            borderColor: tc.line,
+                          },
+                        ]}
                       >
                         <Text style={{ fontSize: 15 }}>{SPORT_META[sp].icon}</Text>
                         <Text
                           style={[
                             styles.mealPillText,
-                            { fontSize: 10 },
-                            active && { color: '#FFF' },
+                            { fontSize: 10, color: active ? tc.volt : tc.ink },
                           ]}
                         >
                           {SPORT_META[sp].short}
@@ -478,86 +509,94 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                 <Pressable
                   onPress={handleAIWorkout}
                   disabled={estimating}
-                  style={[styles.aiFullBtn, estimating && { opacity: 0.65 }]}
+                  style={[
+                    styles.aiFullBtn,
+                    { backgroundColor: tc.volt, borderColor: tc.line },
+                    estimating && { opacity: 0.65 },
+                  ]}
                 >
                   {estimating ? (
-                    <ActivityIndicator size="small" color={COLORS.ink} />
+                    <ActivityIndicator size="small" color={tc.onVolt} />
                   ) : (
                     <>
-                      <Ionicons name="scan-outline" size={16} color={COLORS.ink} />
-                      <Text style={styles.aiBtnText}>
+                      <Ionicons name="scan-outline" size={16} color={tc.onVolt} />
+                      <Text style={[styles.aiBtnText, { color: tc.onVolt }]}>
                         AI đọc thông số từ ảnh Garmin / Strava
                       </Text>
                     </>
                   )}
                 </Pressable>
-                {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+                {notice ? (
+                  <Text style={[styles.notice, { backgroundColor: tc.surface, color: tc.ink, borderColor: tc.cobalt }]}>
+                    {notice}
+                  </Text>
+                ) : null}
 
                 <View style={styles.macroGrid}>
-                  <View style={styles.macroBox}>
-                    <Text style={styles.macroLabel}>Thời gian (phút)</Text>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.inkSecondary }]}>Thời gian (phút)</Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={durationMin}
                       onChangeText={setDurationMin}
-                      style={styles.macroInput}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
-                  <View style={styles.macroBox}>
-                    <Text style={styles.macroLabel}>Cự ly (km)</Text>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.inkSecondary }]}>Cự ly (km)</Text>
                     <TextInput
                       keyboardType="decimal-pad"
                       value={distanceKm}
                       onChangeText={setDistanceKm}
                       placeholder="VD: 5.0"
-                      placeholderTextColor={COLORS.inkTertiary}
-                      style={styles.macroInput}
+                      placeholderTextColor={tc.inkTertiary}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
-                  <View style={[styles.macroBox, { backgroundColor: COLORS.calorieSoft }]}>
-                    <Text style={[styles.macroLabel, { color: COLORS.calorieText }]}>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surfaceAlt, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.signal }]}>
                       Calo đốt
                     </Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={caloriesBurned}
                       onChangeText={setCaloriesBurned}
-                      style={styles.macroInput}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
                 </View>
 
                 <View style={styles.macroGrid}>
-                  <View style={styles.macroBox}>
-                    <Text style={styles.macroLabel}>Pace</Text>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.inkSecondary }]}>Pace</Text>
                     <TextInput
                       value={pace}
                       onChangeText={setPace}
                       placeholder={SPORT_META[sport].paceHint}
-                      placeholderTextColor={COLORS.inkTertiary}
-                      style={[styles.macroInput, { fontSize: 14 }]}
+                      placeholderTextColor={tc.inkTertiary}
+                      style={[styles.macroInput, { fontSize: 14, color: tc.ink }]}
                     />
                   </View>
-                  <View style={styles.macroBox}>
-                    <Text style={styles.macroLabel}>HR TB (bpm)</Text>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.inkSecondary }]}>HR TB (bpm)</Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={avgHr}
                       onChangeText={setAvgHr}
                       placeholder="148"
-                      placeholderTextColor={COLORS.inkTertiary}
-                      style={styles.macroInput}
+                      placeholderTextColor={tc.inkTertiary}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
-                  <View style={styles.macroBox}>
-                    <Text style={styles.macroLabel}>HR Max</Text>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.inkSecondary }]}>HR Max</Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={maxHr}
                       onChangeText={setMaxHr}
                       placeholder="172"
-                      placeholderTextColor={COLORS.inkTertiary}
-                      style={styles.macroInput}
+                      placeholderTextColor={tc.inkTertiary}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
                 </View>
@@ -570,30 +609,34 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
             {type === 'meal' && (
               <View style={styles.fieldGroup}>
                 <View style={styles.descLabelRow}>
-                  <Text style={styles.label}>
+                  <Text style={[styles.label, { color: tc.ink }]}>
                     2. Mô tả / định lượng (AI ưu tiên tính theo)
                   </Text>
-                  <Text style={styles.optionalTag}>Tùy chọn</Text>
+                  <Text style={[styles.optionalTag, { color: tc.inkTertiary }]}>Tùy chọn</Text>
                 </View>
                 <TextInput
                   value={portionDescription}
                   onChangeText={setPortionDescription}
                   multiline
                   placeholder="VD: 300g cơm trắng và 350g thịt bò kho (bỏ trống nếu muốn AI tự đoán theo ảnh)"
-                  placeholderTextColor={COLORS.inkTertiary}
-                  style={[styles.input, styles.descArea]}
+                  placeholderTextColor={tc.inkTertiary}
+                  style={[styles.input, styles.descArea, { backgroundColor: tc.surface, borderColor: tc.line, color: tc.ink }]}
                 />
                 <Pressable
                   onPress={handleAIEstimate}
                   disabled={estimating}
-                  style={[styles.aiFullBtn, estimating && { opacity: 0.65 }]}
+                  style={[
+                    styles.aiFullBtn,
+                    { backgroundColor: tc.volt, borderColor: tc.line },
+                    estimating && { opacity: 0.65 },
+                  ]}
                 >
                   {estimating ? (
-                    <ActivityIndicator size="small" color={COLORS.blue} />
+                    <ActivityIndicator size="small" color={tc.onVolt} />
                   ) : (
                     <>
-                      <Ionicons name="sparkles" size={16} color={COLORS.blue} />
-                      <Text style={styles.aiBtnText}>
+                      <Ionicons name="sparkles" size={16} color={tc.onVolt} />
+                      <Text style={[styles.aiBtnText, { color: tc.onVolt }]}>
                         {portionDescription.trim()
                           ? 'AI tính theo mô tả định lượng'
                           : 'AI ước lượng theo tên / hình ảnh'}
@@ -601,7 +644,11 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                     </>
                   )}
                 </Pressable>
-                {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+                {notice ? (
+                  <Text style={[styles.notice, { backgroundColor: tc.surface, color: tc.ink, borderColor: tc.cobalt }]}>
+                    {notice}
+                  </Text>
+                ) : null}
               </View>
             )}
 
@@ -618,13 +665,19 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                           Haptics.selectionAsync();
                           setMealCategory(cat);
                         }}
-                        style={[styles.mealPill, active && styles.mealPillActive]}
+                        style={[
+                          styles.mealPill,
+                          {
+                            backgroundColor: active ? tc.darkPlate : tc.surface,
+                            borderColor: active ? tc.volt : tc.line,
+                          },
+                        ]}
                       >
                         <Text style={{ fontSize: 16 }}>{MEAL_META[cat].icon}</Text>
                         <Text
                           style={[
                             styles.mealPillText,
-                            active && { color: '#FFF' },
+                            { color: active ? tc.volt : tc.ink },
                           ]}
                         >
                           {MEAL_META[cat].short}
@@ -635,48 +688,48 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                 </View>
 
                 <View style={styles.macroGrid}>
-                  <View style={[styles.macroBox, { backgroundColor: COLORS.calorieSoft }]}>
-                    <Text style={[styles.macroLabel, { color: COLORS.calorieText }]}>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surfaceAlt, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.signal }]}>
                       Calo
                     </Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={calories}
                       onChangeText={setCalories}
-                      style={styles.macroInput}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
-                  <View style={styles.macroBox}>
-                    <Text style={[styles.macroLabel, { color: COLORS.protein }]}>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.ink }]}>
                       Đạm (g)
                     </Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={protein}
                       onChangeText={setProtein}
-                      style={styles.macroInput}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
-                  <View style={styles.macroBox}>
-                    <Text style={[styles.macroLabel, { color: COLORS.carbs }]}>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.cobalt }]}>
                       Carb (g)
                     </Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={carbs}
                       onChangeText={setCarbs}
-                      style={styles.macroInput}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
-                  <View style={styles.macroBox}>
-                    <Text style={[styles.macroLabel, { color: COLORS.fat }]}>
+                  <View style={[styles.macroBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+                    <Text style={[styles.macroLabel, { color: tc.signal }]}>
                       Béo (g)
                     </Text>
                     <TextInput
                       keyboardType="number-pad"
                       value={fat}
                       onChangeText={setFat}
-                      style={styles.macroInput}
+                      style={[styles.macroInput, { color: tc.ink }]}
                     />
                   </View>
                 </View>
@@ -685,7 +738,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
 
             {/* Note */}
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Ghi chú ngắn</Text>
+              <Text style={[styles.label, { color: tc.ink }]}>Ghi chú ngắn</Text>
               <TextInput
                 value={note}
                 onChangeText={setNote}
@@ -695,8 +748,8 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                     ? 'Cảm nhận món ăn, quán quen...'
                     : 'Bạn đang nghĩ gì ngay lúc này?'
                 }
-                placeholderTextColor={COLORS.inkTertiary}
-                style={[styles.input, styles.textArea]}
+                placeholderTextColor={tc.inkTertiary}
+                style={[styles.input, styles.textArea, { backgroundColor: tc.surface, borderColor: tc.line, color: tc.ink }]}
               />
             </View>
 
@@ -712,7 +765,13 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                     }}
                     style={[
                       styles.moodBtn,
-                      mood === m && styles.moodBtnActive,
+                      { backgroundColor: tc.surfaceAlt, borderWidth: 1, borderColor: tc.line },
+                      mood === m && {
+                        opacity: 1,
+                        backgroundColor: tc.volt,
+                        borderWidth: 2,
+                        borderColor: tc.line,
+                      },
                     ]}
                   >
                     <Text style={{ fontSize: 18 }}>{MOOD_META[m].emoji}</Text>
@@ -720,22 +779,25 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                 ))}
               </View>
               {type === 'moment' && (
-                <View style={styles.locationBox}>
-                  <Ionicons name="location-outline" size={14} color={COLORS.inkTertiary} />
+                <View style={[styles.locationBox, { backgroundColor: tc.surface, borderWidth: 1, borderColor: tc.line }]}>
+                  <Ionicons name="location-outline" size={14} color={tc.inkSecondary} />
                   <TextInput
                     value={location}
                     onChangeText={setLocation}
                     placeholder="Địa điểm"
-                    placeholderTextColor={COLORS.inkTertiary}
-                    style={styles.locationInput}
+                    placeholderTextColor={tc.inkTertiary}
+                    style={[styles.locationInput, { color: tc.ink }]}
                   />
                 </View>
               )}
             </View>
 
-            <Pressable onPress={handleSave} style={styles.saveBtn}>
-              <Ionicons name="checkmark" size={19} color="#FFF" />
-              <Text style={styles.saveBtnText}>
+            <Pressable
+              onPress={handleSave}
+              style={[styles.saveBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
+            >
+              <Ionicons name="checkmark" size={19} color={tc.onSignal} />
+              <Text style={[styles.saveBtnText, { color: tc.onSignal }]}>
                 {type === 'meal'
                   ? 'Lưu bữa ăn'
                   : type === 'workout'
@@ -746,6 +808,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      </View>
     </Modal>
   );
 };

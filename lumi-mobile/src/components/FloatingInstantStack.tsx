@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import type { LogEntry } from '../types';
-import { COLORS, MONO } from '../theme';
+import { COLORS, MONO, useTheme } from '../theme';
 import { EntryVisual } from './EntryVisual';
 
 interface FloatingInstantStackProps {
@@ -21,6 +21,8 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
   entries,
   onPress,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const showAnim = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const pullIn = useRef(new Animated.Value(0)).current;
 
@@ -102,7 +104,13 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
       >
         {/* Back card 2 (fanned deep right/top) */}
         {topThree[2] && (
-          <View style={[styles.miniCard, styles.cardBack2]}>
+          <View
+            style={[
+              styles.miniCard,
+              styles.cardBack2,
+              { backgroundColor: tc.surface, borderColor: tc.line },
+            ]}
+          >
             <EntryVisual
               entry={topThree[2]}
               style={styles.miniImg}
@@ -113,7 +121,13 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
 
         {/* Back card 1 (fanned left/tilted) */}
         {topThree[1] && (
-          <View style={[styles.miniCard, styles.cardBack1]}>
+          <View
+            style={[
+              styles.miniCard,
+              styles.cardBack1,
+              { backgroundColor: tc.surface, borderColor: tc.line },
+            ]}
+          >
             <EntryVisual
               entry={topThree[1]}
               style={styles.miniImg}
@@ -123,14 +137,25 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
         )}
 
         {/* Front peeking Instant print */}
-        <View style={[styles.miniCard, styles.cardFront]}>
+        <View
+          style={[
+            styles.miniCard,
+            styles.cardFront,
+            { backgroundColor: tc.surface, borderColor: tc.line },
+          ]}
+        >
           <EntryVisual
             entry={topThree[0]}
             style={styles.miniImg}
             emojiSize={40}
           />
-          <View style={styles.countBadge}>
-            <Text style={styles.countTxt}>
+          <View
+            style={[
+              styles.countBadge,
+              { backgroundColor: tc.darkPlate, borderColor: tc.volt },
+            ]}
+          >
+            <Text style={[styles.countTxt, { color: tc.volt }]}>
               {String(photos.length).padStart(2, '0')}
             </Text>
           </View>
@@ -143,7 +168,7 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
 const styles = StyleSheet.create({
   anchor: {
     position: 'absolute',
-    right: -30, // intentionally ~30% peeking off the right edge ("lấp ló")
+    right: -36, // intentionally peeking cleanly off the right edge ("lấp ló")
     bottom: Platform.OS === 'ios' ? 92 : 76,
     zIndex: 40,
   },

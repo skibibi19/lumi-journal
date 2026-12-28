@@ -134,12 +134,15 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                 animateLayout();
                 onChangeDate(dk);
               }}
-              style={[styles.dayCell, active && styles.dayCellActive]}
+              style={[
+                styles.dayCell,
+                active && { backgroundColor: tc.darkPlate },
+              ]}
             >
-              <Text style={[styles.dayLabel, active && { color: 'rgba(255,255,255,0.75)' }]}>
+              <Text style={[styles.dayLabel, { color: active ? '#A9A79F' : tc.inkTertiary }]}>
                 {getShortWeekday(dk)}
               </Text>
-              <Text style={[styles.dayNum, active && { color: '#FFF' }]}>
+              <Text style={[styles.dayNum, { color: active ? '#FFFFFF' : tc.ink }]}>
                 {getDayNumber(dk)}
               </Text>
               <View style={styles.dotRow}>
@@ -147,7 +150,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   <View
                     style={[
                       styles.dot,
-                      { backgroundColor: active ? '#FFF' : COLORS.diary },
+                      { backgroundColor: active ? '#FFF' : tc.ink },
                     ]}
                   />
                 )}
@@ -155,7 +158,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   <View
                     style={[
                       styles.dot,
-                      { backgroundColor: active ? '#FF9F0A' : COLORS.calorie },
+                      { backgroundColor: active ? tc.volt : tc.signal },
                     ]}
                   />
                 )}
@@ -171,10 +174,10 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <TapeLabel
               text={formatReadableDate(selectedDate).toUpperCase()}
-              bg={COLORS.ink}
-              color={COLORS.volt}
+              bg={tc.darkPlate}
+              color={tc.volt}
             />
-            <Text style={styles.editorKcal}>
+            <Text style={[styles.editorKcal, { color: tc.inkSecondary }]}>
               {dayCalories.toLocaleString('vi-VN')} KCAL
             </Text>
           </View>
@@ -186,7 +189,11 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   Haptics.selectionAsync();
                   setMood(m);
                 }}
-                style={[styles.moodBtn, mood === m && styles.moodBtnActive]}
+                style={[
+                  styles.moodBtn,
+                  { backgroundColor: tc.surfaceAlt, borderColor: tc.line },
+                  mood === m && { opacity: 1, backgroundColor: tc.volt, borderWidth: 1.5, borderColor: tc.line },
+                ]}
               >
                 <Text style={{ fontSize: 15 }}>{MOOD_META[m].emoji}</Text>
               </Pressable>
@@ -198,8 +205,8 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           value={title}
           onChangeText={setTitle}
           placeholder="Tiêu đề ngắn cho ngày hôm nay..."
-          placeholderTextColor="#AEAEB2"
-          style={styles.titleInput}
+          placeholderTextColor={tc.inkTertiary}
+          style={[styles.titleInput, { color: tc.ink, borderBottomColor: tc.line }]}
         />
 
         <TextInput
@@ -207,18 +214,18 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           onChangeText={setContent}
           multiline
           placeholder="Hôm nay của bạn thế nào? Có điều gì đáng nhớ hay khiến bạn thấy bình yên?"
-          placeholderTextColor="#AEAEB2"
-          style={styles.bodyInput}
+          placeholderTextColor={tc.inkTertiary}
+          style={[styles.bodyInput, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
         />
 
-        <View style={styles.highlightBox}>
-          <Ionicons name="sparkles" size={15} color={COLORS.diary} />
+        <View style={[styles.highlightBox, { backgroundColor: tc.surfaceAlt, borderColor: tc.line }]}>
+          <Ionicons name="sparkles" size={15} color={tc.signal} />
           <TextInput
             value={highlight}
             onChangeText={setHighlight}
             placeholder="Điểm nhấn nhỏ hôm nay..."
-            placeholderTextColor={COLORS.inkTertiary}
-            style={styles.highlightInput}
+            placeholderTextColor={tc.inkTertiary}
+            style={[styles.highlightInput, { color: tc.ink }]}
           />
         </View>
 
@@ -232,9 +239,12 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   Haptics.selectionAsync();
                   setTag(t);
                 }}
-                style={[styles.tagPill, active && styles.tagPillActive]}
+                style={[
+                  styles.tagPill,
+                  { backgroundColor: active ? tc.darkPlate : tc.surface, borderColor: tc.line },
+                ]}
               >
-                <Text style={[styles.tagText, active && { color: '#FFF' }]}>{t}</Text>
+                <Text style={[styles.tagText, { color: active ? tc.volt : tc.ink }]}>{t}</Text>
               </Pressable>
             );
           })}
@@ -255,14 +265,14 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       {/* Archive */}
       <View style={[styles.archiveHead, { borderTopColor: tc.line }]}>
         <Text style={[styles.sectionTitle, { color: tc.ink }]}>ARCHIVE</Text>
-        <View style={styles.searchBox}>
-          <Ionicons name="search" size={14} color={COLORS.inkTertiary} />
+        <View style={[styles.searchBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+          <Ionicons name="search" size={14} color={tc.inkTertiary} />
           <TextInput
             value={query}
             onChangeText={setQuery}
             placeholder="Tìm..."
-            placeholderTextColor={COLORS.inkTertiary}
-            style={styles.searchInput}
+            placeholderTextColor={tc.inkTertiary}
+            style={[styles.searchInput, { color: tc.ink }]}
           />
         </View>
       </View>
@@ -270,7 +280,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 6, paddingBottom: 2 }}
+        contentContainerStyle={{ gap: 6, paddingBottom: 2, paddingRight: 24 }}
       >
         {['Tất cả', ...DIARY_TAGS].map((t) => {
           const active = filterTag === t;
@@ -282,9 +292,12 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                 animateLayout();
                 setFilterTag(t);
               }}
-              style={[styles.filterPill, active && styles.filterPillActive]}
+              style={[
+                styles.filterPill,
+                { backgroundColor: active ? tc.darkPlate : tc.surface, borderColor: tc.line },
+              ]}
             >
-              <Text style={[styles.filterText, active && { color: '#FFF' }]}>{t}</Text>
+              <Text style={[styles.filterText, { color: active ? tc.volt : tc.ink }]}>{t}</Text>
             </Pressable>
           );
         })}
@@ -292,8 +305,18 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
 
       <View style={{ gap: 10 }}>
         {filteredDiaries.length === 0 ? (
-          <View style={[styles.card, { alignItems: 'center', paddingVertical: 24 }]}>
-            <Text style={{ color: COLORS.inkSecondary, fontSize: 13.5 }}>
+          <View
+            style={[
+              styles.card,
+              {
+                alignItems: 'center',
+                paddingVertical: 24,
+                backgroundColor: tc.surface,
+                borderColor: tc.line,
+              },
+            ]}
+          >
+            <Text style={{ color: tc.inkSecondary, fontSize: 13.5 }}>
               Chưa có bài nhật ký nào khớp bộ lọc.
             </Text>
           </View>
@@ -315,25 +338,25 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   },
                 ]);
               }}
-              style={[styles.card, { gap: 6 }]}
+              style={[styles.card, { gap: 6, backgroundColor: tc.surface, borderColor: tc.line }]}
             >
               <View style={styles.archiveTop}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={styles.archiveDate}>
+                  <Text style={[styles.archiveDate, { color: tc.inkSecondary }]}>
                     {formatReadableDate(d.date)} ({d.date})
                   </Text>
-                  <View style={styles.archiveTag}>
-                    <Text style={styles.archiveTagText}>{d.tag}</Text>
+                  <View style={[styles.archiveTag, { backgroundColor: tc.volt, borderColor: tc.line }]}>
+                    <Text style={[styles.archiveTagText, { color: tc.onVolt }]}>{d.tag}</Text>
                   </View>
                   <Text style={{ fontSize: 14 }}>{MOOD_META[d.mood].emoji}</Text>
                 </View>
               </View>
-              <Text style={styles.archiveTitle}>{d.title}</Text>
-              <Text style={styles.archiveBody} numberOfLines={3}>
+              <Text style={[styles.archiveTitle, { color: tc.ink }]}>{d.title}</Text>
+              <Text style={[styles.archiveBody, { color: tc.inkSecondary }]} numberOfLines={3}>
                 {d.content}
               </Text>
               {d.highlight ? (
-                <Text style={styles.archiveHighlight}>✦ {d.highlight}</Text>
+                <Text style={[styles.archiveHighlight, { color: tc.cobalt }]}>✦ {d.highlight}</Text>
               ) : null}
             </Pressable>
           ))

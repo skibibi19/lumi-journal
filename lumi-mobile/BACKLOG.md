@@ -28,4 +28,5 @@
 
 ## Lịch sử build
 - `2026-12-28` — **v1.0.0** (Run #2, `4e2b5d1`) — `Lumi-unsigned.ipa` (14.4 MB) build thành công trên `macos-26` + Supabase `lumi-journal`.
-- `2026-12-28` — **v1.1.0** (Run #3) — 5 giao diện UI, icon nghệ thuật mới, macro %, auth success UX, fix bug AI tên món cũ, xóa tài khoản + Privacy Policy (`Lumi-v1.1.0-unsigned.ipa`).
+- `2026-12-28` — **v1.1.0** (Run #4, `6121b44`) — 5 giao diện UI, icon nghệ thuật mới, macro %, auth success UX, fix bug AI tên món cũ, xóa tài khoản + Privacy Policy (`Lumi-v1.1.0-unsigned-ipa`, 16.2 MB).
+- `2026-12-28` — **v2.0.0** (Run #5, `0b2f5ff`) — Màn hình `STAT` Tiến độ/Thống kê, TDEE chuẩn (Mifflin-St Jeor + Katch-McArdle), Log tập luyện + tự cộng calo & tính lại macro %, Garmin → Strava sync (Edge Function `strava-sync`), AI đọc ảnh bước chân/buổi tập, fix bug gesture `MomentsScreen` (`Lumi-v2.0.0-unsigned-ipa`, 16.3 MB).

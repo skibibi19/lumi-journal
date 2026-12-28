@@ -29,7 +29,6 @@ interface MomentsScreenProps {
 
 const getScreenW = () => Math.min(Dimensions.get('window').width, 430);
 const STACK_WIDTH = getScreenW() - 40;
-const GRID_CARD_SIZE = (getScreenW() - 28 - 10) / 2;
 const SWIPE_THRESHOLD = 78;
 
 function buildMacroStamp(item: LogEntry): string | null {
@@ -71,7 +70,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
   const isAnimating = useRef(false);
 
   const items = entries
-    .filter((e) => Boolean(e.photoUri || e.accentEmoji))
+    .filter((e) => e.type === 'workout' || Boolean(e.photoUri || e.accentEmoji))
     .filter((e) => (filter === 'all' ? true : e.type === filter))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
@@ -281,9 +280,20 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                   animateLayout();
                   setFilter(tab.key);
                 }}
-                style={[styles.filterKey, selected && styles.filterKeyActive]}
+                style={[
+                  styles.filterKey,
+                  {
+                    backgroundColor: selected ? tc.darkPlate : tc.surface,
+                    borderColor: tc.line,
+                  },
+                ]}
               >
-                <Text style={[styles.filterTxt, selected && styles.filterTxtActive]}>
+                <Text
+                  style={[
+                    styles.filterTxt,
+                    { color: selected ? tc.volt : tc.ink },
+                  ]}
+                >
                   {tab.label}
                 </Text>
               </Pressable>
@@ -291,19 +301,22 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
           })}
         </View>
 
-        <View style={styles.modeSwitch}>
+        <View style={[styles.modeSwitch, { backgroundColor: tc.surface, borderColor: tc.line }]}>
           <Pressable
             onPress={() => {
               Haptics.selectionAsync();
               animateLayout();
               setViewMode('stack');
             }}
-            style={[styles.modeBtn, viewMode === 'stack' && styles.modeBtnActive]}
+            style={[
+              styles.modeBtn,
+              viewMode === 'stack' && { backgroundColor: tc.darkPlate },
+            ]}
           >
             <Ionicons
               name="layers-outline"
               size={15}
-              color={viewMode === 'stack' ? COLORS.volt : COLORS.ink}
+              color={viewMode === 'stack' ? tc.volt : tc.ink}
             />
           </Pressable>
           <Pressable
@@ -312,21 +325,24 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
               animateLayout();
               setViewMode('grid');
             }}
-            style={[styles.modeBtn, viewMode === 'grid' && styles.modeBtnActive]}
+            style={[
+              styles.modeBtn,
+              viewMode === 'grid' && { backgroundColor: tc.darkPlate },
+            ]}
           >
             <Ionicons
               name="grid-outline"
               size={14}
-              color={viewMode === 'grid' ? COLORS.volt : COLORS.ink}
+              color={viewMode === 'grid' ? tc.volt : tc.ink}
             />
           </Pressable>
         </View>
       </View>
 
       {items.length === 0 ? (
-        <View style={styles.emptyBox}>
-          <Text style={styles.emptyCode}>[ CHƯA CÓ ẢNH ]</Text>
-          <Text style={styles.emptySub}>Bấm CHỤP để tạo tấm Instant đầu tiên.</Text>
+        <View style={[styles.emptyBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+          <Text style={[styles.emptyCode, { color: tc.ink }]}>[ CHƯA CÓ ẢNH ]</Text>
+          <Text style={[styles.emptySub, { color: tc.inkSecondary }]}>Bấm CHỤP để tạo tấm Instant đầu tiên.</Text>
         </View>
       ) : viewMode === 'stack' ? (
         <View style={styles.stackSection}>
@@ -426,10 +442,12 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                     </View>
 
                     {macroStamp && (
-                      <View style={styles.verticalMacroRail}>
-                        <Text style={styles.verticalMacroTxt} numberOfLines={1}>
-                          {macroStamp}
-                        </Text>
+                      <View style={[styles.verticalMacroRail, { backgroundColor: tc.darkPlate }]}>
+                        <View style={styles.verticalLabelAnchor}>
+                          <Text style={[styles.verticalMacroTxt, { color: tc.volt }]} numberOfLines={1}>
+                            {macroStamp}
+                          </Text>
+                        </View>
                       </View>
                     )}
                   </Pressable>
@@ -548,13 +566,14 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                 key={item.id}
                 delay={Math.min(idx * 40, 220)}
                 offsetY={10}
+                style={styles.gridItemWrap}
               >
                 <Pressable
                   onPress={() => openLightbox(item)}
-                  style={styles.gridCard}
+                  style={[styles.gridCard, { backgroundColor: tc.surface, borderColor: tc.line }]}
                 >
                   <View style={styles.gridMediaRow}>
-                    <View style={styles.gridImgWrap}>
+                    <View style={[styles.gridImgWrap, { borderColor: tc.line }]}>
                       <EntryVisual
                         entry={item}
                         style={{
@@ -566,23 +585,29 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                       />
                     </View>
                     {macroStamp && (
-                      <View style={styles.gridVerticalRail}>
-                        <Text style={styles.gridVerticalTxt} numberOfLines={1}>
-                          {item.calories ?? 0} KCAL
-                        </Text>
+                      <View style={[styles.gridVerticalRail, { backgroundColor: tc.darkPlate }]}>
+                        <View style={styles.gridLabelAnchor}>
+                          <Text style={[styles.gridVerticalTxt, { color: tc.volt }]} numberOfLines={1}>
+                            {item.type === 'workout'
+                              ? `+${item.workout?.caloriesBurned ?? item.calories ?? 0} KCAL`
+                              : `${item.calories ?? 0} KCAL`}
+                          </Text>
+                        </View>
                       </View>
                     )}
                   </View>
 
                   <View style={styles.gridCaption}>
-                    <Text style={styles.gridTitle} numberOfLines={1}>
+                    <Text style={[styles.gridTitle, { color: tc.ink }]} numberOfLines={1}>
                       {item.title}
                     </Text>
-                    <Text style={styles.gridMeta} numberOfLines={1}>
+                    <Text style={[styles.gridMeta, { color: tc.inkSecondary }]} numberOfLines={1}>
                       {formatReadableDate(item.date)}
                       {item.type === 'meal' && item.macros
                         ? ` · P${item.macros.protein} C${item.macros.carbs}`
-                        : ''}
+                        : item.type === 'workout' && item.workout?.durationMin
+                          ? ` · ${item.workout.durationMin}p`
+                          : ''}
                     </Text>
                   </View>
                 </Pressable>
@@ -824,15 +849,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    position: 'relative',
+  },
+  verticalLabelAnchor: {
+    position: 'absolute',
+    width: 260,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-90deg' }],
   },
   verticalMacroTxt: {
     fontFamily: MONO,
     fontSize: 9.5,
     color: COLORS.volt,
     letterSpacing: 0.7,
-    width: STACK_WIDTH - 48,
     textAlign: 'center',
-    transform: [{ rotate: '-90deg' }],
   },
 
   instantCaption: {
@@ -949,10 +981,18 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  /* Grid View */
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  /* Grid View (guaranteed 2 columns) */
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
+  },
+  gridItemWrap: {
+    width: '48.6%',
+  },
   gridCard: {
-    width: GRID_CARD_SIZE,
+    width: '100%',
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
     borderColor: COLORS.ink,
@@ -969,20 +1009,27 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
   },
   gridVerticalRail: {
-    width: 16,
+    width: 18,
     borderRadius: 6,
     backgroundColor: COLORS.darkPlate,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    position: 'relative',
+  },
+  gridLabelAnchor: {
+    position: 'absolute',
+    width: 120,
+    height: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ rotate: '-90deg' }],
   },
   gridVerticalTxt: {
     fontFamily: MONO,
     fontSize: 7.5,
     color: COLORS.volt,
-    width: 90,
     textAlign: 'center',
-    transform: [{ rotate: '-90deg' }],
   },
   gridCaption: { paddingHorizontal: 2, gap: 1 },
   gridTitle: { fontFamily: SANS_BOLD, fontSize: 12.5, color: COLORS.ink },

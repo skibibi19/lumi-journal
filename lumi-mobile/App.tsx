@@ -91,6 +91,7 @@ function LumiApp() {
   const [syncingStrava, setSyncingStrava] = useState(false);
 
   const [fontsLoaded] = useFonts({
+    ...Ionicons.font,
     BeVietnamPro_400Regular,
     BeVietnamPro_500Medium,
     BeVietnamPro_600SemiBold,
@@ -607,9 +608,9 @@ function LumiApp() {
         )}
       </Animated.View>
 
-      {/* Always-on mini Instant Photo Stack at bottom-right (hidden on AI & STAT tabs) */}
+      {/* Always-on mini Instant Photo Stack on core journal tabs (hidden on AI, STAT & CFG) */}
       <FloatingInstantStack
-        visible={activeTab !== 'ai' && activeTab !== 'progress'}
+        visible={activeTab === 'today' || activeTab === 'moments' || activeTab === 'diary'}
         entries={entries}
         onPress={() => {
           if (activeTab === 'moments') {
@@ -740,12 +741,18 @@ function LumiApp() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <View style={Platform.OS === 'web' ? styles.webOuter : { flex: 1 }}>
-        <View style={Platform.OS === 'web' ? styles.webPhoneFrame : { flex: 1 }}>
-          <LumiApp />
-        </View>
-      </View>
+      <LumiAppShell />
     </SafeAreaProvider>
+  );
+}
+
+function LumiAppShell() {
+  return (
+    <View style={Platform.OS === 'web' ? styles.webOuter : { flex: 1 }}>
+      <View style={Platform.OS === 'web' ? styles.webPhoneFrame : { flex: 1 }}>
+        <LumiApp />
+      </View>
+    </View>
   );
 }
 
@@ -761,7 +768,7 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     maxWidth: 430,
-    backgroundColor: COLORS.bg,
+    backgroundColor: '#191918',
     overflow: 'hidden',
     borderWidth: 2,
     borderColor: '#3A3A36',

@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS } from '../theme';
+import { COLORS, useTheme } from '../theme';
 
 interface SwipeableRowProps {
   isFavorite?: boolean;
@@ -33,6 +33,8 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   onToggleFavorite,
   children,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const translateX = useRef(new Animated.Value(0)).current;
   const openSide = useRef<'none' | 'left' | 'right'>('none');
 
@@ -102,7 +104,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
       {/* Background Actions */}
       <View style={styles.actionsBg}>
         {/* Left side (revealed when swiping RIGHT) -> Favorite */}
-        <Animated.View style={[styles.leftAction, { opacity: leftOpacity }]}>
+        <Animated.View style={[styles.leftAction, { opacity: leftOpacity, backgroundColor: tc.volt }]}>
           <Pressable
             onPress={() => {
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -114,9 +116,9 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
             <Ionicons
               name={isFavorite ? 'star-outline' : 'star'}
               size={22}
-              color={COLORS.ink}
+              color={tc.onVolt}
             />
-            <Text style={styles.actionLabel}>
+            <Text style={[styles.actionLabel, { color: tc.onVolt }]}>
               {isFavorite ? 'Bỏ thích' : 'Yêu thích'}
             </Text>
           </Pressable>

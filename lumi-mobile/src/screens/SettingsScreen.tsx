@@ -140,10 +140,35 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const handleApplyTDEE = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    const nextKcal = String(tdeeResult.targetCalories);
+    const nextKcalNum = Math.max(800, Math.round(tdeeResult.targetCalories));
+    const nextKcal = String(nextKcalNum);
+    const pVal = Math.max(0, Number(pPct) || 0);
+    const cVal = Math.max(0, Number(cPct) || 0);
+    const fVal = Math.max(0, Number(fPct) || 0);
+    const nextP = Math.max(20, Math.round((nextKcalNum * (pVal / 100)) / 4));
+    const nextC = Math.max(20, Math.round((nextKcalNum * (cVal / 100)) / 4));
+    const nextF = Math.max(15, Math.round((nextKcalNum * (fVal / 100)) / 9));
+
     setCalGoal(nextKcal);
-    recomputeFromPercent(nextKcal, pPct, cPct, fPct);
-    setSavedFlag(false);
+    setProGoal(String(nextP));
+    setCarbGoal(String(nextC));
+    setFatGoal(String(nextF));
+
+    // Persist immediately so switching tabs never loses the applied TDEE target
+    onSaveSettings({
+      ...settings,
+      name: name.trim() || 'Bạn',
+      dailyCalorieGoal: nextKcalNum,
+      proteinGoal: nextP,
+      carbsGoal: nextC,
+      fatGoal: nextF,
+      macroSplit: { proteinPct: pVal, carbsPct: cVal, fatPct: fVal },
+      biometrics: liveBio,
+      geminiApiKey: apiKey.trim(),
+      themeId: theme.id,
+    });
+    setSavedFlag(true);
+    setTimeout(() => setSavedFlag(false), 1800);
   };
 
   const handleStravaConnect = async () => {
@@ -664,10 +689,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 onPress={() => setBioSex(sx)}
                 style={[
                   styles.mpChip,
-                  { backgroundColor: active ? c.ink : c.bg, borderColor: c.line },
+                  {
+                    backgroundColor: active ? c.volt : c.bg,
+                    borderColor: c.line,
+                  },
                 ]}
               >
-                <Text style={[styles.mpTitle, { color: active ? c.volt : c.ink }]}>
+                <Text style={[styles.mpTitle, { color: active ? c.onVolt : c.ink }]}>
                   {sx === 'male' ? 'Nam' : 'Nữ'}
                 </Text>
               </Pressable>
@@ -783,7 +811,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               }}
             >
               <Text style={{ fontFamily: MONO, fontSize: 11, color: c.onVolt }}>
-                ÁP DỤNG →
+                {savedFlag ? 'ĐÃ LƯU ✓' : 'ÁP DỤNG & LƯU'}
               </Text>
             </Pressable>
           </View>
@@ -959,14 +987,23 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             disabled={testing || !apiKey.trim()}
             style={[
               styles.testBtn,
-              { backgroundColor: c.cobalt, borderColor: c.line },
-              (testing || !apiKey.trim()) && { opacity: 0.4 },
+              {
+                backgroundColor: testing || !apiKey.trim() ? c.surfaceAlt : c.cobalt,
+                borderColor: c.line,
+              },
             ]}
           >
             {testing ? (
-              <ActivityIndicator size="small" color="#FFF" />
+              <ActivityIndicator size="small" color={c.ink} />
             ) : (
-              <Text style={styles.testBtnText}>Kiểm tra</Text>
+              <Text
+                style={[
+                  styles.testBtnText,
+                  { color: testing || !apiKey.trim() ? c.inkSecondary : '#FFF' },
+                ]}
+              >
+                Kiểm tra
+              </Text>
             )}
           </Pressable>
         </View>
