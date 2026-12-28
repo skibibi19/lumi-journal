@@ -269,4 +269,12 @@ export const cloudSync = {
       await cloudSync.insertChat(userId, c);
     }
   },
+
+  deleteMyAccount: async () => {
+    const supabase = await getSupabaseClient();
+    if (!supabase) throw new Error('Chưa kết nối Supabase.');
+    const { error } = await supabase.rpc('delete_my_account');
+    if (error) throw new Error(error.message);
+    await supabase.auth.signOut().catch(() => {});
+  },
 };

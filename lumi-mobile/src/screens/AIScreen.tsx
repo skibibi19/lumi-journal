@@ -17,7 +17,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import type { ChatMessage, DiaryEntry, LogEntry, UserSettings } from '../types';
 import { askLumiAI } from '../lib/aiService';
-import { COLORS, DISPLAY, MONO } from '../theme';
+import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { RichText } from '../components/RichText';
 import { FadeSlideIn, animateLayout } from '../components/AppleMotion';
 import { BreathingOrb } from '../components/ArtElements';
@@ -50,6 +50,8 @@ export const AIScreen: React.FC<AIScreenProps> = ({
   onClearChats,
   onGoToSettings,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<'standard' | 'thinking' | 'research'>('thinking');
   const [includeContext, setIncludeContext] = useState(true);
@@ -116,12 +118,12 @@ export const AIScreen: React.FC<AIScreenProps> = ({
     >
       <View style={styles.inner}>
         {/* Header with living breathing AI orb */}
-        <View style={styles.header}>
+        <View style={[styles.header, { borderBottomColor: tc.line }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
             <BreathingOrb active={loading} size={40} />
             <View>
-              <Text style={styles.sub}>ORACLE // TERMINAL v2</Text>
-              <Text style={styles.title}>LUMI AI</Text>
+              <Text style={[styles.sub, { color: tc.inkSecondary }]}>ORACLE // TERMINAL v2</Text>
+              <Text style={[styles.title, { color: tc.ink }]}>LUMI AI</Text>
             </View>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -205,7 +207,7 @@ export const AIScreen: React.FC<AIScreenProps> = ({
         {/* Chat Stream */}
         <ScrollView
           ref={scrollRef}
-          style={styles.chatBox}
+          style={[styles.chatBox, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}
           contentContainerStyle={styles.chatContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -284,7 +286,7 @@ export const AIScreen: React.FC<AIScreenProps> = ({
         </ScrollView>
 
         {/* Composer */}
-        <View style={styles.composer}>
+        <View style={[styles.composer, { backgroundColor: tc.darkPlate, borderColor: tc.line }]}>
           <TextInput
             value={input}
             onChangeText={setInput}
@@ -299,10 +301,11 @@ export const AIScreen: React.FC<AIScreenProps> = ({
             disabled={!input.trim() || loading}
             style={[
               styles.sendBtn,
+              { backgroundColor: tc.volt },
               (!input.trim() || loading) && { opacity: 0.4 },
             ]}
           >
-            <Ionicons name="arrow-up" size={20} color={COLORS.ink} />
+            <Ionicons name="arrow-up" size={20} color={tc.onVolt} />
           </Pressable>
         </View>
       </View>

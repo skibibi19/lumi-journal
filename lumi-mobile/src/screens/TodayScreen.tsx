@@ -18,7 +18,7 @@ import {
   type UserSettings,
 } from '../types';
 import { formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
-import { COLORS, DISPLAY, MONO } from '../theme';
+import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { CalorieRing } from '../components/CalorieRing';
 import { EntryVisual } from '../components/EntryVisual';
 import {
@@ -56,6 +56,8 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   onGoToDiary,
   onGoToAI,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const favorites = entries.filter((e) => e.isFavorite);
   const dayEntries = entries
     .filter((e) => e.date === selectedDate)
@@ -72,9 +74,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   const yearNum = selectedDate.split('-')[0];
 
   const macroRows = [
-    { code: 'P', label: 'ĐẠM', value: protein, goal: settings.proteinGoal, color: '#111111' },
-    { code: 'C', label: 'CARB', value: carbs, goal: settings.carbsGoal, color: COLORS.cobalt },
-    { code: 'F', label: 'BÉO', value: fat, goal: settings.fatGoal, color: COLORS.signal },
+    { code: 'P', label: 'ĐẠM', value: protein, goal: settings.proteinGoal, color: tc.ink },
+    { code: 'C', label: 'CARB', value: carbs, goal: settings.carbsGoal, color: tc.cobalt },
+    { code: 'F', label: 'BÉO', value: fat, goal: settings.fatGoal, color: tc.signal },
   ];
 
   const confirmDelete = (entry: LogEntry) => {
@@ -96,16 +98,16 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* Brutalist Asymmetric Date Ticker */}
-      <View style={styles.dateHero}>
+      <View style={[styles.dateHero, { borderBottomColor: tc.line }]}>
         <View style={styles.dateLeft}>
-          <Text style={styles.giantDay}>{dayNum}</Text>
+          <Text style={[styles.giantDay, { color: tc.ink }]}>{dayNum}</Text>
           <View style={styles.dateMeta}>
             <TapeLabel
               text={formatReadableDate(selectedDate).toUpperCase()}
-              bg={COLORS.ink}
-              color={COLORS.volt}
+              bg={tc.darkPlate}
+              color={tc.volt}
             />
-            <Text style={styles.dateMono}>
+            <Text style={[styles.dateMono, { color: tc.inkSecondary }]}>
               {monthNum}.{yearNum} // {formatFullDate(selectedDate).split(',')[0].toUpperCase()}
             </Text>
           </View>
@@ -118,9 +120,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
               animateLayout();
               onChangeDate(shiftDateKey(selectedDate, -1));
             }}
-            style={styles.navKey}
+            style={[styles.navKey, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="chevron-back" size={18} color={COLORS.ink} />
+            <Ionicons name="chevron-back" size={18} color={tc.ink} />
           </Pressable>
           <Pressable
             onPress={() => {
@@ -128,9 +130,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
               animateLayout();
               onChangeDate(shiftDateKey(selectedDate, 1));
             }}
-            style={styles.navKey}
+            style={[styles.navKey, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="chevron-forward" size={18} color={COLORS.ink} />
+            <Ionicons name="chevron-forward" size={18} color={tc.ink} />
           </Pressable>
         </View>
       </View>
@@ -139,27 +141,27 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       <CalorieRing eaten={eaten} goal={settings.dailyCalorieGoal} />
 
       {/* Exposed 3-Column Macro Matrix */}
-      <View style={styles.matrix}>
+      <View style={[styles.matrix, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
         {macroRows.map((m, idx) => (
           <View
             key={m.code}
             style={[
               styles.matrixCell,
-              idx < 2 && styles.matrixDivider,
+              idx < 2 && [styles.matrixDivider, { borderRightColor: tc.line }],
             ]}
           >
             <View style={styles.matrixHead}>
-              <Text style={styles.matrixCode}>[{m.code}]</Text>
-              <Text style={styles.matrixLabel}>{m.label}</Text>
+              <Text style={[styles.matrixCode, { color: tc.inkTertiary }]}>[{m.code}]</Text>
+              <Text style={[styles.matrixLabel, { color: tc.ink }]}>{m.label}</Text>
             </View>
-            <Text style={styles.matrixNum}>
+            <Text style={[styles.matrixNum, { color: tc.ink }]}>
               {m.value}
-              <Text style={styles.matrixCap}>/{m.goal}g</Text>
+              <Text style={[styles.matrixCap, { color: tc.inkSecondary }]}>/{m.goal}g</Text>
             </Text>
             <AnimatedBar
               ratio={m.value / Math.max(1, m.goal)}
               color={m.color}
-              trackColor="#DCD9CE"
+              trackColor={tc.surfaceAlt}
               height={7}
             />
           </View>
@@ -170,35 +172,38 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       <View style={styles.actionRow}>
         <View style={{ flex: 1 }}>
           <HardwareKey
+            shadowColor={tc.line}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               onOpenCapture('meal');
             }}
-            style={[styles.hwBtn, { backgroundColor: COLORS.signal }]}
+            style={[styles.hwBtn, { backgroundColor: tc.signal, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="add" size={16} color={COLORS.ink} />
-            <Text style={styles.hwBtnTxt}>MÓN ĂN</Text>
+            <Ionicons name="add" size={16} color={tc.onSignal} />
+            <Text style={[styles.hwBtnTxt, { color: tc.onSignal }]}>MÓN ĂN</Text>
           </HardwareKey>
         </View>
         <View style={{ flex: 1 }}>
           <HardwareKey
+            shadowColor={tc.line}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               onOpenCapture('moment');
             }}
-            style={[styles.hwBtn, { backgroundColor: COLORS.surface }]}
+            style={[styles.hwBtn, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
-            <Ionicons name="aperture-outline" size={15} color={COLORS.ink} />
-            <Text style={styles.hwBtnTxt}>CHỤP 35MM</Text>
+            <Ionicons name="aperture-outline" size={15} color={tc.ink} />
+            <Text style={[styles.hwBtnTxt, { color: tc.ink }]}>CHỤP 35MM</Text>
           </HardwareKey>
         </View>
         <View style={{ flex: 0.9 }}>
           <HardwareKey
+            shadowColor={tc.line}
             onPress={() => {
               Haptics.selectionAsync();
               onGoToAI();
             }}
-            style={[styles.hwBtn, { backgroundColor: COLORS.cobalt }]}
+            style={[styles.hwBtn, { backgroundColor: tc.cobalt, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
             <Ionicons name="terminal-outline" size={15} color="#FFF" />
             <Text style={[styles.hwBtnTxt, { color: '#FFF' }]}>AI.ASK</Text>
@@ -250,36 +255,36 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
           Haptics.selectionAsync();
           onGoToDiary();
         }}
-        style={styles.dossierBar}
+        style={[styles.dossierBar, { backgroundColor: tc.surface, borderColor: tc.line, borderLeftColor: tc.signal, borderRadius: Math.min(theme.radius, 16) }]}
       >
         <View style={{ flex: 1, gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <TapeLabel text="FIELD NOTE" bg={COLORS.ink} color={COLORS.bg} />
+            <TapeLabel text="FIELD NOTE" bg={tc.darkPlate} color={tc.volt} />
             {diary?.mood && <Text style={{ fontSize: 13 }}>{MOOD_META[diary.mood].emoji}</Text>}
           </View>
-          <Text style={styles.dossierTitle} numberOfLines={1}>
+          <Text style={[styles.dossierTitle, { color: tc.ink }]} numberOfLines={1}>
             {diary ? diary.title : 'NO ENTRY FOR THIS DATE'}
           </Text>
-          <Text style={styles.dossierBody} numberOfLines={2}>
+          <Text style={[styles.dossierBody, { color: tc.inkSecondary }]} numberOfLines={2}>
             {diary
               ? diary.content
               : 'Chạm để mở sổ nhật ký & ghi lại hành trình hôm nay.'}
           </Text>
         </View>
-        <Ionicons name="arrow-forward" size={20} color={COLORS.ink} />
+        <Ionicons name="arrow-forward" size={20} color={tc.ink} />
       </Pressable>
 
       {/* Exposed Field Log Timeline */}
-      <View style={styles.logHeader}>
+      <View style={[styles.logHeader, { borderTopColor: tc.line }]}>
         <View>
-          <Text style={styles.logTitle}>FIELD LOG</Text>
-          <Text style={styles.logSub}>← SWIPE DEL  ·  SWIPE FAV →</Text>
+          <Text style={[styles.logTitle, { color: tc.ink }]}>FIELD LOG</Text>
+          <Text style={[styles.logSub, { color: tc.inkSecondary }]}>← SWIPE DEL  ·  SWIPE FAV →</Text>
         </View>
         <TapeLabel
           text={`${String(dayEntries.length).padStart(2, '0')} ITEMS`}
-          bg={COLORS.surfaceAlt}
-          color={COLORS.ink}
-          style={{ borderWidth: 1, borderColor: COLORS.ink }}
+          bg={tc.surfaceAlt}
+          color={tc.ink}
+          style={{ borderWidth: 1, borderColor: tc.line }}
         />
       </View>
 
@@ -302,65 +307,65 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                   onToggleFavorite(entry.id);
                 }}
               >
-                <View style={styles.logRow}>
+                <View style={[styles.logRow, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 14) }]}>
                   {/* Index rail */}
-                  <View style={styles.indexRail}>
-                    <Text style={styles.indexNum}>
+                  <View style={[styles.indexRail, { backgroundColor: tc.surfaceAlt, borderRightColor: tc.line }]}>
+                    <Text style={[styles.indexNum, { color: tc.ink }]}>
                       {String(idx + 1).padStart(2, '0')}
                     </Text>
-                    <Text style={styles.indexTime}>{formatTime(entry.createdAt)}</Text>
+                    <Text style={[styles.indexTime, { color: tc.inkSecondary }]}>{formatTime(entry.createdAt)}</Text>
                     {entry.isFavorite && (
-                      <View style={styles.favDot}>
-                        <Text style={styles.favDotTxt}>★</Text>
+                      <View style={[styles.favDot, { backgroundColor: tc.volt, borderColor: tc.line }]}>
+                        <Text style={[styles.favDotTxt, { color: tc.onVolt }]}>★</Text>
                       </View>
                     )}
                   </View>
 
                   <EntryVisual
                     entry={entry}
-                    style={styles.thumb}
+                    style={[styles.thumb, { borderRightColor: tc.line }]}
                     emojiSize={28}
                   />
 
                   <View style={styles.logBody}>
                     <View style={styles.logTop}>
-                      <Text style={styles.logType}>
+                      <Text style={[styles.logType, { color: tc.inkSecondary }]}>
                         {entry.type === 'meal'
                           ? MEAL_META[entry.mealCategory ?? 'snack'].short.toUpperCase()
                           : 'MOMENT'}
                         {entry.aiEstimated ? ' // AI' : ''}
                       </Text>
                       {entry.type === 'meal' && (
-                        <View style={styles.kcalStamp}>
-                          <Text style={styles.kcalStampTxt}>
+                        <View style={[styles.kcalStamp, { backgroundColor: tc.signal, borderColor: tc.line }]}>
+                          <Text style={[styles.kcalStampTxt, { color: tc.onSignal }]}>
                             {entry.calories ?? 0}
                           </Text>
                         </View>
                       )}
                     </View>
 
-                    <Text style={styles.entryTitle} numberOfLines={2}>
+                    <Text style={[styles.entryTitle, { color: tc.ink }]} numberOfLines={2}>
                       {entry.title}
                     </Text>
 
                     {entry.portionDescription ? (
-                      <Text style={styles.portionTxt} numberOfLines={2}>
+                      <Text style={[styles.portionTxt, { color: tc.cobalt }]} numberOfLines={2}>
                         &gt; {entry.portionDescription}
                       </Text>
                     ) : null}
 
                     {entry.note ? (
-                      <Text style={styles.entryNote} numberOfLines={2}>
+                      <Text style={[styles.entryNote, { color: tc.inkSecondary }]} numberOfLines={2}>
                         {entry.note}
                       </Text>
                     ) : null}
 
                     {entry.type === 'meal' && entry.macros ? (
-                      <Text style={styles.macroLine}>
+                      <Text style={[styles.macroLine, { color: tc.inkTertiary }]}>
                         P:{entry.macros.protein} C:{entry.macros.carbs} F:{entry.macros.fat}
                       </Text>
                     ) : entry.location ? (
-                      <Text style={styles.macroLine}>LOC // {entry.location.toUpperCase()}</Text>
+                      <Text style={[styles.macroLine, { color: tc.inkTertiary }]}>LOC // {entry.location.toUpperCase()}</Text>
                     ) : null}
                   </View>
                 </View>

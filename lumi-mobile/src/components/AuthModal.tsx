@@ -33,6 +33,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [signupSuccess, setSignupSuccess] = useState<{
+    email: string;
+    needsVerify: boolean;
+  } | null>(null);
 
   const handleSubmit = async () => {
     setMsg(null);
@@ -71,12 +75,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (error) throw error;
         if (data.session && data.user) {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          onAuthed(data.user.id, data.user.email ?? email.trim());
-          onClose();
+          setSignupSuccess({
+            email: data.user.email ?? email.trim(),
+            needsVerify: false,
+          });
+          setTimeout(() => {
+            onAuthed(data.user!.id, data.user!.email ?? email.trim());
+            setSignupSuccess(null);
+            onClose();
+          }, 1400);
         } else {
-          setMsg({
-            ok: true,
-            text: 'Đã tạo tài khoản! Kiểm tra hộp thư email để xác nhận rồi đăng nhập.',
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          setSignupSuccess({
+            email: email.trim(),
+            needsVerify: true,
           });
         }
       }
@@ -110,104 +122,133 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </Pressable>
           </View>
 
-          <Text style={styles.title}>
-            {mode === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản mới'}
-          </Text>
-          <Text style={styles.sub}>
-            Đồng bộ ảnh Instant, calo và nhật ký giữa iPhone & máy tính.
-          </Text>
-
-          <View style={styles.switchRow}>
-            <Pressable
-              onPress={() => {
-                setMode('login');
-                setMsg(null);
-              }}
-              style={[styles.switchBtn, mode === 'login' && styles.switchActive]}
-            >
-              <Text
-                style={[
-                  styles.switchTxt,
-                  mode === 'login' && { color: COLORS.volt },
-                ]}
-              >
-                ĐĂNG NHẬP
+          {signupSuccess ? (
+            <View style={styles.successCard}>
+              <View style={styles.successIcon}>
+                <Ionicons name="checkmark-circle" size={44} color={COLORS.ink} />
+              </View>
+              <Text style={styles.successTitle}>Tạo tài khoản thành công!</Text>
+              <Text style={styles.successEmail}>{signupSuccess.email}</Text>
+              <Text style={styles.successSub}>
+                {signupSuccess.needsVerify
+                  ? 'Hãy kiểm tra hộp thư email (cả mục Spam) để bấm xác nhận, sau đó quay lại đăng nhập nhé!'
+                  : 'Đang đăng nhập và đồng bộ dữ liệu Cloud của bạn...'}
               </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                setMode('signup');
-                setMsg(null);
-              }}
-              style={[styles.switchBtn, mode === 'signup' && styles.switchActive]}
-            >
-              <Text
-                style={[
-                  styles.switchTxt,
-                  mode === 'signup' && { color: COLORS.volt },
-                ]}
-              >
-                ĐĂNG KÝ
-              </Text>
-            </Pressable>
-          </View>
-
-          {mode === 'signup' && (
-            <TextInput
-              value={name}
-              onChangeText={setName}
-              placeholder="Tên hiển thị"
-              placeholderTextColor={COLORS.inkTertiary}
-              style={styles.input}
-            />
-          )}
-
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="Email"
-            placeholderTextColor={COLORS.inkTertiary}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            placeholder="Mật khẩu (tối thiểu 6 ký tự)"
-            placeholderTextColor={COLORS.inkTertiary}
-            secureTextEntry
-            style={styles.input}
-          />
-
-          {msg && (
-            <View
-              style={[
-                styles.msgBox,
-                {
-                  backgroundColor: msg.ok ? COLORS.volt : COLORS.crimsonSoft,
-                },
-              ]}
-            >
-              <Text style={styles.msgTxt}>{msg.text}</Text>
+              {signupSuccess.needsVerify && (
+                <HardwareKey
+                  onPress={() => {
+                    setSignupSuccess(null);
+                    setMode('login');
+                    setMsg(null);
+                  }}
+                  style={[styles.submitBtn, { width: '100%', backgroundColor: COLORS.surface }]}
+                >
+                  <Text style={styles.submitTxt}>ĐI TỚI ĐĂNG NHẬP</Text>
+                </HardwareKey>
+              )}
             </View>
-          )}
-
-          <HardwareKey
-            onPress={handleSubmit}
-            disabled={loading}
-            style={styles.submitBtn}
-          >
-            {loading ? (
-              <ActivityIndicator color={COLORS.ink} />
-            ) : (
-              <Text style={styles.submitTxt}>
-                {mode === 'login' ? 'ĐĂNG NHẬP NGAY' : 'TẠO TÀI KHOẢN'}
+          ) : (
+            <>
+              <Text style={styles.title}>
+                {mode === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản mới'}
               </Text>
-            )}
-          </HardwareKey>
+              <Text style={styles.sub}>
+                Đồng bộ ảnh Instant, calo và nhật ký giữa iPhone & máy tính.
+              </Text>
+
+              <View style={styles.switchRow}>
+                <Pressable
+                  onPress={() => {
+                    setMode('login');
+                    setMsg(null);
+                  }}
+                  style={[styles.switchBtn, mode === 'login' && styles.switchActive]}
+                >
+                  <Text
+                    style={[
+                      styles.switchTxt,
+                      mode === 'login' && { color: COLORS.volt },
+                    ]}
+                  >
+                    ĐĂNG NHẬP
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setMode('signup');
+                    setMsg(null);
+                  }}
+                  style={[styles.switchBtn, mode === 'signup' && styles.switchActive]}
+                >
+                  <Text
+                    style={[
+                      styles.switchTxt,
+                      mode === 'signup' && { color: COLORS.volt },
+                    ]}
+                  >
+                    ĐĂNG KÝ
+                  </Text>
+                </Pressable>
+              </View>
+
+              {mode === 'signup' && (
+                <TextInput
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Tên hiển thị"
+                  placeholderTextColor={COLORS.inkTertiary}
+                  style={styles.input}
+                />
+              )}
+
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                placeholder="Email"
+                placeholderTextColor={COLORS.inkTertiary}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.input}
+              />
+
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Mật khẩu (tối thiểu 6 ký tự)"
+                placeholderTextColor={COLORS.inkTertiary}
+                secureTextEntry
+                style={styles.input}
+              />
+
+              {msg && (
+                <View
+                  style={[
+                    styles.msgBox,
+                    {
+                      backgroundColor: msg.ok ? COLORS.volt : COLORS.crimsonSoft,
+                    },
+                  ]}
+                >
+                  <Text style={styles.msgTxt}>{msg.text}</Text>
+                </View>
+              )}
+
+              <HardwareKey
+                onPress={handleSubmit}
+                disabled={loading}
+                style={styles.submitBtn}
+              >
+                {loading ? (
+                  <ActivityIndicator color={COLORS.ink} />
+                ) : (
+                  <Text style={styles.submitTxt}>
+                    {mode === 'login' ? 'ĐĂNG NHẬP NGAY' : 'TẠO TÀI KHOẢN'}
+                  </Text>
+                )}
+              </HardwareKey>
+            </>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -290,4 +331,39 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   submitTxt: { fontFamily: MONO, fontSize: 12.5, color: COLORS.ink },
+  successCard: {
+    alignItems: 'center',
+    backgroundColor: COLORS.volt,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    borderRadius: 10,
+    padding: 18,
+    gap: 8,
+  },
+  successIcon: { marginBottom: 2 },
+  successTitle: {
+    fontFamily: DISPLAY,
+    fontSize: 20,
+    color: COLORS.ink,
+    textAlign: 'center',
+  },
+  successEmail: {
+    fontFamily: MONO,
+    fontSize: 12,
+    color: COLORS.ink,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    borderRadius: 4,
+  },
+  successSub: {
+    fontFamily: SANS,
+    fontSize: 13,
+    color: COLORS.ink,
+    textAlign: 'center',
+    lineHeight: 19,
+    marginBottom: 4,
+  },
 });

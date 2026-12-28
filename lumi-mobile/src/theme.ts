@@ -1,30 +1,32 @@
+import React, { createContext, useContext } from 'react';
+import { THEME_PRESETS, type ThemeId, type ThemePreset } from './lib/themePresets';
+
+/**
+ * Live mutable palette synced to the active ThemePreset so every existing
+ * component automatically picks up fresh colors when the user switches themes.
+ */
 export const COLORS = {
-  // Raw Matte Industrial Paper & Carbon Ink
-  bg: '#ECEBE4', // raw anodized paper / newsprint
-  surface: '#F7F6F0', // crisp instrument plate
-  surfaceAlt: '#E2E0D6', // recessed well
+  bg: '#ECEBE4',
+  surface: '#F7F6F0',
+  surfaceAlt: '#E2E0D6',
   surfaceSubtle: '#E2E0D6',
-  darkPlate: '#141413', // inverted OLED console panel
+  darkPlate: '#141413',
   darkBorder: '#2D2D2A',
-  ink: '#111111', // stark carbon black
-  inkSecondary: '#54524B', // industrial graphite
-  inkTertiary: '#7B786F', // technical grey
+  ink: '#111111',
+  inkSecondary: '#54524B',
+  inkTertiary: '#7B786F',
   line: '#111111',
   lineSoft: 'rgba(17, 17, 17, 0.16)',
   lineStrong: '#111111',
-
-  // High-Voltage Signal Accents
-  signal: '#FF4D00', // Safety Orange (shutter, kcal, REC)
+  signal: '#FF4D00',
   signalSoft: 'rgba(255, 77, 0, 0.12)',
-  volt: '#D4FF00', // Acid Volt (presets, active highlights, LIVE)
+  volt: '#D4FF00',
   voltDark: '#232B00',
-  cobalt: '#0038FF', // Electric Ultramarine (AI, web search)
+  cobalt: '#0038FF',
   cobaltSoft: 'rgba(0, 56, 255, 0.1)',
-  crimson: '#E60023', // Destructive DEL
+  crimson: '#E60023',
   crimsonSoft: 'rgba(230, 0, 35, 0.12)',
   mint: '#00C853',
-
-  // Compatibility semantic aliases
   terracotta: '#FF4D00',
   terracottaSoft: 'rgba(255, 77, 0, 0.12)',
   apricot: '#FF7A00',
@@ -54,9 +56,39 @@ export const COLORS = {
   successText: '#111111',
   warnSoft: 'rgba(255, 77, 0, 0.14)',
   warnText: '#CC3D00',
-} as const;
+};
 
-// Loaded via expo-font (@expo-google-fonts) with full Vietnamese diacritic support
+export function applyThemeToColors(preset: ThemePreset) {
+  const c = preset.colors;
+  COLORS.bg = c.bg;
+  COLORS.surface = c.surface;
+  COLORS.surfaceAlt = c.surfaceAlt;
+  COLORS.surfaceSubtle = c.surfaceAlt;
+  COLORS.darkPlate = c.darkPlate;
+  COLORS.ink = c.ink;
+  COLORS.inkSecondary = c.inkSecondary;
+  COLORS.inkTertiary = c.inkTertiary;
+  COLORS.line = c.line;
+  COLORS.lineStrong = c.line;
+  COLORS.signal = c.signal;
+  COLORS.terracotta = c.signal;
+  COLORS.calorie = c.signal;
+  COLORS.calorieStart = c.signal;
+  COLORS.calorieEnd = c.signal;
+  COLORS.calorieText = c.signal;
+  COLORS.volt = c.volt;
+  COLORS.ochre = c.volt;
+  COLORS.ochreSoft = c.volt;
+  COLORS.diarySoft = c.volt;
+  COLORS.successSoft = c.volt;
+  COLORS.successText = c.onVolt;
+  COLORS.cobalt = c.cobalt;
+  COLORS.blue = c.cobalt;
+  COLORS.carbs = c.cobalt;
+  COLORS.fat = c.signal;
+  COLORS.protein = c.ink;
+}
+
 export const MONO = 'JetBrainsMono_700Bold';
 export const MONO_REG = 'JetBrainsMono_500Medium';
 export const DISPLAY = 'BeVietnamPro_800ExtraBold';
@@ -64,10 +96,21 @@ export const DISPLAY_BLACK = 'BeVietnamPro_900Black';
 export const SANS = 'BeVietnamPro_500Medium';
 export const SANS_REG = 'BeVietnamPro_400Regular';
 export const SANS_BOLD = 'BeVietnamPro_700Bold';
-
-// Backwards alias for any remaining imports
 export const SERIF = MONO;
 
-// No fuzzy shadows in Anti-Algorithm mode — crisp ink frames only
 export const CARD_SHADOW = {};
 export const FLOATING_SHADOW = {};
+
+interface ThemeContextValue {
+  theme: ThemePreset;
+  setThemeId: (id: ThemeId) => void;
+}
+
+export const ThemeContext = createContext<ThemeContextValue>({
+  theme: THEME_PRESETS[0],
+  setThemeId: () => {},
+});
+
+export function useTheme() {
+  return useContext(ThemeContext);
+}

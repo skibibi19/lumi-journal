@@ -53,6 +53,8 @@ export interface ChatMessage {
   sources?: Array<{ title: string; uri: string }>;
 }
 
+import type { ThemeId } from './lib/themePresets';
+
 export interface UserSettings {
   name: string;
   dailyCalorieGoal: number;
@@ -60,6 +62,7 @@ export interface UserSettings {
   carbsGoal: number;
   fatGoal: number;
   geminiApiKey: string;
+  themeId?: ThemeId;
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'settings';

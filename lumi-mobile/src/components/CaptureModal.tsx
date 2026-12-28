@@ -60,6 +60,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   const [photoUri, setPhotoUri] = useState<string | undefined>();
   const [photoBase64, setPhotoBase64] = useState<string | undefined>();
   const [aiEstimated, setAiEstimated] = useState(false);
+  const [titleFromAI, setTitleFromAI] = useState(false);
   const [estimating, setEstimating] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -80,6 +81,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       setPhotoUri(undefined);
       setPhotoBase64(undefined);
       setAiEstimated(false);
+      setTitleFromAI(false);
       setNotice('');
     }
   }, [visible, initialType]);
@@ -104,6 +106,13 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       if (!res.canceled && res.assets[0]) {
         setPhotoUri(res.assets[0].uri);
         setPhotoBase64(res.assets[0].base64 ?? undefined);
+        // Reset previous AI-estimated dish name & notice so retaking a photo starts fresh
+        if (titleFromAI || aiEstimated) {
+          setTitle('');
+          setTitleFromAI(false);
+        }
+        setAiEstimated(false);
+        setNotice('');
       }
     } else {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -123,6 +132,12 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       if (!res.canceled && res.assets[0]) {
         setPhotoUri(res.assets[0].uri);
         setPhotoBase64(res.assets[0].base64 ?? undefined);
+        if (titleFromAI || aiEstimated) {
+          setTitle('');
+          setTitleFromAI(false);
+        }
+        setAiEstimated(false);
+        setNotice('');
       }
     }
   };
@@ -143,7 +158,14 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
         mimeType: 'image/jpeg',
         apiKey,
       });
-      if (!title.trim()) setTitle(res.title);
+      // In image-estimation mode (no explicit portion description) or when title came from AI,
+      // always update the dish name to match the newly analyzed photo.
+      const shouldReplaceTitle =
+        !title.trim() || titleFromAI || (!portionDescription.trim() && Boolean(photoBase64));
+      if (shouldReplaceTitle) {
+        setTitle(res.title);
+        setTitleFromAI(true);
+      }
       setCalories(String(res.calories));
       setProtein(String(res.protein));
       setCarbs(String(res.carbs));
@@ -267,6 +289,12 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                       onPress={() => {
                         setPhotoUri(undefined);
                         setPhotoBase64(undefined);
+                        if (titleFromAI) {
+                          setTitle('');
+                          setTitleFromAI(false);
+                        }
+                        setAiEstimated(false);
+                        setNotice('');
                       }}
                       style={styles.removePhoto}
                     >
@@ -312,7 +340,10 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
               </Text>
               <TextInput
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(v) => {
+                  setTitle(v);
+                  setTitleFromAI(false);
+                }}
                 placeholder={
                   type === 'meal'
                     ? 'VD: Cơm thịt bò kho, Phở bò tái...'

@@ -225,3 +225,35 @@ create policy "lumi_photos_delete_own" on storage.objects
     bucket_id = 'lumi-photos'
     and (select auth.uid())::text = (storage.foldername(name))[1]
   );
+
+
+-- 6. SAFE ACCOUNT DELETION RPC (required for Google Play Store)
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid;
+begin
+  v_uid := auth.uid();
+  if v_uid is null then
+    raise exception 'Not authenticated';
+  end if;
+
+  delete from public.chat_messages where user_id = v_uid;
+  delete from public.diary_entries where user_id = v_uid;
+  delete from public.log_entries where user_id = v_uid;
+  delete from public.profiles where id = v_uid;
+
+  delete from storage.objects
+  where bucket_id = 'lumi-photos'
+    and (storage.foldername(name))[1] = v_uid::text;
+
+  delete from auth.users where id = v_uid;
+end;
+$$;
+
+revoke execute on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
-import { COLORS, DISPLAY, MONO } from '../theme';
+import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 
 interface CalorieRingProps {
   eaten: number;
@@ -16,6 +16,8 @@ const SEGMENTS = 20;
  * An anodized dark OLED 20-segment LED VU-Meter (Teenage Engineering × Nothing OS).
  */
 export const CalorieRing: React.FC<CalorieRingProps> = ({ eaten, goal }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const safeGoal = Math.max(1, goal);
   const ratio = Math.min(1, eaten / safeGoal);
   const pct = Math.round((eaten / safeGoal) * 100);
@@ -36,16 +38,16 @@ export const CalorieRing: React.FC<CalorieRingProps> = ({ eaten, goal }) => {
   }, [litCount, animVal]);
 
   return (
-    <View style={styles.oled}>
+    <View style={[styles.oled, { backgroundColor: tc.darkPlate, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
       <View style={styles.topRail}>
         <Text style={styles.code}>SYS.CAL // METER</Text>
         <View
           style={[
             styles.pctPill,
-            { backgroundColor: over ? COLORS.crimson : COLORS.volt },
+            { backgroundColor: over ? COLORS.crimson : tc.volt },
           ]}
         >
-          <Text style={[styles.pctText, { color: over ? '#FFF' : COLORS.ink }]}>
+          <Text style={[styles.pctText, { color: over ? '#FFF' : tc.onVolt }]}>
             {pct}%
           </Text>
         </View>
@@ -53,10 +55,10 @@ export const CalorieRing: React.FC<CalorieRingProps> = ({ eaten, goal }) => {
 
       <View style={styles.readoutRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.readoutLabel}>
+          <Text style={[styles.readoutLabel, { color: tc.volt }]}>
             {over ? 'EXCEEDED [WARN]' : 'REMAINING // KCAL'}
           </Text>
-          <Text style={[styles.bigNum, over && { color: COLORS.signal }]}>
+          <Text style={[styles.bigNum, over && { color: tc.signal }]}>
             {Math.abs(remaining).toLocaleString('vi-VN')}
           </Text>
         </View>

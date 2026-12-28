@@ -24,7 +24,7 @@ import {
   getShortWeekday,
   shiftDateKey,
 } from '../lib/dateUtils';
-import { COLORS, DISPLAY, MONO } from '../theme';
+import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { animateLayout } from '../components/AppleMotion';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 
@@ -45,6 +45,8 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   onSaveDiary,
   onDeleteDiary,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const existing = diaries.find((d) => d.date === selectedDate);
 
   const [title, setTitle] = useState(existing?.title ?? '');
@@ -113,13 +115,13 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.header}>
-        <Text style={styles.sub}>DOSSIER // ARCHIVE TAPE</Text>
-        <Text style={styles.title}>JOURNAL</Text>
+      <View style={[styles.header, { borderBottomColor: tc.line }]}>
+        <Text style={[styles.sub, { color: tc.inkSecondary }]}>DOSSIER // ARCHIVE TAPE</Text>
+        <Text style={[styles.title, { color: tc.ink }]}>JOURNAL</Text>
       </View>
 
       {/* 7-day ruled index strip */}
-      <View style={styles.weekCard}>
+      <View style={[styles.weekCard, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 14) }]}>
         {weekDays.map((dk) => {
           const active = dk === selectedDate;
           const hasDiary = diaries.some((d) => d.date === dk);
@@ -164,7 +166,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       </View>
 
       {/* Editor Dossier */}
-      <View style={styles.card}>
+      <View style={[styles.card, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
         <View style={styles.editorTop}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <TapeLabel
@@ -238,17 +240,21 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           })}
         </View>
 
-        <HardwareKey onPress={handleSave} style={styles.saveBtn}>
-          <Ionicons name="checkmark" size={18} color={COLORS.ink} />
-          <Text style={styles.saveBtnText}>
+        <HardwareKey
+          shadowColor={tc.line}
+          onPress={handleSave}
+          style={[styles.saveBtn, { backgroundColor: tc.volt, borderColor: tc.line }]}
+        >
+          <Ionicons name="checkmark" size={18} color={tc.onVolt} />
+          <Text style={[styles.saveBtnText, { color: tc.onVolt }]}>
             {savedFlag ? 'SAVED ✓' : 'COMMIT ENTRY'}
           </Text>
         </HardwareKey>
       </View>
 
       {/* Archive */}
-      <View style={styles.archiveHead}>
-        <Text style={styles.sectionTitle}>ARCHIVE</Text>
+      <View style={[styles.archiveHead, { borderTopColor: tc.line }]}>
+        <Text style={[styles.sectionTitle, { color: tc.ink }]}>ARCHIVE</Text>
         <View style={styles.searchBox}>
           <Ionicons name="search" size={14} color={COLORS.inkTertiary} />
           <TextInput

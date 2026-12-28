@@ -16,7 +16,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { MOOD_META, type EntryType, type LogEntry } from '../types';
 import { formatReadableDate, formatTime } from '../lib/dateUtils';
-import { COLORS, DISPLAY, MONO, SANS, SANS_BOLD } from '../theme';
+import { COLORS, DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { EntryVisual } from '../components/EntryVisual';
 import { FadeSlideIn, SMOOTH_EASE, animateLayout } from '../components/AppleMotion';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
@@ -46,6 +46,8 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
   onOpenCapture,
   onDeleteEntry,
 }) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
   const [viewMode, setViewMode] = useState<'stack' | 'grid'>('stack');
   const [filter, setFilter] = useState<'all' | 'moment' | 'meal'>('all');
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -217,21 +219,22 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
       showsVerticalScrollIndicator={false}
     >
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { borderBottomColor: tc.line }]}>
         <View>
-          <Text style={styles.sub}>INSTANT // LỊCH SỬ ẢNH</Text>
-          <Text style={styles.title}>Khoảnh khắc</Text>
+          <Text style={[styles.sub, { color: tc.inkSecondary }]}>INSTANT // LỊCH SỬ ẢNH</Text>
+          <Text style={[styles.title, { color: tc.ink }]}>Khoảnh khắc</Text>
         </View>
         <HardwareKey
           shadowOffset={2}
+          shadowColor={tc.line}
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             onOpenCapture('moment');
           }}
-          style={styles.shootBtn}
+          style={[styles.shootBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
         >
-          <Ionicons name="aperture-outline" size={16} color={COLORS.ink} />
-          <Text style={styles.shootTxt}>CHỤP</Text>
+          <Ionicons name="aperture-outline" size={16} color={tc.onSignal} />
+          <Text style={[styles.shootTxt, { color: tc.onSignal }]}>CHỤP</Text>
         </HardwareKey>
       </View>
 
@@ -372,7 +375,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                 <Animated.View
                   key={entry.id}
                   {...(isTop ? panResponder.panHandlers : {})}
-                  style={[styles.stackCard, cardStyle]}
+                  style={[styles.stackCard, cardStyle, { backgroundColor: tc.surface, borderColor: tc.line }]}
                 >
                   <Pressable
                     onPress={() => isTop && openLightbox(entry)}
@@ -409,10 +412,10 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
 
                   <View style={styles.instantCaption}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.instantTitle} numberOfLines={1}>
+                      <Text style={[styles.instantTitle, { color: tc.ink }]} numberOfLines={1}>
                         {entry.title}
                       </Text>
-                      <Text style={styles.instantMeta} numberOfLines={1}>
+                      <Text style={[styles.instantMeta, { color: tc.inkSecondary }]} numberOfLines={1}>
                         {formatReadableDate(entry.date)} · {formatTime(entry.createdAt)}
                         {entry.location ? ` · ${entry.location}` : ''}
                       </Text>
@@ -461,15 +464,16 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
             <View style={{ flex: 1 }}>
               <HardwareKey
                 shadowOffset={4}
+                shadowColor={tc.line}
                 onPress={advancePrev}
-                style={styles.bigPrevBtn}
+                style={[styles.bigPrevBtn, { backgroundColor: tc.surface, borderColor: tc.line }]}
               >
-                <View style={styles.iconCircleDark}>
-                  <Ionicons name="arrow-back" size={20} color={COLORS.volt} />
+                <View style={[styles.iconCircleDark, { backgroundColor: tc.darkPlate }]}>
+                  <Ionicons name="arrow-back" size={20} color={tc.volt} />
                 </View>
                 <View>
-                  <Text style={styles.bigBtnSub}>PREV</Text>
-                  <Text style={styles.bigBtnTitle}>TRƯỚC</Text>
+                  <Text style={[styles.bigBtnSub, { color: tc.inkSecondary }]}>PREV</Text>
+                  <Text style={[styles.bigBtnTitle, { color: tc.ink }]}>TRƯỚC</Text>
                 </View>
               </HardwareKey>
             </View>
@@ -477,17 +481,18 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
             <View style={{ flex: 1 }}>
               <HardwareKey
                 shadowOffset={4}
+                shadowColor={tc.line}
                 onPress={() => advanceNext(-1)}
-                style={styles.bigNextBtn}
+                style={[styles.bigNextBtn, { backgroundColor: tc.volt, borderColor: tc.line }]}
               >
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.bigBtnSub, { color: 'rgba(17,17,17,0.7)' }]}>
+                  <Text style={[styles.bigBtnSub, { color: tc.onVolt, opacity: 0.72 }]}>
                     NEXT
                   </Text>
-                  <Text style={styles.bigBtnTitle}>TIẾP</Text>
+                  <Text style={[styles.bigBtnTitle, { color: tc.onVolt }]}>TIẾP</Text>
                 </View>
-                <View style={styles.iconCircleOrange}>
-                  <Ionicons name="arrow-forward" size={20} color={COLORS.bg} />
+                <View style={[styles.iconCircleOrange, { backgroundColor: tc.signal, borderColor: tc.line }]}>
+                  <Ionicons name="arrow-forward" size={20} color={tc.onSignal} />
                 </View>
               </HardwareKey>
             </View>

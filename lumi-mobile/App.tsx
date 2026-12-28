@@ -38,7 +38,8 @@ import { cloudSync } from './src/lib/cloudSync';
 import { getSupabaseClient } from './src/lib/supabase';
 import { createSeedData } from './src/lib/seedData';
 import { formatDateKey } from './src/lib/dateUtils';
-import { COLORS, DISPLAY, MONO } from './src/theme';
+import { COLORS, DISPLAY, MONO, ThemeContext, applyThemeToColors } from './src/theme';
+import { getThemePreset, type ThemeId } from './src/lib/themePresets';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { MomentsScreen } from './src/screens/MomentsScreen';
 import { DiaryScreen } from './src/screens/DiaryScreen';
@@ -315,6 +316,33 @@ function LumiApp() {
     if (userId) cloudSync.upsertProfile(userId, next).catch(() => {});
   };
 
+  const handleSetThemeId = (id: ThemeId) => {
+    const preset = getThemePreset(id);
+    applyThemeToColors(preset);
+    setSettings((prev) => {
+      const next = { ...prev, themeId: id };
+      storage.saveSettings(next);
+      return next;
+    });
+  };
+
+  const handleDeleteAccount = async () => {
+    if (userId) {
+      await cloudSync.deleteMyAccount();
+    }
+    const seed = createSeedData();
+    setUserId(null);
+    setUserEmail(null);
+    setEntries(seed.entries);
+    setDiaries(seed.diaries);
+    setChats(seed.chats);
+    await Promise.all([
+      storage.saveEntries(seed.entries),
+      storage.saveDiaries(seed.diaries),
+      storage.saveChats(seed.chats),
+    ]);
+  };
+
   const handleResetDemo = async () => {
     const seed = createSeedData();
     setEntries(seed.entries);
@@ -328,11 +356,15 @@ function LumiApp() {
     ]);
   };
 
+  const activeTheme = getThemePreset(settings.themeId);
+  applyThemeToColors(activeTheme);
+  const tc = activeTheme.colors;
+
   if (!ready || !fontsLoaded) {
     return (
-      <View style={styles.loading}>
+      <View style={[styles.loading, { backgroundColor: tc.bg }]}>
         <LumiBrandMark size={52} />
-        <ActivityIndicator color={COLORS.signal} style={{ marginTop: 14 }} />
+        <ActivityIndicator color={tc.signal} style={{ marginTop: 14 }} />
       </View>
     );
   }
@@ -349,30 +381,43 @@ function LumiApp() {
   ];
 
   return (
-    <SafeAreaView style={styles.safeRoot} edges={['top']}>
-      <StatusBar style="dark" />
+    <ThemeContext.Provider value={{ theme: activeTheme, setThemeId: handleSetThemeId }}>
+    <SafeAreaView style={[styles.safeRoot, { backgroundColor: tc.bg }]} edges={['top']}>
+      <StatusBar style={activeTheme.isDark ? 'light' : 'dark'} />
       <AmbientBackdrop />
 
       {/* Instrument Top Rail */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { backgroundColor: tc.surface, borderBottomColor: tc.line }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <LumiBrandMark size={30} />
           <View>
-            <Text style={styles.brandText}>LUMI</Text>
-            <Text style={styles.brandSub}>FIELD // UNIT 01</Text>
+            <Text style={[styles.brandText, { color: tc.ink }]}>LUMI</Text>
+            <Text style={[styles.brandSub, { color: tc.inkSecondary }]}>
+              {activeTheme.tag} // 01
+            </Text>
           </View>
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <LiveLed label="REC" color={COLORS.signal} size={7} />
+          <LiveLed label="REC" color={tc.signal} size={7} />
           <Pressable
             onPress={() => switchTab('settings')}
             style={[
               styles.cfgBtn,
-              activeTab === 'settings' && { backgroundColor: COLORS.volt },
+              {
+                borderColor: tc.line,
+                backgroundColor: activeTab === 'settings' ? tc.volt : tc.bg,
+              },
             ]}
           >
-            <Text style={styles.cfgTxt}>CFG</Text>
+            <Text
+              style={[
+                styles.cfgTxt,
+                { color: activeTab === 'settings' ? tc.onVolt : tc.ink },
+              ]}
+            >
+              CFG
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -458,6 +503,7 @@ function LumiApp() {
             onResetDemo={handleResetDemo}
             onOpenAuth={() => setAuthOpen(true)}
             onSignOut={handleSignOut}
+            onDeleteAccount={handleDeleteAccount}
             onPushCloud={async () => {
               if (userId) await pushAllToCloud(userId);
             }}
@@ -482,7 +528,7 @@ function LumiApp() {
       />
 
       {/* Bolted Hardware Key-Switch Dock */}
-      <View style={styles.dockOuter}>
+      <View style={[styles.dockOuter, { backgroundColor: tc.darkPlate, borderTopColor: tc.line }]}>
         <SafeAreaView edges={['bottom']} style={styles.dockSafe}>
           <View style={styles.dockBar}>
             {dockKeys.map((k) => {
@@ -494,12 +540,25 @@ function LumiApp() {
                 >
                   <Pressable
                     onPress={() => switchTab(k.id)}
-                    style={[styles.keyCap, active && styles.keyCapActive]}
+                    style={[
+                      styles.keyCap,
+                      active && { backgroundColor: tc.volt, borderColor: tc.volt },
+                    ]}
                   >
-                    <Text style={[styles.keyIdx, active && styles.keyIdxActive]}>
+                    <Text
+                      style={[
+                        styles.keyIdx,
+                        active && { color: tc.onVolt, opacity: 0.72 },
+                      ]}
+                    >
                       {k.idx}
                     </Text>
-                    <Text style={[styles.keyLabel, active && styles.keyLabelActive]}>
+                    <Text
+                      style={[
+                        styles.keyLabel,
+                        active && { color: tc.onVolt },
+                      ]}
+                    >
                       {k.label}
                     </Text>
                   </Pressable>
@@ -507,7 +566,7 @@ function LumiApp() {
               );
             })}
 
-            {/* Center Mechanical Safety-Orange SHUTTER */}
+            {/* Center Mechanical SHUTTER */}
             <HardwareKey
               shadowOffset={2}
               shadowColor="#000"
@@ -515,9 +574,9 @@ function LumiApp() {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
                 openCapture('meal');
               }}
-              style={styles.shutterBtn}
+              style={[styles.shutterBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
             >
-              <Ionicons name="add" size={26} color="#111111" />
+              <Ionicons name="add" size={26} color={tc.onSignal} />
             </HardwareKey>
 
             {dockKeysRight.map((k) => {
@@ -532,13 +591,16 @@ function LumiApp() {
                     onPress={() => switchTab(k.id)}
                     style={[
                       styles.keyCap,
-                      active && (isAi ? styles.keyCapCobalt : styles.keyCapActive),
+                      active && {
+                        backgroundColor: isAi ? tc.cobalt : tc.volt,
+                        borderColor: isAi ? tc.cobalt : tc.volt,
+                      },
                     ]}
                   >
                     <Text
                       style={[
                         styles.keyIdx,
-                        active && (isAi ? { color: '#DCE5FF' } : styles.keyIdxActive),
+                        active && { color: isAi ? '#FFFFFF' : tc.onVolt, opacity: 0.78 },
                       ]}
                     >
                       {k.idx}
@@ -546,7 +608,7 @@ function LumiApp() {
                     <Text
                       style={[
                         styles.keyLabel,
-                        active && (isAi ? { color: '#FFFFFF' } : styles.keyLabelActive),
+                        active && { color: isAi ? '#FFFFFF' : tc.onVolt },
                       ]}
                     >
                       {k.label}
@@ -578,6 +640,7 @@ function LumiApp() {
         }}
       />
     </SafeAreaView>
+    </ThemeContext.Provider>
   );
 }
 

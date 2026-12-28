@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lumi — Chính sách quyền riêng tư / Privacy Policy</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #ECEBE4;
+        color: #111111;
+        max-width: 740px;
+        margin: 0 auto;
+        padding: 36px 20px 64px;
+        line-height: 1.65;
+      }
+      .card {
+        background: #F7F6F0;
+        border: 2px solid #111111;
+        border-radius: 6px;
+        padding: 24px;
+        margin-top: 20px;
+      }
+      h1 { font-size: 28px; margin: 0 0 6px; }
+      h2 { font-size: 18px; margin: 20px 0 8px; }
+      .tag {
+        display: inline-block;
+        background: #111111;
+        color: #D4FF00;
+        font-family: monospace;
+        font-size: 12px;
+        padding: 3px 8px;
+        border-radius: 2px;
+        margin-bottom: 12px;
+      }
+      code {
+        background: #E2E0D6;
+        padding: 2px 5px;
+        border-radius: 3px;
+        font-size: 13px;
+      }
+      a { color: #0038FF; }
+    </style>
+  </head>
+  <body>
+    <span class="tag">LUMI // PRIVACY POLICY</span>
+    <h1>Chính sách quyền riêng tư — Lumi</h1>
+    <p><em>Cập nhật lần cuối: 28/12/2026</em></p>
+
+    <div class="card">
+      <h2>1. Dữ liệu chúng tôi thu thập</h2>
+      <ul>
+        <li><strong>Thông tin tài khoản:</strong> Email và tên hiển thị (khi bạn chủ động đăng ký tài khoản đồng bộ Supabase).</li>
+        <li><strong>Dữ liệu cá nhân bạn nhập:</strong> Nhật ký, món ăn, mục tiêu calo/macro, ghi chú và lịch sử trò chuyện AI.</li>
+        <li><strong>Camera &amp; Thư viện ảnh:</strong> Chỉ được truy cập khi bạn bấm chụp ảnh hoặc chọn ảnh cho bữa ăn / khoảnh khắc.</li>
+      </ul>
+
+      <h2>2. Cách dữ liệu được lưu trữ &amp; bảo mật</h2>
+      <ul>
+        <li>Dữ liệu cục bộ lưu trên thiết bị của bạn (<code>AsyncStorage</code> / <code>IndexedDB</code>).</li>
+        <li>Nếu bạn đăng nhập Cloud, dữ liệu được lưu trữ trên <strong>Supabase</strong> với cơ chế <strong>Row Level Security (RLS)</strong> — chỉ tài khoản của bạn mới truy cập được dữ liệu của chính mình.</li>
+        <li><strong>Gemini API Key (tùy chọn):</strong> Do chính bạn cung cấp và được mã hóa lưu cục bộ trong <strong>iOS Keychain / SecureStore</strong> (không chia sẻ cho bên thứ ba khác ngoài việc gửi yêu cầu tới Google Gemini API khi bạn bấm tính calo/chat AI).</li>
+      </ul>
+
+      <h2>3. Xóa tài khoản &amp; dữ liệu</h2>
+      <p>
+        Bạn có thể xóa vĩnh viễn toàn bộ tài khoản, dữ liệu calo, nhật ký, lịch sử chat AI và ảnh đã tải lên bất kỳ lúc nào ngay trong ứng dụng tại:
+        <strong>Cài đặt (CFG) → Cloud DB &amp; Tài khoản → Xóa tài khoản</strong>.
+      </p>
+
+      <h2>4. Liên hệ</h2>
+      <p>
+        Mọi thắc mắc về quyền riêng tư hoặc yêu cầu hỗ trợ xóa dữ liệu, vui lòng liên hệ:
+        <a href="mailto:tanpham191208@gmail.com">tanpham191208@gmail.com</a>.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>English Summary</h2>
+      <p>
+        <strong>Lumi</strong> collects only the account email, optional display name, journal/meal logs, and photos you explicitly capture or upload. Cloud sync uses Supabase with strict per-user Row Level Security (RLS). Any Gemini API key you enter is stored locally in device secure storage and sent only to Google Gemini endpoints at your request. You can permanently delete your account and all associated data in-app via <strong>Settings → Account → Delete Account</strong>.
+      </p>
+    </div>
+  </body>
+</html>

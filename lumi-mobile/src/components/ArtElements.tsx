@@ -10,24 +10,30 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
-import { COLORS, MONO } from '../theme';
+import { COLORS, MONO, useTheme } from '../theme';
 
 /**
- * Exposed architectural dot-matrix drafting grid background.
- * Replaces soft blurry aurora blobs with tactile Swiss/Nothing OS precision.
+ * Theme-aware background canvas:
+ * - Architectural dot-matrix grid for Field / Risograph / OLED themes
+ * - Calm clean paper surface for Atelier Sage / Pure Minimal
  */
-export const AmbientBackdrop: React.FC = () => (
-  <View style={styles.backdrop} pointerEvents="none">
-    <Svg width="100%" height="100%">
-      <Defs>
-        <Pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
-          <Circle cx="1.5" cy="1.5" r="0.95" fill="rgba(17,17,17,0.12)" />
-        </Pattern>
-      </Defs>
-      <Rect width="100%" height="100%" fill="url(#dotGrid)" />
-    </Svg>
-  </View>
-);
+export const AmbientBackdrop: React.FC = () => {
+  const { theme } = useTheme();
+  return (
+    <View style={[styles.backdrop, { backgroundColor: theme.colors.bg }]} pointerEvents="none">
+      {theme.showDotGrid && (
+        <Svg width="100%" height="100%">
+          <Defs>
+            <Pattern id="dotGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+              <Circle cx="1.5" cy="1.5" r="0.95" fill={theme.colors.dotColor} />
+            </Pattern>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#dotGrid)" />
+        </Svg>
+      )}
+    </View>
+  );
+};
 
 /** Bespoke Lumi Field Instrument pixel-geometric emblem. */
 export const LumiBrandMark: React.FC<{ size?: number }> = ({ size = 34 }) => (
