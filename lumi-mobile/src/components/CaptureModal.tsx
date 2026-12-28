@@ -1,0 +1,741 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
+import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  MEAL_META,
+  MOOD_META,
+  type EntryType,
+  type LogEntry,
+  type MealCategory,
+  type MoodType,
+} from '../types';
+import { estimateMealWithAI } from '../lib/aiService';
+import { COLORS } from '../theme';
+import { animateLayout } from './AppleMotion';
+
+interface CaptureModalProps {
+  visible: boolean;
+  initialType: EntryType;
+  dateKey: string;
+  apiKey: string;
+  onClose: () => void;
+  onSave: (entry: LogEntry) => void;
+}
+
+export const CaptureModal: React.FC<CaptureModalProps> = ({
+  visible,
+  initialType,
+  dateKey,
+  apiKey,
+  onClose,
+  onSave,
+}) => {
+  const [type, setType] = useState<EntryType>(initialType);
+  const [title, setTitle] = useState('');
+  const [portionDescription, setPortionDescription] = useState('');
+  const [note, setNote] = useState('');
+  const [location, setLocation] = useState('');
+  const [mood, setMood] = useState<MoodType>('happy');
+  const [mealCategory, setMealCategory] = useState<MealCategory>('lunch');
+  const [calories, setCalories] = useState('450');
+  const [protein, setProtein] = useState('25');
+  const [carbs, setCarbs] = useState('50');
+  const [fat, setFat] = useState('14');
+  const [photoUri, setPhotoUri] = useState<string | undefined>();
+  const [photoBase64, setPhotoBase64] = useState<string | undefined>();
+  const [aiEstimated, setAiEstimated] = useState(false);
+  const [estimating, setEstimating] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (visible) {
+      setType(initialType);
+      setTitle('');
+      setPortionDescription('');
+      setNote('');
+      setLocation('');
+      setMood('happy');
+      const h = new Date().getHours();
+      setMealCategory(h < 10 ? 'breakfast' : h < 14 ? 'lunch' : h < 17 ? 'snack' : 'dinner');
+      setCalories('450');
+      setProtein('25');
+      setCarbs('50');
+      setFat('14');
+      setPhotoUri(undefined);
+      setPhotoBase64(undefined);
+      setAiEstimated(false);
+      setNotice('');
+    }
+  }, [visible, initialType]);
+
+  const pickPhoto = async (fromCamera: boolean) => {
+    Haptics.selectionAsync();
+    if (fromCamera) {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          'Cần quyền camera',
+          'Hãy cho phép Lumi dùng camera trong Cài đặt iPhone để chụp ảnh.'
+        );
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.72,
+        base64: true,
+      });
+      if (!res.canceled && res.assets[0]) {
+        setPhotoUri(res.assets[0].uri);
+        setPhotoBase64(res.assets[0].base64 ?? undefined);
+      }
+    } else {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          'Cần quyền thư viện ảnh',
+          'Hãy cho phép Lumi truy cập ảnh trong Cài đặt iPhone.'
+        );
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.72,
+        base64: true,
+      });
+      if (!res.canceled && res.assets[0]) {
+        setPhotoUri(res.assets[0].uri);
+        setPhotoBase64(res.assets[0].base64 ?? undefined);
+      }
+    }
+  };
+
+  const handleAIEstimate = async () => {
+    if (!title.trim() && !portionDescription.trim() && !photoBase64) {
+      setNotice('Hãy nhập tên món, mô tả định lượng hoặc chụp ảnh trước nhé.');
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setEstimating(true);
+    setNotice('');
+    try {
+      const res = await estimateMealWithAI({
+        title,
+        description: portionDescription,
+        imageBase64: photoBase64,
+        mimeType: 'image/jpeg',
+        apiKey,
+      });
+      if (!title.trim()) setTitle(res.title);
+      setCalories(String(res.calories));
+      setProtein(String(res.protein));
+      setCarbs(String(res.carbs));
+      setFat(String(res.fat));
+      setAiEstimated(res.usedLiveAI);
+      setNotice(res.note);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Không ước lượng được lúc này.');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setEstimating(false);
+    }
+  };
+
+  const handleSave = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const cleanTitle =
+      title.trim() ||
+      (type === 'meal' ? MEAL_META[mealCategory].label : 'Khoảnh khắc hôm nay');
+
+    onSave({
+      id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type,
+      date: dateKey,
+      createdAt: new Date().toISOString(),
+      title: cleanTitle,
+      portionDescription:
+        type === 'meal' ? portionDescription.trim() || undefined : undefined,
+      note: note.trim() || undefined,
+      photoUri,
+      mood,
+      location: location.trim() || undefined,
+      ...(type === 'meal'
+        ? {
+            calories: Math.max(0, Math.round(Number(calories) || 0)),
+            mealCategory,
+            macros: {
+              protein: Math.max(0, Math.round(Number(protein) || 0)),
+              carbs: Math.max(0, Math.round(Number(carbs) || 0)),
+              fat: Math.max(0, Math.round(Number(fat) || 0)),
+            },
+            aiEstimated,
+          }
+        : {}),
+    });
+    onClose();
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          {/* Sheet Header */}
+          <View style={styles.header}>
+            <View style={styles.segment}>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  animateLayout();
+                  setType('meal');
+                }}
+                style={[styles.segBtn, type === 'meal' && styles.segBtnActive]}
+              >
+                <Ionicons
+                  name="restaurant-outline"
+                  size={14}
+                  color={type === 'meal' ? COLORS.ink : COLORS.inkSecondary}
+                />
+                <Text style={[styles.segText, type === 'meal' && styles.segTextActive]}>
+                  Món ăn
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  animateLayout();
+                  setType('moment');
+                }}
+                style={[styles.segBtn, type === 'moment' && styles.segBtnActive]}
+              >
+                <Ionicons
+                  name="camera-outline"
+                  size={15}
+                  color={type === 'moment' ? COLORS.ink : COLORS.inkSecondary}
+                />
+                <Text style={[styles.segText, type === 'moment' && styles.segTextActive]}>
+                  Khoảnh khắc
+                </Text>
+              </Pressable>
+            </View>
+            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+              <Ionicons name="close" size={20} color={COLORS.inkSecondary} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Locket Square Camera Frame */}
+            <View style={styles.photoArea}>
+              <Pressable
+                onPress={() => pickPhoto(true)}
+                style={styles.squareFrame}
+              >
+                {photoUri ? (
+                  <>
+                    <Image source={{ uri: photoUri }} style={styles.previewImg} />
+                    <Pressable
+                      onPress={() => {
+                        setPhotoUri(undefined);
+                        setPhotoBase64(undefined);
+                      }}
+                      style={styles.removePhoto}
+                    >
+                      <Ionicons name="close" size={16} color="#FFF" />
+                    </Pressable>
+                  </>
+                ) : (
+                  <View style={styles.emptyFrame}>
+                    <View style={styles.camIconBox}>
+                      <Ionicons name="camera" size={26} color={COLORS.ink} />
+                    </View>
+                    <Text style={styles.frameHint}>
+                      {type === 'meal'
+                        ? 'Chạm để chụp món ăn\n(tự động cắt vuông kiểu Locket)'
+                        : 'Chạm để chụp nhanh khoảnh khắc'}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+
+              <View style={styles.photoActions}>
+                <Pressable
+                  onPress={() => pickPhoto(true)}
+                  style={styles.camBtnPrimary}
+                >
+                  <Ionicons name="camera" size={16} color="#FFF" />
+                  <Text style={styles.camBtnPrimaryText}>Mở camera</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => pickPhoto(false)}
+                  style={styles.camBtnSecondary}
+                >
+                  <Ionicons name="images-outline" size={16} color={COLORS.ink} />
+                  <Text style={styles.camBtnSecondaryText}>Chọn ảnh</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* (1) Title + (2) Meal description / portion + AI button */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>
+                {type === 'meal' ? '1. Tên món ăn' : 'Tiêu đề khoảnh khắc'}
+              </Text>
+              <TextInput
+                value={title}
+                onChangeText={setTitle}
+                placeholder={
+                  type === 'meal'
+                    ? 'VD: Cơm thịt bò kho, Phở bò tái...'
+                    : 'VD: Ly cà phê buổi chiều...'
+                }
+                placeholderTextColor={COLORS.inkTertiary}
+                style={styles.input}
+              />
+            </View>
+
+            {type === 'meal' && (
+              <View style={styles.fieldGroup}>
+                <View style={styles.descLabelRow}>
+                  <Text style={styles.label}>
+                    2. Mô tả / định lượng (AI ưu tiên tính theo)
+                  </Text>
+                  <Text style={styles.optionalTag}>Tùy chọn</Text>
+                </View>
+                <TextInput
+                  value={portionDescription}
+                  onChangeText={setPortionDescription}
+                  multiline
+                  placeholder="VD: 300g cơm trắng và 350g thịt bò kho (bỏ trống nếu muốn AI tự đoán theo ảnh)"
+                  placeholderTextColor={COLORS.inkTertiary}
+                  style={[styles.input, styles.descArea]}
+                />
+                <Pressable
+                  onPress={handleAIEstimate}
+                  disabled={estimating}
+                  style={[styles.aiFullBtn, estimating && { opacity: 0.65 }]}
+                >
+                  {estimating ? (
+                    <ActivityIndicator size="small" color={COLORS.blue} />
+                  ) : (
+                    <>
+                      <Ionicons name="sparkles" size={16} color={COLORS.blue} />
+                      <Text style={styles.aiBtnText}>
+                        {portionDescription.trim()
+                          ? 'AI tính theo mô tả định lượng'
+                          : 'AI ước lượng theo tên / hình ảnh'}
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+                {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+              </View>
+            )}
+
+            {/* Meal Controls */}
+            {type === 'meal' && (
+              <>
+                <View style={styles.mealRow}>
+                  {(Object.keys(MEAL_META) as MealCategory[]).map((cat) => {
+                    const active = mealCategory === cat;
+                    return (
+                      <Pressable
+                        key={cat}
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          setMealCategory(cat);
+                        }}
+                        style={[styles.mealPill, active && styles.mealPillActive]}
+                      >
+                        <Text style={{ fontSize: 16 }}>{MEAL_META[cat].icon}</Text>
+                        <Text
+                          style={[
+                            styles.mealPillText,
+                            active && { color: '#FFF' },
+                          ]}
+                        >
+                          {MEAL_META[cat].short}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.macroGrid}>
+                  <View style={[styles.macroBox, { backgroundColor: COLORS.calorieSoft }]}>
+                    <Text style={[styles.macroLabel, { color: COLORS.calorieText }]}>
+                      Calo
+                    </Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={calories}
+                      onChangeText={setCalories}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                  <View style={styles.macroBox}>
+                    <Text style={[styles.macroLabel, { color: COLORS.protein }]}>
+                      Đạm (g)
+                    </Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={protein}
+                      onChangeText={setProtein}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                  <View style={styles.macroBox}>
+                    <Text style={[styles.macroLabel, { color: COLORS.carbs }]}>
+                      Carb (g)
+                    </Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={carbs}
+                      onChangeText={setCarbs}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                  <View style={styles.macroBox}>
+                    <Text style={[styles.macroLabel, { color: COLORS.fat }]}>
+                      Béo (g)
+                    </Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={fat}
+                      onChangeText={setFat}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                </View>
+              </>
+            )}
+
+            {/* Note */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Ghi chú ngắn</Text>
+              <TextInput
+                value={note}
+                onChangeText={setNote}
+                multiline
+                placeholder={
+                  type === 'meal'
+                    ? 'Cảm nhận món ăn, quán quen...'
+                    : 'Bạn đang nghĩ gì ngay lúc này?'
+                }
+                placeholderTextColor={COLORS.inkTertiary}
+                style={[styles.input, styles.textArea]}
+              />
+            </View>
+
+            {/* Mood & Location */}
+            <View style={styles.moodRow}>
+              <View style={styles.moodList}>
+                {(Object.keys(MOOD_META) as MoodType[]).map((m) => (
+                  <Pressable
+                    key={m}
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setMood(m);
+                    }}
+                    style={[
+                      styles.moodBtn,
+                      mood === m && styles.moodBtnActive,
+                    ]}
+                  >
+                    <Text style={{ fontSize: 18 }}>{MOOD_META[m].emoji}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {type === 'moment' && (
+                <View style={styles.locationBox}>
+                  <Ionicons name="location-outline" size={14} color={COLORS.inkTertiary} />
+                  <TextInput
+                    value={location}
+                    onChangeText={setLocation}
+                    placeholder="Địa điểm"
+                    placeholderTextColor={COLORS.inkTertiary}
+                    style={styles.locationInput}
+                  />
+                </View>
+              )}
+            </View>
+
+            <Pressable onPress={handleSave} style={styles.saveBtn}>
+              <Ionicons name="checkmark" size={19} color="#FFF" />
+              <Text style={styles.saveBtnText}>
+                {type === 'meal' ? 'Lưu bữa ăn' : 'Lưu khoảnh khắc'}
+              </Text>
+            </Pressable>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: COLORS.bg },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderBottomWidth: 1.5,
+    borderBottomColor: COLORS.ink,
+    backgroundColor: COLORS.surface,
+  },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.bg,
+    borderRadius: 2,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    padding: 2,
+    gap: 2,
+  },
+  segBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 1,
+  },
+  segBtnActive: {
+    backgroundColor: COLORS.volt,
+  },
+  segText: { fontSize: 12.5, fontWeight: '700', color: COLORS.inkSecondary },
+  segTextActive: { color: COLORS.ink },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 2,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollContent: { padding: 16, gap: 16, paddingBottom: 34 },
+  photoArea: { alignItems: 'center', gap: 12 },
+  squareFrame: {
+    width: 230,
+    height: 230,
+    borderRadius: 22,
+    backgroundColor: COLORS.darkPlate,
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewImg: { width: '100%', height: '100%' },
+  removePhoto: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyFrame: { alignItems: 'center', gap: 10, paddingHorizontal: 16 },
+  camIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 4,
+    backgroundColor: COLORS.volt,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  frameHint: {
+    fontSize: 12,
+    color: '#D8D6CC',
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+  photoActions: { flexDirection: 'row', gap: 10 },
+  camBtnPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.signal,
+  },
+  camBtnPrimaryText: { color: COLORS.ink, fontSize: 13, fontWeight: '800' },
+  camBtnSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.surface,
+  },
+  camBtnSecondaryText: { color: COLORS.ink, fontSize: 13, fontWeight: '700' },
+  fieldGroup: { gap: 6 },
+  label: { fontSize: 12, fontWeight: '800', color: COLORS.ink, textTransform: 'uppercase', letterSpacing: 0.4 },
+  rowGap: { flexDirection: 'row', gap: 8 },
+  input: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 15,
+    color: COLORS.ink,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+  },
+  textArea: { minHeight: 72, textAlignVertical: 'top' },
+  descArea: { minHeight: 76, textAlignVertical: 'top' },
+  descLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  optionalTag: { fontSize: 11.5, fontWeight: '500', color: COLORS.inkTertiary },
+  aiFullBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 12,
+    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.volt,
+    marginTop: 2,
+  },
+  aiBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.ink },
+  notice: {
+    fontSize: 12.5,
+    color: COLORS.ink,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.cobalt,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 2,
+    overflow: 'hidden',
+    lineHeight: 18,
+  },
+  mealRow: { flexDirection: 'row', gap: 6 },
+  mealPill: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 9,
+    borderRadius: 2,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.surface,
+    gap: 2,
+  },
+  mealPillActive: { backgroundColor: COLORS.ink },
+  mealPillText: { fontSize: 12, fontWeight: '700', color: COLORS.ink },
+  macroGrid: { flexDirection: 'row', gap: 6 },
+  macroBox: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderRadius: 2,
+    padding: 9,
+  },
+  macroLabel: { fontSize: 11, fontWeight: '600' },
+  macroInput: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: COLORS.ink,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+    padding: 0,
+  },
+  moodRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  moodList: { flexDirection: 'row', gap: 8 },
+  moodBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: 0.7,
+  },
+  moodBtnActive: {
+    opacity: 1,
+    backgroundColor: '#FFF',
+    borderWidth: 2,
+    borderColor: COLORS.ink,
+  },
+  locationBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.bg,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minWidth: 125,
+  },
+  locationInput: { fontSize: 13.5, color: COLORS.ink, flex: 1, padding: 0 },
+  saveBtn: {
+    marginTop: 4,
+    backgroundColor: COLORS.signal,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderRadius: 3,
+    paddingVertical: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  saveBtnText: { color: COLORS.ink, fontSize: 15.5, fontWeight: '800', letterSpacing: 0.5 },
+});

@@ -1,0 +1,482 @@
+import type { DiaryEntry, LogEntry, UserSettings } from '../types';
+import { matchLocalFood } from './vietnameseFoods';
+
+export interface EstimatedMealResult {
+  title: string;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  note: string;
+  usedLiveAI: boolean;
+  modelUsed?: string;
+}
+
+export interface AIResponseResult {
+  text: string;
+  sources: Array<{ title: string; uri: string }>;
+  usedLiveAI: boolean;
+  modelUsed?: string;
+}
+
+interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+}
+
+const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const modelListCache = new Map<string, string[]>();
+
+function isRetryableStatus(status: number): boolean {
+  return status === 503 || status === 429 || status === 404 || status === 500 || status === 504;
+}
+
+async function extractGeminiError(res: Response): Promise<{ status: number; message: string; raw: string }> {
+  let detail = '';
+  try {
+    const json = await res.json();
+    detail = json?.error?.message || json?.error?.status || '';
+  } catch {
+    try {
+      detail = await res.text();
+    } catch {
+      detail = '';
+    }
+  }
+  const cleanDetail = detail.trim();
+  let message = cleanDetail
+    ? `Gemini API lỗi (HTTP ${res.status}): ${cleanDetail}`
+    : `Gemini API lỗi (HTTP ${res.status}).`;
+
+  if (res.status === 400 && /api key/i.test(cleanDetail)) {
+    message = `API Key không hợp lệ (${res.status}): ${cleanDetail}`;
+  } else if (res.status === 403) {
+    message = `API Key bị từ chối quyền (${res.status}): ${cleanDetail || 'Kiểm tra giới hạn key trên Google AI Studio.'}`;
+  } else if (res.status === 429) {
+    message = `Tạm hết lượt miễn phí (${res.status}). Thử lại sau vài giây hoặc chuyển sang model nhẹ hơn.`;
+  } else if (res.status === 503) {
+    message = `Máy chủ Google đang quá tải tạm thời (503). Đã thử các model dự phòng nhưng đều bận.`;
+  } else if (res.status === 404) {
+    message = `Model không tồn tại hoặc chưa mở cho key này (404).`;
+  }
+  return { status: res.status, message, raw: cleanDetail };
+}
+
+function isSuitableTextModel(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (!lower.startsWith('models/gemini')) return false;
+  const blocked = [
+    'embedding',
+    'imagen',
+    'veo',
+    'tts',
+    'audio',
+    'live',
+    'robotics',
+    'computer-use',
+    'aqa',
+    'dialog',
+    'thinking-exp',
+  ];
+  return !blocked.some((b) => lower.includes(b));
+}
+
+/**
+ * Return a ranked failover list of models:
+ * stable Flash-Lite & Flash models first (fast, generous free tier, less 503 congestion),
+ * followed by other stable Flash versions, then Pro as last resort.
+ */
+function rankGeminiModels(modelNames: string[]): string[] {
+  const unique = Array.from(
+    new Set(
+      modelNames
+        .filter(isSuitableTextModel)
+        .map((n) => n.replace(/^models\//, ''))
+    )
+  );
+
+  const score = (id: string): number => {
+    const lower = id.toLowerCase();
+    let s = 0;
+    if (lower.includes('flash')) s += 100;
+    // Flash-lite is far less congested on free tier and fast for mobile chat/calorie parsing
+    if (lower.includes('flash-lite')) s += 24;
+    if (lower.includes('preview') || lower.includes('exp')) s -= 35;
+    if (lower.includes('latest')) s += 6;
+    const match = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
+    if (match) {
+      s += Number(match[1]) * 12 + Number(match[2] ?? 0) * 1.5;
+    }
+    if (lower.includes('pro')) s -= 40;
+    return s;
+  };
+
+  unique.sort((a, b) => score(b) - score(a));
+  return unique.slice(0, 6);
+}
+
+async function resolveGeminiModels(apiKey: string): Promise<string[]> {
+  const key = apiKey.trim();
+  const cached = modelListCache.get(key);
+  if (cached && cached.length > 0) return cached;
+
+  const res = await fetch(`${API_BASE}/models?key=${encodeURIComponent(key)}`);
+  if (!res.ok) {
+    throw new Error((await extractGeminiError(res)).message);
+  }
+  const json = await res.json();
+  const models: Array<{ name?: string; supportedGenerationMethods?: string[] }> =
+    json?.models ?? [];
+
+  const supported = models
+    .filter((m) => m.name && m.supportedGenerationMethods?.includes('generateContent'))
+    .map((m) => m.name as string);
+
+  const ranked = rankGeminiModels(supported);
+  const finalList = ranked.length > 0 ? ranked : ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+  modelListCache.set(key, finalList);
+  return finalList;
+}
+
+function isGemini3OrNewer(modelId: string): boolean {
+  const m = modelId.toLowerCase().match(/gemini-(\d+)/);
+  return Boolean(m && Number(m[1]) >= 3);
+}
+
+function extractVisibleText(parts: GeminiPart[]): string {
+  return parts
+    .filter((p) => !p.thought && typeof p.text === 'string' && p.text.length > 0)
+    .map((p) => p.text as string)
+    .join('\n')
+    .trim();
+}
+
+function safeParseJsonObject(raw: string): Record<string, unknown> {
+  const stripped = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(stripped);
+  } catch {
+    const start = stripped.indexOf('{');
+    const end = stripped.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(stripped.slice(start, end + 1));
+    }
+    throw new Error('AI trả về định dạng chưa hợp lệ, bạn thử bấm lại nhé.');
+  }
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function generateWithFailover(
+  apiKey: string,
+  buildBody: (model: string, opts: { allowThinking: boolean; allowSearch: boolean }) => Record<string, unknown>,
+  preferThinking: boolean,
+  preferSearch: boolean
+): Promise<{ json: Record<string, unknown>; model: string }> {
+  const key = apiKey.trim();
+  const models = await resolveGeminiModels(key);
+  let lastError = 'Không gọi được Gemini API.';
+
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const endpoint = `${API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+
+    let res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        buildBody(model, { allowThinking: preferThinking, allowSearch: preferSearch })
+      ),
+    });
+
+    // If a model rejects thinkingConfig or google_search with 400, retry same model cleanly
+    if (!res.ok && res.status === 400 && (preferThinking || preferSearch)) {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(buildBody(model, { allowThinking: false, allowSearch: false })),
+      });
+    }
+
+    if (res.ok) {
+      const json = (await res.json()) as Record<string, unknown>;
+      return { json, model };
+    }
+
+    const err = await extractGeminiError(res);
+    lastError = err.message;
+
+    // Immediate hard-stop on bad key / permission denied
+    if (err.status === 400 || err.status === 401 || err.status === 403) {
+      throw new Error(err.message);
+    }
+
+    // Wait briefly before failing over to next model on 503/429
+    if (isRetryableStatus(err.status) && i < models.length - 1) {
+      await sleep(300 + i * 200);
+      continue;
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+export async function testGeminiApiKey(
+  apiKey: string
+): Promise<{ model: string; fallbackCount: number }> {
+  const key = apiKey.trim();
+  if (!key) throw new Error('Bạn chưa nhập API Key.');
+  modelListCache.delete(key);
+  const models = await resolveGeminiModels(key);
+  const { model } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [{ role: 'user', parts: [{ text: 'Trả lời 1 chữ: OK' }] }],
+      generationConfig: { maxOutputTokens: 16 },
+    }),
+    false,
+    false
+  );
+  return { model, fallbackCount: Math.max(0, models.length - 1) };
+}
+
+export async function estimateMealWithAI(opts: {
+  title?: string;
+  description: string;
+  imageBase64?: string;
+  mimeType?: string;
+  apiKey?: string;
+}): Promise<EstimatedMealResult> {
+  const key = opts.apiKey?.trim();
+  const cleanTitle = opts.title?.trim() ?? '';
+  const cleanDesc = opts.description?.trim() ?? '';
+
+  if (key) {
+    const hasExplicitDesc = cleanDesc.length > 0;
+    const instructions = hasExplicitDesc
+      ? `Bạn là chuyên gia dinh dưỡng chính xác cao.
+Người dùng đã cung cấp TÊN MÓN và MÔ TẢ / ĐỊNH LƯỢNG CỤ THỂ:
+- Tên món: "${cleanTitle || '(chưa đặt tên)'}"
+- Mô tả / định lượng (ƯU TIÊN SỐ 1): "${cleanDesc}"
+
+QUY TẮC BẮT BUỘC:
+1. PHẢI tính calo và macro (đạm/carb/béo) DỰA TRÊN ĐÚNG định lượng/nguyên liệu người dùng đã ghi ở phần mô tả (ví dụ 300g cơm trắng, 350g thịt bò kho...). KHÔNG tự đoán khác với số liệu người dùng đưa.
+2. ${opts.imageBase64 ? 'Ảnh đính kèm chỉ dùng để tham khảo bổ sung nếu có món phụ chưa ghi trong mô tả.' : 'Không có ảnh đính kèm.'}
+3. Trong trường "note", giải thích ngắn gọn phép tính (VD: "Cơm ~390 kcal + Bò kho ~560 kcal").
+
+Trả lời DUY NHẤT một JSON hợp lệ, không markdown, cấu trúc:
+{"title":"tên món ngắn gọn tiếng Việt","calories":number,"protein":number,"carbs":number,"fat":number,"note":"tóm tắt cách tính ngắn gọn 1 câu"}`
+      : `Bạn là chuyên gia dinh dưỡng. Hãy ước lượng calo và macro cho món ăn sau (ưu tiên món ăn Việt Nam nếu có).
+- Tên món người dùng nhập: "${cleanTitle || '(phân tích qua ảnh món ăn)'}"
+- Mô tả định lượng: không có (hãy ước lượng hợp lý theo tên món${opts.imageBase64 ? ' và hình ảnh đính kèm' : ''}).
+
+Trả lời DUY NHẤT một JSON hợp lệ, không markdown, cấu trúc:
+{"title":"tên món ngắn gọn tiếng Việt","calories":number,"protein":number,"carbs":number,"fat":number,"note":"nhận xét/ước lượng khẩu phần ngắn gọn 1 câu"}`;
+
+    const parts: Array<Record<string, unknown>> = [{ text: instructions }];
+
+    if (opts.imageBase64) {
+      parts.push({
+        inline_data: {
+          mime_type: opts.mimeType || 'image/jpeg',
+          data: opts.imageBase64,
+        },
+      });
+    }
+
+    const { json, model } = await generateWithFailover(
+      key,
+      () => ({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.15,
+          responseMimeType: 'application/json',
+        },
+      }),
+      false,
+      false
+    );
+
+    const candidates = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+    const resParts = candidates[0]?.content?.parts ?? [];
+    const parsed = safeParseJsonObject(extractVisibleText(resParts));
+    return {
+      title: String(cleanTitle || parsed.title || 'Món ăn'),
+      calories: Math.max(0, Math.round(Number(parsed.calories) || 0)),
+      protein: Math.max(0, Math.round(Number(parsed.protein) || 0)),
+      carbs: Math.max(0, Math.round(Number(parsed.carbs) || 0)),
+      fat: Math.max(0, Math.round(Number(parsed.fat) || 0)),
+      note: String(
+        parsed.note ||
+          (hasExplicitDesc
+            ? `Tính theo định lượng bạn nhập bằng ${model}.`
+            : `Ước lượng tự động bằng ${model}.`)
+      ),
+      usedLiveAI: true,
+      modelUsed: model,
+    };
+  }
+
+  const combined = `${cleanTitle} ${cleanDesc}`.trim();
+  const matched = matchLocalFood(combined);
+  if (matched) {
+    return {
+      title: cleanTitle || matched.name,
+      calories: matched.calories,
+      protein: matched.protein,
+      carbs: matched.carbs,
+      fat: matched.fat,
+      note: cleanDesc
+        ? 'Đang ở chế độ nội bộ nên chưa tính chi tiết theo gram — gắn Gemini API Key để AI tính chính xác mô tả của bạn.'
+        : 'Ước lượng từ thư viện món Việt nội bộ (thêm Gemini API Key để phân tích ảnh & định lượng thật).',
+      usedLiveAI: false,
+    };
+  }
+
+  return {
+    title: cleanTitle || 'Món ăn mới',
+    calories: 400,
+    protein: 20,
+    carbs: 45,
+    fat: 14,
+    note: 'Gợi ý tạm 400 kcal. Bạn có thể tự chỉnh hoặc gắn Gemini API Key để AI tính đúng theo mô tả/ảnh.',
+    usedLiveAI: false,
+  };
+}
+
+function buildContextSummary(
+  entries: LogEntry[],
+  diaries: DiaryEntry[],
+  settings: UserSettings,
+  todayKey: string
+): string {
+  const todayMeals = entries.filter((e) => e.date === todayKey && e.type === 'meal');
+  const todayCals = todayMeals.reduce((acc, m) => acc + (m.calories ?? 0), 0);
+  const todayProtein = todayMeals.reduce((acc, m) => acc + (m.macros?.protein ?? 0), 0);
+  const todayCarbs = todayMeals.reduce((acc, m) => acc + (m.macros?.carbs ?? 0), 0);
+  const todayFat = todayMeals.reduce((acc, m) => acc + (m.macros?.fat ?? 0), 0);
+  const mealList =
+    todayMeals.length > 0
+      ? todayMeals.map((m) => `- ${m.title}: ${m.calories ?? 0} kcal`).join('\n')
+      : '- Chưa ghi món ăn nào hôm nay.';
+
+  const recentDiaries = [...diaries]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 3)
+    .map((d) => `- [${d.date}] ${d.title}: ${d.content.slice(0, 140)}`)
+    .join('\n');
+
+  return `Dữ liệu cá nhân của ${settings.name} (ngày ${todayKey}):
+- Mục tiêu calo: ${settings.dailyCalorieGoal} kcal/ngày
+- Đã nạp hôm nay: ${todayCals} kcal (còn lại: ${Math.max(0, settings.dailyCalorieGoal - todayCals)} kcal)
+- Macro hôm nay: Đạm ${todayProtein}g/${settings.proteinGoal}g | Carb ${todayCarbs}g/${settings.carbsGoal}g | Béo ${todayFat}g/${settings.fatGoal}g
+- Các bữa hôm nay:
+${mealList}
+- Nhật ký gần đây:
+${recentDiaries || '- Chưa có nhật ký.'}`;
+}
+
+export async function askLumiAI(opts: {
+  prompt: string;
+  mode: 'standard' | 'thinking' | 'research';
+  includeContext: boolean;
+  entries: LogEntry[];
+  diaries: DiaryEntry[];
+  settings: UserSettings;
+  todayKey: string;
+}): Promise<AIResponseResult> {
+  const key = opts.settings.geminiApiKey?.trim();
+  const contextText = opts.includeContext
+    ? buildContextSummary(opts.entries, opts.diaries, opts.settings, opts.todayKey)
+    : '';
+
+  if (key) {
+    const { json, model } = await generateWithFailover(
+      key,
+      (modelId, { allowThinking, allowSearch }) => {
+        const generationConfig: Record<string, unknown> = {
+          temperature: opts.mode === 'thinking' ? 0.5 : 0.7,
+        };
+        if (allowThinking) {
+          generationConfig.thinkingConfig = isGemini3OrNewer(modelId)
+            ? { thinkingLevel: 'medium' }
+            : { thinkingBudget: 2048 };
+        }
+        return {
+          system_instruction: {
+            parts: [
+              {
+                text: `Bạn là Lumi AI — trợ lý cá nhân tối giản, ấm áp, tinh tế kiểu Apple. Trả lời ngắn gọn, rõ ràng bằng tiếng Việt, thực tế và có chiều sâu.
+${contextText ? `\nDưới đây là dữ liệu cá nhân hiện tại để tham khảo:\n${contextText}` : ''}`,
+              },
+            ],
+          },
+          contents: [{ role: 'user', parts: [{ text: opts.prompt }] }],
+          generationConfig,
+          ...(allowSearch ? { tools: [{ google_search: {} }] } : {}),
+        };
+      },
+      opts.mode === 'thinking',
+      opts.mode === 'research'
+    );
+
+    const candidates =
+      (json.candidates as Array<{
+        content?: { parts?: GeminiPart[] };
+        groundingMetadata?: {
+          groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
+        };
+      }>) ?? [];
+
+    const parts = candidates[0]?.content?.parts ?? [];
+    const text = extractVisibleText(parts);
+    const chunks = candidates[0]?.groundingMetadata?.groundingChunks ?? [];
+    const sources = chunks
+      .map((c) => c.web)
+      .filter((w): w is { title: string; uri: string } => Boolean(w?.uri))
+      .map((w) => ({ title: w.title || w.uri, uri: w.uri }));
+
+    return {
+      text: text || 'Mình chưa nhận được nội dung phản hồi rõ ràng, bạn thử hỏi lại nhé.',
+      sources,
+      usedLiveAI: true,
+      modelUsed: model,
+    };
+  }
+
+  const todayMeals = opts.entries.filter(
+    (e) => e.date === opts.todayKey && e.type === 'meal'
+  );
+  const eaten = todayMeals.reduce((acc, m) => acc + (m.calories ?? 0), 0);
+  const remaining = opts.settings.dailyCalorieGoal - eaten;
+  const protein = todayMeals.reduce((acc, m) => acc + (m.macros?.protein ?? 0), 0);
+  const q = opts.prompt.toLowerCase();
+
+  let reply = '';
+  if (q.includes('calo') || q.includes('ăn') || q.includes('tối') || q.includes('bữa')) {
+    reply = `Hôm nay bạn đã nạp **${eaten} kcal** trên mục tiêu **${opts.settings.dailyCalorieGoal} kcal** (${remaining >= 0 ? `còn lại **${remaining} kcal**` : `vượt nhẹ **${Math.abs(remaining)} kcal**`}), với **${protein}g đạm**.\n\n`;
+    if (remaining >= 500) {
+      reply +=
+        'Gợi ý nhanh:\n- Ức gà / cá hồi áp chảo + cơm gạo lứt + rau xanh (~480 kcal)\n- Phở bò tái ít bánh (~410 kcal)\n- Salad trứng luộc + bơ (~360 kcal)';
+    } else if (remaining > 150) {
+      reply +=
+        'Gợi ý bữa nhẹ: sữa chua Hy Lạp + trái cây, 2 trứng luộc hoặc ly matcha latte ít đường.';
+    } else {
+      reply += 'Lượng calo hôm nay gần chạm mục tiêu rồi — ưu tiên uống nước lọc và vận động nhẹ nhé.';
+    }
+  } else if (q.includes('nhật ký') || q.includes('tóm tắt') || q.includes('hôm nay')) {
+    const todayMoments = opts.entries.filter((e) => e.date === opts.todayKey);
+    const diaryToday = opts.diaries.find((d) => d.date === opts.todayKey);
+    reply = `Tóm tắt ngày **${opts.todayKey}**:\n- **${todayMoments.length}** mục đã ghi (${todayMeals.length} bữa ăn)\n- Tổng calo: **${eaten} kcal**\n${diaryToday ? `- Nhật ký: *"${diaryToday.title}"*` : '- Chưa có dòng nhật ký hôm nay.'}`;
+  } else {
+    reply =
+      'Mình đang chạy ở **chế độ nội bộ (chưa gắn API Key)**.\n\nVào **Cài đặt → Gemini API Key** để mở khóa **Tư duy sâu**, **nhìn ảnh món ăn tính calo** và **Research web** nhé!';
+  }
+
+  return { text: reply, sources: [], usedLiveAI: false };
+}

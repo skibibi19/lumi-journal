@@ -1,0 +1,609 @@
+import React from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  MEAL_META,
+  MOOD_META,
+  type DiaryEntry,
+  type EntryType,
+  type LogEntry,
+  type UserSettings,
+} from '../types';
+import { formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
+import { COLORS, DISPLAY, MONO } from '../theme';
+import { CalorieRing } from '../components/CalorieRing';
+import { EntryVisual } from '../components/EntryVisual';
+import {
+  AnimatedBar,
+  FadeSlideIn,
+  animateLayout,
+} from '../components/AppleMotion';
+import { SwipeableRow } from '../components/SwipeableRow';
+import { HardwareKey, TapeLabel } from '../components/ArtElements';
+
+interface TodayScreenProps {
+  selectedDate: string;
+  onChangeDate: (date: string) => void;
+  entries: LogEntry[];
+  diary?: DiaryEntry;
+  settings: UserSettings;
+  onOpenCapture: (type: EntryType) => void;
+  onDeleteEntry: (id: string) => void;
+  onToggleFavorite: (id: string) => void;
+  onQuickAddFavorite: (entry: LogEntry) => void;
+  onGoToDiary: () => void;
+  onGoToAI: () => void;
+}
+
+export const TodayScreen: React.FC<TodayScreenProps> = ({
+  selectedDate,
+  onChangeDate,
+  entries,
+  diary,
+  settings,
+  onOpenCapture,
+  onDeleteEntry,
+  onToggleFavorite,
+  onQuickAddFavorite,
+  onGoToDiary,
+  onGoToAI,
+}) => {
+  const favorites = entries.filter((e) => e.isFavorite);
+  const dayEntries = entries
+    .filter((e) => e.date === selectedDate)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const meals = dayEntries.filter((e) => e.type === 'meal');
+  const eaten = meals.reduce((sum, m) => sum + (m.calories ?? 0), 0);
+  const protein = meals.reduce((sum, m) => sum + (m.macros?.protein ?? 0), 0);
+  const carbs = meals.reduce((sum, m) => sum + (m.macros?.carbs ?? 0), 0);
+  const fat = meals.reduce((sum, m) => sum + (m.macros?.fat ?? 0), 0);
+
+  const dayNum = selectedDate.split('-')[2];
+  const monthNum = selectedDate.split('-')[1];
+  const yearNum = selectedDate.split('-')[0];
+
+  const macroRows = [
+    { code: 'P', label: 'ĐẠM', value: protein, goal: settings.proteinGoal, color: '#111111' },
+    { code: 'C', label: 'CARB', value: carbs, goal: settings.carbsGoal, color: COLORS.cobalt },
+    { code: 'F', label: 'BÉO', value: fat, goal: settings.fatGoal, color: COLORS.signal },
+  ];
+
+  const confirmDelete = (entry: LogEntry) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Alert.alert('DELETE ENTRY?', `"${entry.title}" sẽ bị xóa khỏi log.`, [
+      { text: 'HỦY', style: 'cancel' },
+      {
+        text: 'XÓA',
+        style: 'destructive',
+        onPress: () => onDeleteEntry(entry.id),
+      },
+    ]);
+  };
+
+  return (
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Brutalist Asymmetric Date Ticker */}
+      <View style={styles.dateHero}>
+        <View style={styles.dateLeft}>
+          <Text style={styles.giantDay}>{dayNum}</Text>
+          <View style={styles.dateMeta}>
+            <TapeLabel
+              text={formatReadableDate(selectedDate).toUpperCase()}
+              bg={COLORS.ink}
+              color={COLORS.volt}
+            />
+            <Text style={styles.dateMono}>
+              {monthNum}.{yearNum} // {formatFullDate(selectedDate).split(',')[0].toUpperCase()}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.dateNav}>
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync();
+              animateLayout();
+              onChangeDate(shiftDateKey(selectedDate, -1));
+            }}
+            style={styles.navKey}
+          >
+            <Ionicons name="chevron-back" size={18} color={COLORS.ink} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync();
+              animateLayout();
+              onChangeDate(shiftDateKey(selectedDate, 1));
+            }}
+            style={styles.navKey}
+          >
+            <Ionicons name="chevron-forward" size={18} color={COLORS.ink} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Dark OLED 20-Segment LED VU-Meter */}
+      <CalorieRing eaten={eaten} goal={settings.dailyCalorieGoal} />
+
+      {/* Exposed 3-Column Macro Matrix */}
+      <View style={styles.matrix}>
+        {macroRows.map((m, idx) => (
+          <View
+            key={m.code}
+            style={[
+              styles.matrixCell,
+              idx < 2 && styles.matrixDivider,
+            ]}
+          >
+            <View style={styles.matrixHead}>
+              <Text style={styles.matrixCode}>[{m.code}]</Text>
+              <Text style={styles.matrixLabel}>{m.label}</Text>
+            </View>
+            <Text style={styles.matrixNum}>
+              {m.value}
+              <Text style={styles.matrixCap}>/{m.goal}g</Text>
+            </Text>
+            <AnimatedBar
+              ratio={m.value / Math.max(1, m.goal)}
+              color={m.color}
+              trackColor="#DCD9CE"
+              height={7}
+            />
+          </View>
+        ))}
+      </View>
+
+      {/* Tactile Hardware Key Triggers */}
+      <View style={styles.actionRow}>
+        <View style={{ flex: 1 }}>
+          <HardwareKey
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              onOpenCapture('meal');
+            }}
+            style={[styles.hwBtn, { backgroundColor: COLORS.signal }]}
+          >
+            <Ionicons name="add" size={16} color={COLORS.ink} />
+            <Text style={styles.hwBtnTxt}>MÓN ĂN</Text>
+          </HardwareKey>
+        </View>
+        <View style={{ flex: 1 }}>
+          <HardwareKey
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              onOpenCapture('moment');
+            }}
+            style={[styles.hwBtn, { backgroundColor: COLORS.surface }]}
+          >
+            <Ionicons name="aperture-outline" size={15} color={COLORS.ink} />
+            <Text style={styles.hwBtnTxt}>CHỤP 35MM</Text>
+          </HardwareKey>
+        </View>
+        <View style={{ flex: 0.9 }}>
+          <HardwareKey
+            onPress={() => {
+              Haptics.selectionAsync();
+              onGoToAI();
+            }}
+            style={[styles.hwBtn, { backgroundColor: COLORS.cobalt }]}
+          >
+            <Ionicons name="terminal-outline" size={15} color="#FFF" />
+            <Text style={[styles.hwBtnTxt, { color: '#FFF' }]}>AI.ASK</Text>
+          </HardwareKey>
+        </View>
+      </View>
+
+      {/* Synthesizer Preset Bank — Quick-Add Favorites */}
+      {favorites.length > 0 && (
+        <View style={styles.presetBlock}>
+          <View style={styles.presetHead}>
+            <TapeLabel text="PRESET BANK // FAVORITES" bg={COLORS.volt} color={COLORS.ink} />
+            <Text style={styles.presetHint}>TAP TO CLONE</Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.presetScroll}
+          >
+            {favorites.map((fav, idx) => (
+              <HardwareKey
+                key={fav.id}
+                shadowOffset={2}
+                onPress={() => {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  animateLayout();
+                  onQuickAddFavorite(fav);
+                }}
+                style={styles.presetKey}
+              >
+                <Text style={styles.presetCode}>[P{idx + 1}]</Text>
+                <View style={{ maxWidth: 138 }}>
+                  <Text style={styles.presetTitle} numberOfLines={1}>
+                    {fav.title}
+                  </Text>
+                  <Text style={styles.presetSub}>
+                    {fav.type === 'meal' ? `${fav.calories ?? 0} KCAL +` : 'SHOT +'}
+                  </Text>
+                </View>
+              </HardwareKey>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
+      {/* Diary Dossier Bar */}
+      <Pressable
+        onPress={() => {
+          Haptics.selectionAsync();
+          onGoToDiary();
+        }}
+        style={styles.dossierBar}
+      >
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TapeLabel text="FIELD NOTE" bg={COLORS.ink} color={COLORS.bg} />
+            {diary?.mood && <Text style={{ fontSize: 13 }}>{MOOD_META[diary.mood].emoji}</Text>}
+          </View>
+          <Text style={styles.dossierTitle} numberOfLines={1}>
+            {diary ? diary.title : 'NO ENTRY FOR THIS DATE'}
+          </Text>
+          <Text style={styles.dossierBody} numberOfLines={2}>
+            {diary
+              ? diary.content
+              : 'Chạm để mở sổ nhật ký & ghi lại hành trình hôm nay.'}
+          </Text>
+        </View>
+        <Ionicons name="arrow-forward" size={20} color={COLORS.ink} />
+      </Pressable>
+
+      {/* Exposed Field Log Timeline */}
+      <View style={styles.logHeader}>
+        <View>
+          <Text style={styles.logTitle}>FIELD LOG</Text>
+          <Text style={styles.logSub}>← SWIPE DEL  ·  SWIPE FAV →</Text>
+        </View>
+        <TapeLabel
+          text={`${String(dayEntries.length).padStart(2, '0')} ITEMS`}
+          bg={COLORS.surfaceAlt}
+          color={COLORS.ink}
+          style={{ borderWidth: 1, borderColor: COLORS.ink }}
+        />
+      </View>
+
+      {dayEntries.length === 0 ? (
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyCode}>[ 00 // EMPTY ]</Text>
+          <Text style={styles.emptySub}>
+            Bấm MÓN ĂN hoặc CHỤP 35MM để ghi bản ghi đầu tiên.
+          </Text>
+        </View>
+      ) : (
+        <View style={{ gap: 10 }}>
+          {dayEntries.map((entry, idx) => (
+            <FadeSlideIn key={entry.id} delay={Math.min(idx * 40, 200)} offsetY={10}>
+              <SwipeableRow
+                isFavorite={entry.isFavorite}
+                onDelete={() => confirmDelete(entry)}
+                onToggleFavorite={() => {
+                  animateLayout();
+                  onToggleFavorite(entry.id);
+                }}
+              >
+                <View style={styles.logRow}>
+                  {/* Index rail */}
+                  <View style={styles.indexRail}>
+                    <Text style={styles.indexNum}>
+                      {String(idx + 1).padStart(2, '0')}
+                    </Text>
+                    <Text style={styles.indexTime}>{formatTime(entry.createdAt)}</Text>
+                    {entry.isFavorite && (
+                      <View style={styles.favDot}>
+                        <Text style={styles.favDotTxt}>★</Text>
+                      </View>
+                    )}
+                  </View>
+
+                  <EntryVisual
+                    entry={entry}
+                    style={styles.thumb}
+                    emojiSize={28}
+                  />
+
+                  <View style={styles.logBody}>
+                    <View style={styles.logTop}>
+                      <Text style={styles.logType}>
+                        {entry.type === 'meal'
+                          ? MEAL_META[entry.mealCategory ?? 'snack'].short.toUpperCase()
+                          : 'MOMENT'}
+                        {entry.aiEstimated ? ' // AI' : ''}
+                      </Text>
+                      {entry.type === 'meal' && (
+                        <View style={styles.kcalStamp}>
+                          <Text style={styles.kcalStampTxt}>
+                            {entry.calories ?? 0}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+
+                    <Text style={styles.entryTitle} numberOfLines={2}>
+                      {entry.title}
+                    </Text>
+
+                    {entry.portionDescription ? (
+                      <Text style={styles.portionTxt} numberOfLines={2}>
+                        &gt; {entry.portionDescription}
+                      </Text>
+                    ) : null}
+
+                    {entry.note ? (
+                      <Text style={styles.entryNote} numberOfLines={2}>
+                        {entry.note}
+                      </Text>
+                    ) : null}
+
+                    {entry.type === 'meal' && entry.macros ? (
+                      <Text style={styles.macroLine}>
+                        P:{entry.macros.protein} C:{entry.macros.carbs} F:{entry.macros.fat}
+                      </Text>
+                    ) : entry.location ? (
+                      <Text style={styles.macroLine}>LOC // {entry.location.toUpperCase()}</Text>
+                    ) : null}
+                  </View>
+                </View>
+              </SwipeableRow>
+            </FadeSlideIn>
+          ))}
+        </View>
+      )}
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: 'transparent' },
+  content: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 162, gap: 14 },
+
+  dateHero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 6,
+    borderBottomWidth: 1.5,
+    borderBottomColor: COLORS.ink,
+  },
+  dateLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  giantDay: {
+    fontFamily: DISPLAY,
+    fontSize: 56,
+    fontWeight: '900',
+    lineHeight: 54,
+    letterSpacing: -3,
+    color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  dateMeta: { gap: 4 },
+  dateMono: {
+    fontFamily: MONO,
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: COLORS.inkSecondary,
+    letterSpacing: 0.5,
+  },
+  dateNav: { flexDirection: 'row', gap: 6 },
+  navKey: {
+    width: 36,
+    height: 36,
+    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  matrix: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderRadius: 4,
+  },
+  matrixCell: { flex: 1, padding: 10, gap: 5 },
+  matrixDivider: { borderRightWidth: 1.5, borderRightColor: COLORS.ink },
+  matrixHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  matrixCode: { fontFamily: MONO, fontSize: 9.5, fontWeight: '700', color: COLORS.inkTertiary },
+  matrixLabel: { fontFamily: MONO, fontSize: 9.5, fontWeight: '700', color: COLORS.ink },
+  matrixNum: {
+    fontFamily: DISPLAY,
+    fontSize: 17,
+    fontWeight: '800',
+    color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  matrixCap: { fontSize: 11, fontWeight: '500', color: COLORS.inkSecondary },
+
+  actionRow: { flexDirection: 'row', gap: 10, paddingRight: 3, paddingBottom: 3 },
+  hwBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderRadius: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+  },
+  hwBtnTxt: {
+    fontFamily: MONO,
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    color: COLORS.ink,
+  },
+
+  presetBlock: { gap: 8 },
+  presetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  presetHint: { fontFamily: MONO, fontSize: 9, color: COLORS.inkSecondary, letterSpacing: 0.8 },
+  presetScroll: { gap: 10, paddingRight: 6, paddingBottom: 4 },
+  presetKey: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.volt,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderRadius: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  presetCode: {
+    fontFamily: MONO,
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.ink,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+  },
+  presetTitle: { fontSize: 12.5, fontWeight: '800', color: COLORS.ink },
+  presetSub: { fontFamily: MONO, fontSize: 9.5, fontWeight: '700', color: COLORS.voltDark },
+
+  dossierBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderLeftWidth: 6,
+    borderLeftColor: COLORS.ink,
+    borderRadius: 4,
+    padding: 13,
+  },
+  dossierTitle: { fontFamily: DISPLAY, fontSize: 16, fontWeight: '800', color: COLORS.ink },
+  dossierBody: { fontSize: 13, color: COLORS.inkSecondary, lineHeight: 18 },
+
+  logHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingTop: 4,
+    borderTopWidth: 1.5,
+    borderTopColor: COLORS.ink,
+  },
+  logTitle: {
+    fontFamily: DISPLAY,
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+    color: COLORS.ink,
+  },
+  logSub: { fontFamily: MONO, fontSize: 9, color: COLORS.inkSecondary, letterSpacing: 0.7 },
+
+  emptyBox: {
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: COLORS.ink,
+    borderRadius: 4,
+    padding: 26,
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surface,
+  },
+  emptyCode: { fontFamily: MONO, fontSize: 13, fontWeight: '700', color: COLORS.ink },
+  emptySub: { fontSize: 12.5, color: COLORS.inkSecondary, textAlign: 'center' },
+
+  logRow: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.ink,
+    borderRadius: 4,
+    overflow: 'hidden',
+    alignItems: 'stretch',
+  },
+  indexRail: {
+    width: 44,
+    backgroundColor: COLORS.surfaceAlt,
+    borderRightWidth: 1.5,
+    borderRightColor: COLORS.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    gap: 2,
+  },
+  indexNum: {
+    fontFamily: DISPLAY,
+    fontSize: 15,
+    fontWeight: '900',
+    color: COLORS.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  indexTime: {
+    fontFamily: MONO,
+    fontSize: 8.5,
+    color: COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  favDot: {
+    marginTop: 3,
+    backgroundColor: COLORS.volt,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    paddingHorizontal: 3,
+    borderRadius: 2,
+  },
+  favDotTxt: { fontSize: 9, color: COLORS.ink },
+  thumb: {
+    width: 68,
+    height: '100%',
+    minHeight: 78,
+    borderRightWidth: 1.5,
+    borderRightColor: COLORS.ink,
+  },
+  logBody: { flex: 1, padding: 10, gap: 3, justifyContent: 'center' },
+  logTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  logType: { fontFamily: MONO, fontSize: 9.5, fontWeight: '700', color: COLORS.inkSecondary, letterSpacing: 0.6 },
+  kcalStamp: {
+    backgroundColor: COLORS.signal,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 2,
+  },
+  kcalStampTxt: {
+    fontFamily: MONO,
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#111111',
+    fontVariant: ['tabular-nums'],
+  },
+  entryTitle: { fontSize: 14.5, fontWeight: '800', color: COLORS.ink, lineHeight: 18 },
+  portionTxt: { fontFamily: MONO, fontSize: 10.5, color: COLORS.cobalt, lineHeight: 14 },
+  entryNote: { fontSize: 12, color: COLORS.inkSecondary, lineHeight: 16 },
+  macroLine: {
+    fontFamily: MONO,
+    fontSize: 9.5,
+    color: COLORS.inkTertiary,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+});

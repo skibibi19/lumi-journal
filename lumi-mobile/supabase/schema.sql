@@ -1,0 +1,227 @@
+-- ============================================================
+-- LUMI // SUPABASE POSTGRES SCHEMA + RLS POLICIES + STORAGE
+-- Paste this entire file into: Supabase Dashboard -> SQL Editor -> Run
+-- Follows Supabase best practices: TO authenticated, (select auth.uid()),
+-- USING + WITH CHECK on UPDATE, and full Storage upsert policies.
+-- ============================================================
+
+-- 1. PROFILES (per-user calorie & macro goals)
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  name text not null default 'Bạn',
+  daily_calorie_goal integer not null default 2000,
+  protein_goal integer not null default 110,
+  carbs_goal integer not null default 230,
+  fat_goal integer not null default 65,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.profiles enable row level security;
+
+drop policy if exists "profiles_select_own" on public.profiles;
+create policy "profiles_select_own" on public.profiles
+  for select to authenticated
+  using ((select auth.uid()) = id);
+
+drop policy if exists "profiles_insert_own" on public.profiles;
+create policy "profiles_insert_own" on public.profiles
+  for insert to authenticated
+  with check ((select auth.uid()) = id);
+
+drop policy if exists "profiles_update_own" on public.profiles;
+create policy "profiles_update_own" on public.profiles
+  for update to authenticated
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
+
+-- Auto-create a profile row on signup (trigger only, revoke public RPC execution)
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  insert into public.profiles (id, name)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'name', 'Bạn'))
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();
+
+
+-- 2. LOG ENTRIES (meals + Instant photo moments)
+create table if not exists public.log_entries (
+  id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  type text not null check (type in ('meal', 'moment')),
+  date text not null, -- YYYY-MM-DD
+  created_at timestamptz not null default now(),
+  title text not null,
+  portion_description text,
+  note text,
+  photo_url text,
+  location text,
+  mood text,
+  accent_bg1 text,
+  accent_bg2 text,
+  accent_emoji text,
+  calories integer,
+  meal_category text,
+  protein integer,
+  carbs integer,
+  fat integer,
+  ai_estimated boolean default false,
+  is_favorite boolean default false
+);
+
+create index if not exists idx_log_entries_user_date
+  on public.log_entries (user_id, date desc, created_at desc);
+
+alter table public.log_entries enable row level security;
+
+drop policy if exists "entries_select_own" on public.log_entries;
+create policy "entries_select_own" on public.log_entries
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "entries_insert_own" on public.log_entries;
+create policy "entries_insert_own" on public.log_entries
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "entries_update_own" on public.log_entries;
+create policy "entries_update_own" on public.log_entries
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "entries_delete_own" on public.log_entries;
+create policy "entries_delete_own" on public.log_entries
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+
+-- 3. DIARY ENTRIES (one reflection entry per user per date)
+create table if not exists public.diary_entries (
+  id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date text not null, -- YYYY-MM-DD
+  updated_at timestamptz not null default now(),
+  title text not null,
+  content text not null default '',
+  mood text not null default 'calm',
+  tag text not null default 'Hằng ngày',
+  highlight text,
+  unique (user_id, date)
+);
+
+create index if not exists idx_diary_entries_user_date
+  on public.diary_entries (user_id, date desc);
+
+alter table public.diary_entries enable row level security;
+
+drop policy if exists "diaries_select_own" on public.diary_entries;
+create policy "diaries_select_own" on public.diary_entries
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "diaries_insert_own" on public.diary_entries;
+create policy "diaries_insert_own" on public.diary_entries
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "diaries_update_own" on public.diary_entries;
+create policy "diaries_update_own" on public.diary_entries
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "diaries_delete_own" on public.diary_entries;
+create policy "diaries_delete_own" on public.diary_entries
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+
+-- 4. CHAT MESSAGES (Lumi AI history)
+create table if not exists public.chat_messages (
+  id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  role text not null check (role in ('user', 'assistant')),
+  content text not null,
+  created_at timestamptz not null default now(),
+  mode text,
+  sources jsonb
+);
+
+create index if not exists idx_chat_messages_user_time
+  on public.chat_messages (user_id, created_at asc);
+
+alter table public.chat_messages enable row level security;
+
+drop policy if exists "chats_select_own" on public.chat_messages;
+create policy "chats_select_own" on public.chat_messages
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "chats_insert_own" on public.chat_messages;
+create policy "chats_insert_own" on public.chat_messages
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "chats_update_own" on public.chat_messages;
+create policy "chats_update_own" on public.chat_messages
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "chats_delete_own" on public.chat_messages;
+create policy "chats_delete_own" on public.chat_messages
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+
+-- 5. STORAGE BUCKET FOR INSTANT & MEAL PHOTOS
+-- Full SELECT + INSERT + UPDATE + DELETE policies so upsert: true works cleanly
+insert into storage.buckets (id, name, public)
+values ('lumi-photos', 'lumi-photos', true)
+on conflict (id) do nothing;
+
+drop policy if exists "lumi_photos_read" on storage.objects;
+create policy "lumi_photos_read" on storage.objects
+  for select
+  using (bucket_id = 'lumi-photos');
+
+drop policy if exists "lumi_photos_insert_own" on storage.objects;
+create policy "lumi_photos_insert_own" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'lumi-photos'
+    and (select auth.uid())::text = (storage.foldername(name))[1]
+  );
+
+drop policy if exists "lumi_photos_update_own" on storage.objects;
+create policy "lumi_photos_update_own" on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'lumi-photos'
+    and (select auth.uid())::text = (storage.foldername(name))[1]
+  )
+  with check (
+    bucket_id = 'lumi-photos'
+    and (select auth.uid())::text = (storage.foldername(name))[1]
+  );
+
+drop policy if exists "lumi_photos_delete_own" on storage.objects;
+create policy "lumi_photos_delete_own" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'lumi-photos'
+    and (select auth.uid())::text = (storage.foldername(name))[1]
+  );

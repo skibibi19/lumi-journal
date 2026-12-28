@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+lumi-mobile/node_modules/
+
+# Build outputs & deploy archives
+dist/
+lumi-netlify-deploy.zip
+lumi-mobile/.expo/
+lumi-mobile/dist/
+lumi-mobile/web-build/
+lumi-mobile/.web-check-dist/
+lumi-mobile/.expo-check-dist/
+lumi-mobile/ios/
+lumi-mobile/android/
+
+# Local environment secrets
+.env
+.env*.local
+lumi-mobile/.env
+lumi-mobile/.env*.local
+
+# TS / OS / logs
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db

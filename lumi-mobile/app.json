@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "Lumi",
+    "slug": "lumi-journal",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#F5F5F7"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.lumi.journal",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Lumi cần quyền camera để chụp nhanh khoảnh khắc kiểu Locket và món ăn của bạn.",
+        "NSPhotoLibraryUsageDescription": "Lumi cần quyền thư viện ảnh để lưu và chọn ảnh cho nhật ký & món ăn."
+      }
+    },
+    "android": {
+      "package": "com.lumi.journal",
+      "adaptiveIcon": {
+        "backgroundColor": "#1D1D1F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Lumi cần quyền camera để chụp nhanh khoảnh khắc kiểu Locket và món ăn của bạn.",
+          "photosPermission": "Lumi cần quyền thư viện ảnh để chọn ảnh cho nhật ký & món ăn."
+        }
+      ],
+      "expo-secure-store",
+      "expo-sharing",
+      "expo-font"
+    ]
+  }
+}
