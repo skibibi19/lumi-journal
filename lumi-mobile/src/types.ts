@@ -1,13 +1,50 @@
-export type EntryType = 'meal' | 'moment';
+export type EntryType = 'meal' | 'moment' | 'workout';
 
 export type MealCategory = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 
+export type SportType = 'run' | 'swim' | 'cycle' | 'gym' | 'other';
+
 export type MoodType = 'happy' | 'calm' | 'focused' | 'tired' | 'grateful';
+
+export type SexType = 'male' | 'female';
+
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'very' | 'extra';
+
+export type GoalType = 'cut' | 'maintain' | 'bulk';
 
 export interface MacroInfo {
   protein: number;
   carbs: number;
   fat: number;
+}
+
+export interface MacroSplit {
+  proteinPct: number;
+  carbsPct: number;
+  fatPct: number;
+}
+
+export interface Biometrics {
+  sex: SexType;
+  age: number;
+  heightCm: number;
+  weightKg: number;
+  bodyFatPct?: number; // optional -> triggers Katch-McArdle formula
+  activityLevel: ActivityLevel;
+  goal: GoalType;
+  dailyStepsGoal?: number;
+}
+
+export interface WorkoutMetrics {
+  sport: SportType;
+  durationMin?: number;
+  distanceKm?: number; // km for run/cycle, or km (0.5 = 500m) for swim
+  pace?: string; // e.g. "5:25 /km" or "1:55 /100m"
+  avgHr?: number; // bpm
+  maxHr?: number; // bpm
+  caloriesBurned: number;
+  stravaActivityId?: string;
+  source?: 'manual' | 'ai' | 'strava';
 }
 
 export interface LogEntry {
@@ -31,6 +68,8 @@ export interface LogEntry {
   mealCategory?: MealCategory;
   macros?: MacroInfo;
   aiEstimated?: boolean;
+  // Workout fields
+  workout?: WorkoutMetrics;
 }
 
 export interface DiaryEntry {
@@ -61,11 +100,15 @@ export interface UserSettings {
   proteinGoal: number;
   carbsGoal: number;
   fatGoal: number;
+  macroSplit?: MacroSplit;
+  biometrics?: Biometrics;
   geminiApiKey: string;
   themeId?: ThemeId;
 }
 
-export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'settings';
+export type DailyStepsMap = Record<string, number>;
+
+export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';
 
 export const MOOD_META: Record<
   MoodType,
@@ -108,6 +151,47 @@ export const MEAL_META: Record<MealCategory, { label: string; short: string; ico
   lunch: { label: 'Bữa trưa', short: 'Trưa', icon: '🌤️' },
   dinner: { label: 'Bữa tối', short: 'Tối', icon: '🌙' },
   snack: { label: 'Ăn nhẹ', short: 'Ăn nhẹ', icon: '☕' },
+};
+
+export const SPORT_META: Record<
+  SportType,
+  { label: string; short: string; icon: string; paceHint: string; distUnit: string }
+> = {
+  run: {
+    label: 'Chạy bộ',
+    short: 'RUN',
+    icon: '🏃',
+    paceHint: '5:25 /km',
+    distUnit: 'km',
+  },
+  swim: {
+    label: 'Bơi lội',
+    short: 'SWIM',
+    icon: '🏊',
+    paceHint: '1:55 /100m',
+    distUnit: 'km',
+  },
+  cycle: {
+    label: 'Đạp xe',
+    short: 'RIDE',
+    icon: '🚴',
+    paceHint: '28.5 km/h',
+    distUnit: 'km',
+  },
+  gym: {
+    label: 'Gym / Tạ',
+    short: 'GYM',
+    icon: '🏋️',
+    paceHint: 'RPE / hiệp',
+    distUnit: 'km',
+  },
+  other: {
+    label: 'Hoạt động khác',
+    short: 'MOVE',
+    icon: '⚡',
+    paceHint: 'Nhịp độ',
+    distUnit: 'km',
+  },
 };
 
 export const DIARY_TAGS = ['Hằng ngày', 'Du lịch', 'Sức khỏe', 'Công việc', 'Gia đình'];

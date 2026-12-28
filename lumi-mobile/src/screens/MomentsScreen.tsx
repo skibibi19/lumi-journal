@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { MOOD_META, type EntryType, type LogEntry } from '../types';
+import { MOOD_META, SPORT_META, type EntryType, type LogEntry } from '../types';
 import { formatReadableDate, formatTime } from '../lib/dateUtils';
 import { COLORS, DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { EntryVisual } from '../components/EntryVisual';
@@ -33,6 +33,16 @@ const GRID_CARD_SIZE = (getScreenW() - 28 - 10) / 2;
 const SWIPE_THRESHOLD = 78;
 
 function buildMacroStamp(item: LogEntry): string | null {
+  if (item.type === 'workout' && item.workout) {
+    const w = item.workout;
+    const parts = [
+      SPORT_META[w.sport].short,
+      `+${w.caloriesBurned} KCAL`,
+      w.pace ?? '',
+      w.avgHr ? `${w.avgHr} BPM` : '',
+    ].filter(Boolean);
+    return parts.join(' · ');
+  }
   if (item.type !== 'meal') return null;
   const kcal = item.calories ?? 0;
   if (item.macros) {
@@ -49,10 +59,11 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
   const { theme } = useTheme();
   const tc = theme.colors;
   const [viewMode, setViewMode] = useState<'stack' | 'grid'>('stack');
-  const [filter, setFilter] = useState<'all' | 'moment' | 'meal'>('all');
+  const [filter, setFilter] = useState<'all' | 'moment' | 'meal' | 'workout'>('all');
   const [currentIdx, setCurrentIdx] = useState(0);
   const [active, setActive] = useState<LogEntry | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
+  const [stackDragging, setStackDragging] = useState(false);
 
   const drag = useRef(new Animated.ValueXY()).current;
   const cardOpacity = useRef(new Animated.Value(1)).current;
@@ -162,14 +173,24 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
 
   const panResponder = useRef(
     PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponderCapture: (_, g) =>
+        !isAnimating.current &&
+        Math.abs(g.dx) > 6 &&
+        Math.abs(g.dx) > Math.abs(g.dy) * 1.25,
       onMoveShouldSetPanResponder: (_, g) =>
         !isAnimating.current &&
-        Math.abs(g.dx) > 8 &&
-        Math.abs(g.dx) > Math.abs(g.dy) * 1.1,
+        Math.abs(g.dx) > 6 &&
+        Math.abs(g.dx) > Math.abs(g.dy) * 1.25,
+      onPanResponderGrant: () => {
+        setStackDragging(true);
+      },
+      onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, g) => {
-        drag.setValue({ x: g.dx, y: g.dy * 0.22 });
+        drag.setValue({ x: g.dx, y: g.dy * 0.14 });
       },
       onPanResponderRelease: (_, g) => {
+        setStackDragging(false);
         if (Math.abs(g.dx) > SWIPE_THRESHOLD) {
           if (g.dx < 0) {
             advanceNext(-1);
@@ -186,6 +207,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
         }
       },
       onPanResponderTerminate: () => {
+        setStackDragging(false);
         Animated.spring(drag, {
           toValue: { x: 0, y: 0 },
           useNativeDriver: true,
@@ -217,6 +239,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
       style={styles.root}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      scrollEnabled={!stackDragging}
     >
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: tc.line }]}>
@@ -244,8 +267,9 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
           {(
             [
               { key: 'all', label: 'Tất cả' },
-              { key: 'moment', label: 'Đời thường' },
-              { key: 'meal', label: 'Món ăn' },
+              { key: 'moment', label: 'Ảnh' },
+              { key: 'meal', label: 'Món' },
+              { key: 'workout', label: 'Tập' },
             ] as const
           ).map((tab) => {
             const selected = filter === tab.key;
@@ -425,12 +449,25 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                         styles.instantBadge,
                         {
                           backgroundColor:
-                            entry.type === 'meal' ? COLORS.signal : COLORS.volt,
+                            entry.type === 'meal'
+                              ? COLORS.signal
+                              : entry.type === 'workout'
+                                ? COLORS.cobalt
+                                : COLORS.volt,
                         },
                       ]}
                     >
-                      <Text style={styles.instantBadgeTxt}>
-                        {entry.type === 'meal' ? 'MÓN' : 'SHOT'}
+                      <Text
+                        style={[
+                          styles.instantBadgeTxt,
+                          entry.type === 'workout' && { color: '#FFFFFF' },
+                        ]}
+                      >
+                        {entry.type === 'meal'
+                          ? 'MÓN'
+                          : entry.type === 'workout'
+                            ? SPORT_META[entry.workout?.sport ?? 'other'].short
+                            : 'SHOT'}
                       </Text>
                     </View>
                   </View>

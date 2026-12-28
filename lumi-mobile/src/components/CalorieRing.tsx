@@ -5,6 +5,8 @@ import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 interface CalorieRingProps {
   eaten: number;
   goal: number;
+  baseGoal?: number;
+  burned?: number;
   size?: number;
   strokeWidth?: number;
 }
@@ -14,8 +16,14 @@ const SEGMENTS = 20;
 /**
  * ANTI-ALGORITHM REPLACEMENT FOR THE CLICHÉ CIRCULAR RING:
  * An anodized dark OLED 20-segment LED VU-Meter (Teenage Engineering × Nothing OS).
+ * Now supports Workout Burn-Adjusted targets: BASE + BURN = CAP.
  */
-export const CalorieRing: React.FC<CalorieRingProps> = ({ eaten, goal }) => {
+export const CalorieRing: React.FC<CalorieRingProps> = ({
+  eaten,
+  goal,
+  baseGoal,
+  burned = 0,
+}) => {
   const { theme } = useTheme();
   const tc = theme.colors;
   const safeGoal = Math.max(1, goal);
@@ -38,18 +46,34 @@ export const CalorieRing: React.FC<CalorieRingProps> = ({ eaten, goal }) => {
   }, [litCount, animVal]);
 
   return (
-    <View style={[styles.oled, { backgroundColor: tc.darkPlate, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
+    <View
+      style={[
+        styles.oled,
+        {
+          backgroundColor: tc.darkPlate,
+          borderColor: tc.line,
+          borderRadius: Math.min(theme.radius, 16),
+        },
+      ]}
+    >
       <View style={styles.topRail}>
         <Text style={styles.code}>SYS.CAL // METER</Text>
-        <View
-          style={[
-            styles.pctPill,
-            { backgroundColor: over ? COLORS.crimson : tc.volt },
-          ]}
-        >
-          <Text style={[styles.pctText, { color: over ? '#FFF' : tc.onVolt }]}>
-            {pct}%
-          </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {burned > 0 && (
+            <View style={[styles.burnPill, { backgroundColor: tc.cobalt }]}>
+              <Text style={styles.burnPillTxt}>+{burned.toLocaleString('vi-VN')} BURN</Text>
+            </View>
+          )}
+          <View
+            style={[
+              styles.pctPill,
+              { backgroundColor: over ? COLORS.crimson : tc.volt },
+            ]}
+          >
+            <Text style={[styles.pctText, { color: over ? '#FFF' : tc.onVolt }]}>
+              {pct}%
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -67,8 +91,13 @@ export const CalorieRing: React.FC<CalorieRingProps> = ({ eaten, goal }) => {
           <Text style={styles.miniLabel}>IN</Text>
           <Text style={styles.miniVal}>{eaten.toLocaleString('vi-VN')}</Text>
           <View style={styles.miniDivider} />
-          <Text style={styles.miniLabel}>CAP</Text>
+          <Text style={styles.miniLabel}>{burned > 0 ? 'NEW CAP' : 'CAP'}</Text>
           <Text style={styles.miniVal}>{goal.toLocaleString('vi-VN')}</Text>
+          {burned > 0 && baseGoal !== undefined && (
+            <Text style={styles.baseHint}>
+              {baseGoal.toLocaleString('vi-VN')} + {burned.toLocaleString('vi-VN')}
+            </Text>
+          )}
         </View>
       </View>
 
@@ -129,6 +158,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   code: {
     fontFamily: MONO,
@@ -136,6 +166,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.1,
     color: '#8E8C84',
+  },
+  burnPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 2,
+  },
+  burnPillTxt: {
+    fontFamily: MONO,
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
   pctPill: {
     paddingHorizontal: 7,
@@ -188,6 +230,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#F7F6F0',
+    fontVariant: ['tabular-nums'],
+  },
+  baseHint: {
+    fontFamily: MONO,
+    fontSize: 8.5,
+    color: '#8E8C84',
     fontVariant: ['tabular-nums'],
   },
   miniDivider: { height: 6 },

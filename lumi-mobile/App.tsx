@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   Platform,
   Pressable,
@@ -28,6 +29,7 @@ import {
 import {
   type ActiveTab,
   type ChatMessage,
+  type DailyStepsMap,
   type DiaryEntry,
   type EntryType,
   type LogEntry,
@@ -35,6 +37,7 @@ import {
 } from './src/types';
 import { DEFAULT_SETTINGS, storage } from './src/lib/storage';
 import { cloudSync } from './src/lib/cloudSync';
+import { stravaService } from './src/lib/stravaService';
 import { getSupabaseClient } from './src/lib/supabase';
 import { createSeedData } from './src/lib/seedData';
 import { formatDateKey } from './src/lib/dateUtils';
@@ -44,6 +47,7 @@ import { TodayScreen } from './src/screens/TodayScreen';
 import { MomentsScreen } from './src/screens/MomentsScreen';
 import { DiaryScreen } from './src/screens/DiaryScreen';
 import { AIScreen } from './src/screens/AIScreen';
+import { ProgressScreen } from './src/screens/ProgressScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { CaptureModal } from './src/components/CaptureModal';
 import { AuthModal } from './src/components/AuthModal';
@@ -61,7 +65,8 @@ const TAB_ORDER: Record<ActiveTab, number> = {
   moments: 1,
   diary: 2,
   ai: 3,
-  settings: 4,
+  progress: 4,
+  settings: 5,
 };
 
 function LumiApp() {
@@ -74,6 +79,7 @@ function LumiApp() {
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [diaries, setDiaries] = useState<DiaryEntry[]>([]);
   const [chats, setChats] = useState<ChatMessage[]>([]);
+  const [stepsMap, setStepsMap] = useState<DailyStepsMap>({});
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
 
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -82,6 +88,7 @@ function LumiApp() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [syncingStrava, setSyncingStrava] = useState(false);
 
   const [fontsLoaded] = useFonts({
     BeVietnamPro_400Regular,
@@ -102,6 +109,7 @@ function LumiApp() {
     moments: new Animated.Value(1),
     diary: new Animated.Value(1),
     ai: new Animated.Value(1),
+    progress: new Animated.Value(1),
     settings: new Animated.Value(1),
   }).current;
 
@@ -118,15 +126,17 @@ function LumiApp() {
             storage.markSeeded(),
           ]);
         }
-        const [e, d, c, s] = await Promise.all([
+        const [e, d, c, st, s] = await Promise.all([
           storage.getEntries(),
           storage.getDiaries(),
           storage.getChats(),
+          storage.getSteps(),
           storage.getSettings(),
         ]);
         setEntries(e);
         setDiaries(d);
         setChats(c.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
+        setStepsMap(st);
         setSettings(s);
 
         // Restore Supabase session if configured
@@ -189,6 +199,11 @@ function LumiApp() {
         setChats(remote.chats);
         await storage.saveChats(remote.chats);
       }
+      if (remote.steps && Object.keys(remote.steps).length > 0) {
+        const mergedSteps = { ...stepsMap, ...remote.steps };
+        setStepsMap(mergedSteps);
+        await storage.saveSteps(mergedSteps);
+      }
       if (remote.profile) {
         const merged = { ...settings, ...remote.profile };
         setSettings(merged);
@@ -202,9 +217,52 @@ function LumiApp() {
   const pushAllToCloud = async (uid: string) => {
     setSyncing(true);
     try {
-      await cloudSync.pushAllLocal(uid, { entries, diaries, chats, settings });
+      await cloudSync.pushAllLocal(uid, { entries, diaries, chats, steps: stepsMap, settings });
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleUpdateSteps = async (
+    date: string,
+    count: number,
+    source: 'manual' | 'ai' = 'manual'
+  ) => {
+    const next = { ...stepsMap, [date]: Math.max(0, Math.round(count)) };
+    setStepsMap(next);
+    await storage.saveSteps(next);
+    if (userId) cloudSync.upsertSteps(userId, date, count, source).catch(() => {});
+  };
+
+  const handleSyncStrava = async () => {
+    if (!userId) {
+      Alert.alert('Cần đăng nhập', 'Đăng nhập tài khoản Cloud để đồng bộ Strava nhé.');
+      return;
+    }
+    setSyncingStrava(true);
+    try {
+      const res = await stravaService.syncActivities(14);
+      if (res.entries.length > 0) {
+        const map = new Map(entries.map((e) => [e.id, e]));
+        for (const item of res.entries) map.set(item.id, item);
+        const merged = Array.from(map.values()).sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt)
+        );
+        setEntries(merged);
+        await storage.saveEntries(merged);
+      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(
+        'Đồng bộ Strava hoàn tất!',
+        `Đã kéo về ${res.syncedCount} buổi tập từ Garmin/Strava trong 14 ngày qua.`
+      );
+    } catch (err) {
+      Alert.alert(
+        'Lỗi đồng bộ Strava',
+        err instanceof Error ? err.message : 'Kiểm tra kết nối Strava trong Cài đặt.'
+      );
+    } finally {
+      setSyncingStrava(false);
     }
   };
 
@@ -398,8 +456,27 @@ function LumiApp() {
           </View>
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <LiveLed label="REC" color={tc.signal} size={7} />
+          <Pressable
+            onPress={() => switchTab('progress')}
+            style={[
+              styles.cfgBtn,
+              {
+                borderColor: tc.line,
+                backgroundColor: activeTab === 'progress' ? tc.cobalt : tc.bg,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.cfgTxt,
+                { color: activeTab === 'progress' ? '#FFFFFF' : tc.ink },
+              ]}
+            >
+              STAT
+            </Text>
+          </Pressable>
           <Pressable
             onPress={() => switchTab('settings')}
             style={[
@@ -494,11 +571,27 @@ function LumiApp() {
           />
         )}
 
+        {activeTab === 'progress' && (
+          <ProgressScreen
+            entries={entries}
+            stepsMap={stepsMap}
+            settings={settings}
+            userEmail={userEmail}
+            syncingStrava={syncingStrava}
+            onUpdateSteps={handleUpdateSteps}
+            onSyncStrava={handleSyncStrava}
+            onOpenCapture={openCapture}
+            onGoToSettings={() => switchTab('settings')}
+          />
+        )}
+
         {activeTab === 'settings' && (
           <SettingsScreen
             settings={settings}
             userEmail={userEmail}
             syncing={syncing}
+            syncingStrava={syncingStrava}
+            onSyncStrava={handleSyncStrava}
             onSaveSettings={handleSaveSettings}
             onResetDemo={handleResetDemo}
             onOpenAuth={() => setAuthOpen(true)}
@@ -514,9 +607,9 @@ function LumiApp() {
         )}
       </Animated.View>
 
-      {/* Always-on mini Instant Photo Stack at bottom-right (hidden on AI tab) */}
+      {/* Always-on mini Instant Photo Stack at bottom-right (hidden on AI & STAT tabs) */}
       <FloatingInstantStack
-        visible={activeTab !== 'ai'}
+        visible={activeTab !== 'ai' && activeTab !== 'progress'}
         entries={entries}
         onPress={() => {
           if (activeTab === 'moments') {

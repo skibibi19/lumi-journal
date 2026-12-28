@@ -13,13 +13,22 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import type { UserSettings } from '../types';
+import type { ActivityLevel, Biometrics, GoalType, SexType, UserSettings } from '../types';
 import { testGeminiApiKey } from '../lib/aiService';
+import {
+  ACTIVITY_META,
+  DEFAULT_BIOMETRICS,
+  GOAL_META,
+  calculateTDEE,
+  resolveMacroSplit,
+} from '../lib/tdee';
+import { stravaService, type StravaStatus } from '../lib/stravaService';
 import { storage } from '../lib/storage';
 import { getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
 import { THEME_PRESETS, type ThemeId } from '../lib/themePresets';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
+import { Linking } from 'react-native';
 
 interface SettingsScreenProps {
   settings: UserSettings;
@@ -32,6 +41,8 @@ interface SettingsScreenProps {
   onDeleteAccount: () => Promise<void>;
   onPushCloud: () => Promise<void>;
   onPullCloud: () => Promise<void>;
+  onSyncStrava: () => Promise<void>;
+  syncingStrava: boolean;
 }
 
 const MACRO_PRESETS = [
@@ -52,6 +63,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onDeleteAccount,
   onPushCloud,
   onPullCloud,
+  onSyncStrava,
+  syncingStrava,
 }) => {
   const { theme, setThemeId } = useTheme();
   const c = theme.colors;
@@ -59,14 +72,39 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [name, setName] = useState(settings.name);
   const [calGoal, setCalGoal] = useState(String(settings.dailyCalorieGoal));
 
-  // Derive initial percentages from saved grams
-  const initialTotal = Math.max(
-    1,
-    settings.proteinGoal * 4 + settings.carbsGoal * 4 + settings.fatGoal * 9
-  );
-  const [pPct, setPPct] = useState(String(Math.round(((settings.proteinGoal * 4) / initialTotal) * 100)));
-  const [cPct, setCPct] = useState(String(Math.round(((settings.carbsGoal * 4) / initialTotal) * 100)));
-  const [fPct, setFPct] = useState(String(Math.round(((settings.fatGoal * 9) / initialTotal) * 100)));
+  const initSplit = resolveMacroSplit(settings);
+  const [pPct, setPPct] = useState(String(initSplit.proteinPct));
+  const [cPct, setCPct] = useState(String(initSplit.carbsPct));
+  const [fPct, setFPct] = useState(String(initSplit.fatPct));
+
+  // TDEE biometrics state
+  const initBio: Biometrics = { ...DEFAULT_BIOMETRICS, ...(settings.biometrics ?? {}) };
+  const [bioSex, setBioSex] = useState<SexType>(initBio.sex);
+  const [bioAge, setBioAge] = useState(String(initBio.age));
+  const [bioHeight, setBioHeight] = useState(String(initBio.heightCm));
+  const [bioWeight, setBioWeight] = useState(String(initBio.weightKg));
+  const [bioBf, setBioBf] = useState(initBio.bodyFatPct ? String(initBio.bodyFatPct) : '');
+  const [bioActivity, setBioActivity] = useState<ActivityLevel>(initBio.activityLevel);
+  const [bioGoal, setBioGoal] = useState<GoalType>(initBio.goal);
+  const [bioStepsGoal, setBioStepsGoal] = useState(String(initBio.dailyStepsGoal ?? 8000));
+
+  const liveBio: Biometrics = {
+    sex: bioSex,
+    age: Number(bioAge) || 26,
+    heightCm: Number(bioHeight) || 170,
+    weightKg: Number(bioWeight) || 68,
+    bodyFatPct: Number(bioBf) >= 4 && Number(bioBf) <= 60 ? Number(bioBf) : undefined,
+    activityLevel: bioActivity,
+    goal: bioGoal,
+    dailyStepsGoal: Math.max(1000, Number(bioStepsGoal) || 8000),
+  };
+  const tdeeResult = calculateTDEE(liveBio);
+
+  // Strava state
+  const [stravaStatus, setStravaStatus] = useState<StravaStatus | null>(null);
+  const [stravaCode, setStravaCode] = useState('');
+  const [stravaBusy, setStravaBusy] = useState(false);
+  const [stravaMsg, setStravaMsg] = useState('');
 
   const [proGoal, setProGoal] = useState(String(settings.proteinGoal));
   const [carbGoal, setCarbGoal] = useState(String(settings.carbsGoal));
@@ -88,6 +126,62 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       setSbAnon(cfg.anonKey);
     });
   }, []);
+
+  useEffect(() => {
+    if (!userEmail) {
+      setStravaStatus(null);
+      return;
+    }
+    stravaService
+      .getStatus()
+      .then(setStravaStatus)
+      .catch(() => setStravaStatus(null));
+  }, [userEmail]);
+
+  const handleApplyTDEE = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const nextKcal = String(tdeeResult.targetCalories);
+    setCalGoal(nextKcal);
+    recomputeFromPercent(nextKcal, pPct, cPct, fPct);
+    setSavedFlag(false);
+  };
+
+  const handleStravaConnect = async () => {
+    setStravaBusy(true);
+    setStravaMsg('');
+    try {
+      const url = await stravaService.getAuthUrl('https://www.strava.com/oauth/mobile/authorized');
+      await Linking.openURL(url);
+      setStravaMsg('Sau khi bấm Authorize trên Strava, copy mã ?code=... dán vào ô bên dưới.');
+    } catch (err) {
+      setStravaMsg(err instanceof Error ? err.message : 'Chưa mở được Strava OAuth.');
+    } finally {
+      setStravaBusy(false);
+    }
+  };
+
+  const handleStravaExchange = async () => {
+    if (!stravaCode.trim()) return;
+    setStravaBusy(true);
+    setStravaMsg('');
+    try {
+      const res = await stravaService.exchangeCode(stravaCode.trim());
+      setStravaCode('');
+      setStravaStatus({
+        configured: true,
+        connected: true,
+        athleteName: res.athleteName,
+        athleteId: null,
+        updatedAt: new Date().toISOString(),
+      });
+      setStravaMsg(`Đã kết nối Strava (${res.athleteName})!`);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setStravaMsg(err instanceof Error ? err.message : 'Không đổi được mã Strava.');
+    } finally {
+      setStravaBusy(false);
+    }
+  };
 
   // Recompute grams whenever total calories or macro percentages change
   const recomputeFromPercent = (kcalStr: string, pStr: string, cStr: string, fStr: string) => {
@@ -121,9 +215,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       ...settings,
       name: name.trim() || 'Bạn',
       dailyCalorieGoal: Math.max(800, Math.round(Number(calGoal) || 2000)),
-      proteinGoal: Math.max(20, Math.round(Number(proGoal) || 110)),
-      carbsGoal: Math.max(20, Math.round(Number(carbGoal) || 230)),
-      fatGoal: Math.max(15, Math.round(Number(fatGoal) || 65)),
+      proteinGoal: Math.max(20, Math.round(Number(proGoal) || 150)),
+      carbsGoal: Math.max(20, Math.round(Number(carbGoal) || 225)),
+      fatGoal: Math.max(15, Math.round(Number(fatGoal) || 56)),
+      macroSplit: {
+        proteinPct: Math.max(0, Math.round(Number(pPct) || 0)),
+        carbsPct: Math.max(0, Math.round(Number(cPct) || 0)),
+        fatPct: Math.max(0, Math.round(Number(fPct) || 0)),
+      },
+      biometrics: liveBio,
       geminiApiKey: apiKey.trim(),
       themeId: theme.id,
     });
@@ -435,6 +535,269 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <Text style={[styles.msgText, { color: c.onVolt }]}>{sbSaved}</Text>
           </View>
         ) : null}
+      </View>
+
+      {/* ============ GARMIN / STRAVA SYNC (OPTION B) ============ */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="sync-circle-outline" size={20} color="#FC4C02" />
+            <Text style={[styles.cardTitle, { color: c.ink }]}>Garmin → Strava Sync</Text>
+          </View>
+          <TapeLabel
+            text={stravaStatus?.connected ? '● LINKED' : '○ READY'}
+            bg={stravaStatus?.connected ? c.volt : c.surfaceAlt}
+            color={stravaStatus?.connected ? c.onVolt : c.ink}
+            style={{ borderWidth: 1, borderColor: c.line }}
+          />
+        </View>
+        <Text style={[styles.desc, { color: c.inkSecondary }]}>
+          Đồng bộ tự động các buổi chạy / bơi / đạp xe từ đồng hồ Garmin qua Strava API (lưu token an toàn bằng Supabase Edge Function).
+        </Text>
+
+        {!userEmail ? (
+          <Text style={[styles.desc, { color: c.signal, fontFamily: MONO, fontSize: 11 }]}>
+            → Hãy đăng nhập tài khoản Cloud ở mục trên để dùng đồng bộ Strava.
+          </Text>
+        ) : stravaStatus?.connected ? (
+          <View style={{ gap: 8 }}>
+            <Text style={[styles.desc, { color: c.ink }]}>
+              Athlete: <Text style={{ fontFamily: SANS_BOLD }}>{stravaStatus.athleteName || 'Strava User'}</Text>
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                onPress={onSyncStrava}
+                disabled={syncingStrava}
+                style={[styles.secBtn, { backgroundColor: '#FC4C02', borderColor: c.line }]}
+              >
+                {syncingStrava ? (
+                  <ActivityIndicator size="small" color="#FFF" />
+                ) : (
+                  <Ionicons name="sync-outline" size={15} color="#FFF" />
+                )}
+                <Text style={[styles.secBtnText, { color: '#FFF' }]}>Đồng bộ ngay</Text>
+              </Pressable>
+              <Pressable
+                onPress={async () => {
+                  await stravaService.disconnect().catch(() => {});
+                  setStravaStatus((prev) => (prev ? { ...prev, connected: false, athleteName: null } : null));
+                  setStravaMsg('Đã ngắt kết nối Strava.');
+                }}
+                style={[styles.secBtn, { flex: 0.65, backgroundColor: c.bg, borderColor: c.line }]}
+              >
+                <Text style={[styles.secBtnText, { color: c.ink }]}>Ngắt</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View style={{ gap: 8 }}>
+            <Pressable
+              onPress={handleStravaConnect}
+              disabled={stravaBusy}
+              style={[styles.secBtn, { backgroundColor: '#FC4C02', borderColor: c.line }]}
+            >
+              <Ionicons name="link-outline" size={15} color="#FFF" />
+              <Text style={[styles.secBtnText, { color: '#FFF' }]}>
+                {stravaBusy ? '...' : 'Kết nối tài khoản Strava'}
+              </Text>
+            </Pressable>
+            <View style={{ flexDirection: 'row', gap: 7 }}>
+              <TextInput
+                value={stravaCode}
+                onChangeText={setStravaCode}
+                placeholder="Dán mã code từ Strava redirect..."
+                placeholderTextColor={c.inkTertiary}
+                autoCapitalize="none"
+                style={[styles.input, inputStyle, { flex: 1, fontFamily: MONO, fontSize: 11 }]}
+              />
+              <Pressable
+                onPress={handleStravaExchange}
+                disabled={stravaBusy || !stravaCode.trim()}
+                style={[
+                  styles.testBtn,
+                  { backgroundColor: c.volt, borderColor: c.line },
+                  (!stravaCode.trim() || stravaBusy) && { opacity: 0.4 },
+                ]}
+              >
+                <Text style={[styles.testBtnText, { color: c.onVolt }]}>Lưu</Text>
+              </Pressable>
+            </View>
+            {!stravaStatus?.configured && (
+              <Text style={[styles.desc, { fontSize: 11.5, color: c.inkSecondary }]}>
+                Cần thêm `STRAVA_CLIENT_ID` & `STRAVA_CLIENT_SECRET` vào Supabase Dashboard → Edge Functions → Secrets (2 phút).
+              </Text>
+            )}
+          </View>
+        )}
+
+        {stravaMsg ? (
+          <View style={[styles.msgBox, { backgroundColor: c.volt, borderColor: c.line }]}>
+            <Text style={[styles.msgText, { color: c.onVolt }]}>{stravaMsg}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {/* ============ TDEE CALCULATOR ============ */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="calculator-outline" size={18} color={c.ink} />
+            <Text style={[styles.cardTitle, { color: c.ink }]}>Tính TDEE chuẩn</Text>
+          </View>
+          <TapeLabel
+            text={tdeeResult.formulaUsed.toUpperCase()}
+            bg={c.cobalt}
+            color="#FFFFFF"
+          />
+        </View>
+        <Text style={[styles.desc, { color: c.inkSecondary, fontSize: 12 }]}>
+          {tdeeResult.formulaNote}
+        </Text>
+
+        {/* Sex toggle */}
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {(['male', 'female'] as SexType[]).map((sx) => {
+            const active = bioSex === sx;
+            return (
+              <Pressable
+                key={sx}
+                onPress={() => setBioSex(sx)}
+                style={[
+                  styles.mpChip,
+                  { backgroundColor: active ? c.ink : c.bg, borderColor: c.line },
+                ]}
+              >
+                <Text style={[styles.mpTitle, { color: active ? c.volt : c.ink }]}>
+                  {sx === 'male' ? 'Nam' : 'Nữ'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.macroGrid}>
+          <View style={[styles.macroBox, { backgroundColor: c.bg, borderColor: c.line }]}>
+            <Text style={[styles.macroLabel, { color: c.inkSecondary }]}>TUỔI</Text>
+            <TextInput keyboardType="number-pad" value={bioAge} onChangeText={setBioAge} style={[styles.macroInput, { color: c.ink }]} />
+          </View>
+          <View style={[styles.macroBox, { backgroundColor: c.bg, borderColor: c.line }]}>
+            <Text style={[styles.macroLabel, { color: c.inkSecondary }]}>CAO (cm)</Text>
+            <TextInput keyboardType="number-pad" value={bioHeight} onChangeText={setBioHeight} style={[styles.macroInput, { color: c.ink }]} />
+          </View>
+          <View style={[styles.macroBox, { backgroundColor: c.bg, borderColor: c.line }]}>
+            <Text style={[styles.macroLabel, { color: c.inkSecondary }]}>NẶNG (kg)</Text>
+            <TextInput keyboardType="decimal-pad" value={bioWeight} onChangeText={setBioWeight} style={[styles.macroInput, { color: c.ink }]} />
+          </View>
+          <View style={[styles.macroBox, { backgroundColor: c.bg, borderColor: c.line }]}>
+            <Text style={[styles.macroLabel, { color: c.cobalt }]}>% MỠ</Text>
+            <TextInput
+              keyboardType="decimal-pad"
+              value={bioBf}
+              onChangeText={setBioBf}
+              placeholder="—"
+              placeholderTextColor={c.inkTertiary}
+              style={[styles.macroInput, { color: c.ink }]}
+            />
+          </View>
+        </View>
+
+        {/* Activity level */}
+        <View style={styles.presetRow}>
+          {(Object.keys(ACTIVITY_META) as ActivityLevel[]).map((act) => {
+            const active = bioActivity === act;
+            return (
+              <Pressable
+                key={act}
+                onPress={() => setBioActivity(act)}
+                style={[
+                  styles.mpChip,
+                  {
+                    minWidth: '30%',
+                    backgroundColor: active ? c.volt : c.bg,
+                    borderColor: c.line,
+                  },
+                ]}
+              >
+                <Text style={[styles.mpTitle, { color: active ? c.onVolt : c.ink }]}>
+                  {ACTIVITY_META[act].label}
+                </Text>
+                <Text style={[styles.mpNums, { color: active ? c.onVolt : c.inkSecondary }]}>
+                  ×{ACTIVITY_META[act].factor}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Goal */}
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {(Object.keys(GOAL_META) as GoalType[]).map((g) => {
+            const active = bioGoal === g;
+            return (
+              <Pressable
+                key={g}
+                onPress={() => setBioGoal(g)}
+                style={[
+                  styles.mpChip,
+                  { backgroundColor: active ? c.signal : c.bg, borderColor: c.line },
+                ]}
+              >
+                <Text style={[styles.mpTitle, { color: active ? c.onSignal : c.ink }]}>
+                  {GOAL_META[g].label}
+                </Text>
+                <Text style={[styles.mpNums, { color: active ? c.onSignal : c.inkSecondary }]}>
+                  {GOAL_META[g].tag}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={[styles.macroBox, { backgroundColor: c.darkPlate, borderColor: c.line, gap: 6 }]}>
+          <View style={styles.rowBetween}>
+            <Text style={{ fontFamily: MONO, fontSize: 10, color: '#8E8C84' }}>
+              BMR: {tdeeResult.bmr} · TDEE: {tdeeResult.tdee}
+            </Text>
+            <Text style={{ fontFamily: MONO, fontSize: 10, color: c.volt }}>
+              TEF: {tdeeResult.breakdown.tef}
+            </Text>
+          </View>
+          <View style={styles.rowBetween}>
+            <View>
+              <Text style={{ fontFamily: MONO, fontSize: 9.5, color: '#8E8C84' }}>
+                MỤC TIÊU NỀN ĐỀ XUẤT
+              </Text>
+              <Text style={{ fontFamily: DISPLAY, fontSize: 28, color: '#F7F6F0' }}>
+                {tdeeResult.targetCalories.toLocaleString('vi-VN')} kcal
+              </Text>
+            </View>
+            <Pressable
+              onPress={handleApplyTDEE}
+              style={{
+                backgroundColor: c.volt,
+                paddingHorizontal: 13,
+                paddingVertical: 9,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: c.line,
+              }}
+            >
+              <Text style={{ fontFamily: MONO, fontSize: 11, color: c.onVolt }}>
+                ÁP DỤNG →
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <Text style={[styles.label, { color: c.inkSecondary }]}>Mục tiêu bước chân / ngày</Text>
+          <TextInput
+            keyboardType="number-pad"
+            value={bioStepsGoal}
+            onChangeText={setBioStepsGoal}
+            style={[styles.input, inputStyle, { width: 110, textAlign: 'right', fontFamily: MONO }]}
+          />
+        </View>
       </View>
 
       {/* ============ PROFILE & MACRO % SPLIT ============ */}

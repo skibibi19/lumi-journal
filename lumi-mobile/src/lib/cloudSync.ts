@@ -1,4 +1,13 @@
-import type { ChatMessage, DiaryEntry, LogEntry, UserSettings } from '../types';
+import type {
+  Biometrics,
+  ChatMessage,
+  DailyStepsMap,
+  DiaryEntry,
+  LogEntry,
+  MacroSplit,
+  UserSettings,
+  WorkoutMetrics,
+} from '../types';
 import { getSupabaseClient } from './supabase';
 
 const PHOTO_BUCKET = 'lumi-photos';
@@ -19,22 +28,30 @@ function toDbEntry(entry: LogEntry, userId: string, photoUrl?: string) {
     accent_bg1: entry.accentBg1 ?? null,
     accent_bg2: entry.accentBg2 ?? null,
     accent_emoji: entry.accentEmoji ?? null,
-    calories: entry.calories ?? null,
+    calories:
+      entry.type === 'workout'
+        ? entry.workout?.caloriesBurned ?? entry.calories ?? null
+        : entry.calories ?? null,
     meal_category: entry.mealCategory ?? null,
     protein: entry.macros?.protein ?? null,
     carbs: entry.macros?.carbs ?? null,
     fat: entry.macros?.fat ?? null,
     ai_estimated: Boolean(entry.aiEstimated),
     is_favorite: Boolean(entry.isFavorite),
+    workout: entry.type === 'workout' ? entry.workout ?? null : null,
   };
 }
 
 function fromDbEntry(row: Record<string, unknown>): LogEntry {
+  const rawType = String(row.type);
+  const type: LogEntry['type'] =
+    rawType === 'meal' ? 'meal' : rawType === 'workout' ? 'workout' : 'moment';
   const hasMacros =
     row.protein !== null || row.carbs !== null || row.fat !== null;
+
   return {
     id: String(row.id),
-    type: row.type === 'meal' ? 'meal' : 'moment',
+    type,
     date: String(row.date),
     createdAt: String(row.created_at),
     title: String(row.title),
@@ -57,6 +74,10 @@ function fromDbEntry(row: Record<string, unknown>): LogEntry {
       : undefined,
     aiEstimated: Boolean(row.ai_estimated),
     isFavorite: Boolean(row.is_favorite),
+    workout:
+      type === 'workout' && row.workout && typeof row.workout === 'object'
+        ? (row.workout as WorkoutMetrics)
+        : undefined,
   };
 }
 
@@ -125,7 +146,7 @@ export const cloudSync = {
     const supabase = await getSupabaseClient();
     if (!supabase) throw new Error('Chưa cấu hình Supabase.');
 
-    const [profileRes, entriesRes, diariesRes, chatsRes] = await Promise.all([
+    const [profileRes, entriesRes, diariesRes, chatsRes, stepsRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase
         .from('log_entries')
@@ -142,11 +163,22 @@ export const cloudSync = {
         .select('*')
         .eq('user_id', userId)
         .order('created_at', { ascending: true }),
+      supabase
+        .from('daily_steps')
+        .select('date, steps')
+        .eq('user_id', userId),
     ]);
 
     if (entriesRes.error) throw new Error(entriesRes.error.message);
     if (diariesRes.error) throw new Error(diariesRes.error.message);
     if (chatsRes.error) throw new Error(chatsRes.error.message);
+
+    const stepsMap: DailyStepsMap = {};
+    if (!stepsRes.error && Array.isArray(stepsRes.data)) {
+      for (const row of stepsRes.data) {
+        stepsMap[String(row.date)] = Number(row.steps ?? 0);
+      }
+    }
 
     const p = profileRes.data as Record<string, unknown> | null;
     return {
@@ -154,14 +186,17 @@ export const cloudSync = {
         ? {
             name: String(p.name ?? 'Bạn'),
             dailyCalorieGoal: Number(p.daily_calorie_goal ?? 2000),
-            proteinGoal: Number(p.protein_goal ?? 110),
-            carbsGoal: Number(p.carbs_goal ?? 230),
-            fatGoal: Number(p.fat_goal ?? 65),
+            proteinGoal: Number(p.protein_goal ?? 150),
+            carbsGoal: Number(p.carbs_goal ?? 225),
+            fatGoal: Number(p.fat_goal ?? 56),
+            macroSplit: (p.macro_split as MacroSplit | null) ?? undefined,
+            biometrics: (p.biometrics as Biometrics | null) ?? undefined,
           }
         : null,
       entries: (entriesRes.data ?? []).map((r) => fromDbEntry(r as Record<string, unknown>)),
       diaries: (diariesRes.data ?? []).map((r) => fromDbDiary(r as Record<string, unknown>)),
       chats: (chatsRes.data ?? []).map((r) => fromDbChat(r as Record<string, unknown>)),
+      steps: stepsMap,
     };
   },
 
@@ -209,6 +244,26 @@ export const cloudSync = {
     await supabase.from('diary_entries').delete().eq('id', id).eq('user_id', userId);
   },
 
+  upsertSteps: async (
+    userId: string,
+    date: string,
+    steps: number,
+    source: 'manual' | 'ai' = 'manual'
+  ) => {
+    const supabase = await getSupabaseClient();
+    if (!supabase) return;
+    await supabase.from('daily_steps').upsert(
+      {
+        user_id: userId,
+        date,
+        steps: Math.max(0, Math.round(steps)),
+        source,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,date' }
+    );
+  },
+
   insertChat: async (userId: string, msg: ChatMessage) => {
     const supabase = await getSupabaseClient();
     if (!supabase) return;
@@ -243,6 +298,8 @@ export const cloudSync = {
         protein_goal: settings.proteinGoal,
         carbs_goal: settings.carbsGoal,
         fat_goal: settings.fatGoal,
+        macro_split: settings.macroSplit ?? null,
+        biometrics: settings.biometrics ?? null,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'id' }
@@ -255,6 +312,7 @@ export const cloudSync = {
       entries: LogEntry[];
       diaries: DiaryEntry[];
       chats: ChatMessage[];
+      steps: DailyStepsMap;
       settings: UserSettings;
     }
   ) => {
@@ -267,6 +325,9 @@ export const cloudSync = {
     }
     for (const c of payload.chats) {
       await cloudSync.insertChat(userId, c);
+    }
+    for (const [date, count] of Object.entries(payload.steps)) {
+      await cloudSync.upsertSteps(userId, date, count, 'manual');
     }
   },
 

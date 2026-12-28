@@ -12,12 +12,14 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   MEAL_META,
   MOOD_META,
+  SPORT_META,
   type DiaryEntry,
   type EntryType,
   type LogEntry,
   type UserSettings,
 } from '../types';
 import { formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
+import { computeDailyTargets } from '../lib/tdee';
 import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { CalorieRing } from '../components/CalorieRing';
 import { EntryVisual } from '../components/EntryVisual';
@@ -64,19 +66,26 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const meals = dayEntries.filter((e) => e.type === 'meal');
+  const workouts = dayEntries.filter((e) => e.type === 'workout');
   const eaten = meals.reduce((sum, m) => sum + (m.calories ?? 0), 0);
+  const burned = workouts.reduce(
+    (sum, w) => sum + (w.workout?.caloriesBurned ?? w.calories ?? 0),
+    0
+  );
   const protein = meals.reduce((sum, m) => sum + (m.macros?.protein ?? 0), 0);
   const carbs = meals.reduce((sum, m) => sum + (m.macros?.carbs ?? 0), 0);
   const fat = meals.reduce((sum, m) => sum + (m.macros?.fat ?? 0), 0);
+
+  const targets = computeDailyTargets(settings, burned);
 
   const dayNum = selectedDate.split('-')[2];
   const monthNum = selectedDate.split('-')[1];
   const yearNum = selectedDate.split('-')[0];
 
   const macroRows = [
-    { code: 'P', label: 'ĐẠM', value: protein, goal: settings.proteinGoal, color: tc.ink },
-    { code: 'C', label: 'CARB', value: carbs, goal: settings.carbsGoal, color: tc.cobalt },
-    { code: 'F', label: 'BÉO', value: fat, goal: settings.fatGoal, color: tc.signal },
+    { code: 'P', label: 'ĐẠM', value: protein, goal: targets.proteinGoal, color: tc.ink },
+    { code: 'C', label: 'CARB', value: carbs, goal: targets.carbsGoal, color: tc.cobalt },
+    { code: 'F', label: 'BÉO', value: fat, goal: targets.fatGoal, color: tc.signal },
   ];
 
   const confirmDelete = (entry: LogEntry) => {
@@ -137,8 +146,13 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         </View>
       </View>
 
-      {/* Dark OLED 20-Segment LED VU-Meter */}
-      <CalorieRing eaten={eaten} goal={settings.dailyCalorieGoal} />
+      {/* Dark OLED 20-Segment LED VU-Meter (Burn-Adjusted) */}
+      <CalorieRing
+        eaten={eaten}
+        goal={targets.effectiveCalories}
+        baseGoal={targets.baseCalories}
+        burned={burned}
+      />
 
       {/* Exposed 3-Column Macro Matrix */}
       <View style={[styles.matrix, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
@@ -188,15 +202,28 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             shadowColor={tc.line}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+              onOpenCapture('workout');
+            }}
+            style={[styles.hwBtn, { backgroundColor: tc.volt, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
+          >
+            <Ionicons name="flash-outline" size={15} color={tc.onVolt} />
+            <Text style={[styles.hwBtnTxt, { color: tc.onVolt }]}>TẬP LUYỆN</Text>
+          </HardwareKey>
+        </View>
+        <View style={{ flex: 0.9 }}>
+          <HardwareKey
+            shadowColor={tc.line}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
               onOpenCapture('moment');
             }}
             style={[styles.hwBtn, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
             <Ionicons name="aperture-outline" size={15} color={tc.ink} />
-            <Text style={[styles.hwBtnTxt, { color: tc.ink }]}>CHỤP 35MM</Text>
+            <Text style={[styles.hwBtnTxt, { color: tc.ink }]}>35MM</Text>
           </HardwareKey>
         </View>
-        <View style={{ flex: 0.9 }}>
+        <View style={{ flex: 0.78 }}>
           <HardwareKey
             shadowColor={tc.line}
             onPress={() => {
@@ -206,7 +233,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             style={[styles.hwBtn, { backgroundColor: tc.cobalt, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >
             <Ionicons name="terminal-outline" size={15} color="#FFF" />
-            <Text style={[styles.hwBtnTxt, { color: '#FFF' }]}>AI.ASK</Text>
+            <Text style={[styles.hwBtnTxt, { color: '#FFF' }]}>AI</Text>
           </HardwareKey>
         </View>
       </View>
@@ -332,13 +359,22 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                       <Text style={[styles.logType, { color: tc.inkSecondary }]}>
                         {entry.type === 'meal'
                           ? MEAL_META[entry.mealCategory ?? 'snack'].short.toUpperCase()
-                          : 'MOMENT'}
+                          : entry.type === 'workout'
+                            ? `${SPORT_META[entry.workout?.sport ?? 'other'].short}${entry.workout?.source === 'strava' ? ' // STRAVA' : ''}`
+                            : 'MOMENT'}
                         {entry.aiEstimated ? ' // AI' : ''}
                       </Text>
                       {entry.type === 'meal' && (
                         <View style={[styles.kcalStamp, { backgroundColor: tc.signal, borderColor: tc.line }]}>
                           <Text style={[styles.kcalStampTxt, { color: tc.onSignal }]}>
                             {entry.calories ?? 0}
+                          </Text>
+                        </View>
+                      )}
+                      {entry.type === 'workout' && (
+                        <View style={[styles.kcalStamp, { backgroundColor: tc.volt, borderColor: tc.line }]}>
+                          <Text style={[styles.kcalStampTxt, { color: tc.onVolt }]}>
+                            +{entry.workout?.caloriesBurned ?? entry.calories ?? 0}
                           </Text>
                         </View>
                       )}
@@ -351,6 +387,19 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                     {entry.portionDescription ? (
                       <Text style={[styles.portionTxt, { color: tc.cobalt }]} numberOfLines={2}>
                         &gt; {entry.portionDescription}
+                      </Text>
+                    ) : null}
+
+                    {entry.type === 'workout' && entry.workout ? (
+                      <Text style={[styles.portionTxt, { color: tc.cobalt }]} numberOfLines={2}>
+                        {[
+                          entry.workout.durationMin ? `${entry.workout.durationMin}p` : '',
+                          entry.workout.distanceKm ? `${entry.workout.distanceKm}km` : '',
+                          entry.workout.pace ?? '',
+                          entry.workout.avgHr ? `${entry.workout.avgHr}bpm` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </Text>
                     ) : null}
 

@@ -1,13 +1,15 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
-import type { ChatMessage, DiaryEntry, LogEntry, UserSettings } from '../types';
+import type { ChatMessage, DailyStepsMap, DiaryEntry, LogEntry, UserSettings } from '../types';
+import { DEFAULT_BIOMETRICS } from './tdee';
 
 const KEYS = {
   entries: 'lumi_entries_v1',
   diaries: 'lumi_diaries_v1',
   chats: 'lumi_chats_v1',
   settings: 'lumi_settings_v1',
+  steps: 'lumi_steps_v2',
   seeded: 'lumi_seeded_v1',
   apiKey: 'lumi_gemini_api_key',
 } as const;
@@ -15,9 +17,11 @@ const KEYS = {
 export const DEFAULT_SETTINGS: UserSettings = {
   name: 'Bạn',
   dailyCalorieGoal: 2000,
-  proteinGoal: 110,
-  carbsGoal: 230,
-  fatGoal: 65,
+  proteinGoal: 150,
+  carbsGoal: 225,
+  fatGoal: 56,
+  macroSplit: { proteinPct: 30, carbsPct: 45, fatPct: 25 },
+  biometrics: DEFAULT_BIOMETRICS,
   geminiApiKey: '',
 };
 
@@ -79,12 +83,16 @@ export const storage = {
   getChats: () => readJson<ChatMessage[]>(KEYS.chats, []),
   saveChats: (items: ChatMessage[]) => writeJson(KEYS.chats, items),
 
+  getSteps: () => readJson<DailyStepsMap>(KEYS.steps, {}),
+  saveSteps: (items: DailyStepsMap) => writeJson(KEYS.steps, items),
+
   getSettings: async (): Promise<UserSettings> => {
     const saved = await readJson<Partial<UserSettings>>(KEYS.settings, {});
     const apiKey = await readApiKey();
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
+      biometrics: { ...DEFAULT_BIOMETRICS, ...(saved.biometrics ?? {}) },
       geminiApiKey: apiKey,
     };
   },
@@ -95,18 +103,20 @@ export const storage = {
   },
 
   exportPayload: async () => {
-    const [entries, diaries, chats, settings] = await Promise.all([
+    const [entries, diaries, chats, steps, settings] = await Promise.all([
       storage.getEntries(),
       storage.getDiaries(),
       storage.getChats(),
+      storage.getSteps(),
       storage.getSettings(),
     ]);
     return {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       entries,
       diaries,
       chats,
+      steps,
       settings: { ...settings, geminiApiKey: '' },
     };
   },

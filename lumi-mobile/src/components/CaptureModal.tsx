@@ -20,12 +20,14 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   MEAL_META,
   MOOD_META,
+  SPORT_META,
   type EntryType,
   type LogEntry,
   type MealCategory,
   type MoodType,
+  type SportType,
 } from '../types';
-import { estimateMealWithAI } from '../lib/aiService';
+import { estimateMealWithAI, estimateWorkoutWithAI } from '../lib/aiService';
 import { COLORS } from '../theme';
 import { animateLayout } from './AppleMotion';
 
@@ -57,6 +59,15 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   const [protein, setProtein] = useState('25');
   const [carbs, setCarbs] = useState('50');
   const [fat, setFat] = useState('14');
+  // Workout fields
+  const [sport, setSport] = useState<SportType>('run');
+  const [durationMin, setDurationMin] = useState('40');
+  const [distanceKm, setDistanceKm] = useState('');
+  const [pace, setPace] = useState('');
+  const [avgHr, setAvgHr] = useState('');
+  const [maxHr, setMaxHr] = useState('');
+  const [caloriesBurned, setCaloriesBurned] = useState('320');
+  const [workoutSource, setWorkoutSource] = useState<'manual' | 'ai'>('manual');
   const [photoUri, setPhotoUri] = useState<string | undefined>();
   const [photoBase64, setPhotoBase64] = useState<string | undefined>();
   const [aiEstimated, setAiEstimated] = useState(false);
@@ -78,6 +89,14 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       setProtein('25');
       setCarbs('50');
       setFat('14');
+      setSport('run');
+      setDurationMin('40');
+      setDistanceKm('');
+      setPace('');
+      setAvgHr('');
+      setMaxHr('');
+      setCaloriesBurned('320');
+      setWorkoutSource('manual');
       setPhotoUri(undefined);
       setPhotoBase64(undefined);
       setAiEstimated(false);
@@ -181,11 +200,55 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
     }
   };
 
+  const handleAIWorkout = async () => {
+    if (!title.trim() && !note.trim() && !photoBase64) {
+      setNotice('Hãy nhập ghi chú hoặc chụp ảnh màn hình Garmin / Strava trước nhé.');
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setEstimating(true);
+    setNotice('');
+    try {
+      const res = await estimateWorkoutWithAI({
+        sport,
+        title,
+        description: note,
+        imageBase64: photoBase64,
+        mimeType: 'image/jpeg',
+        apiKey,
+      });
+      setSport(res.sport);
+      if (!title.trim() || titleFromAI) {
+        setTitle(res.title);
+        setTitleFromAI(true);
+      }
+      setDurationMin(String(res.durationMin));
+      setDistanceKm(res.distanceKm ? String(res.distanceKm) : '');
+      setPace(res.pace ?? '');
+      setAvgHr(res.avgHr ? String(res.avgHr) : '');
+      setMaxHr(res.maxHr ? String(res.maxHr) : '');
+      setCaloriesBurned(String(res.caloriesBurned));
+      setWorkoutSource(res.usedLiveAI ? 'ai' : 'manual');
+      setAiEstimated(res.usedLiveAI);
+      setNotice(res.note);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Không đọc được buổi tập lúc này.');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setEstimating(false);
+    }
+  };
+
   const handleSave = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const cleanTitle =
       title.trim() ||
-      (type === 'meal' ? MEAL_META[mealCategory].label : 'Khoảnh khắc hôm nay');
+      (type === 'meal'
+        ? MEAL_META[mealCategory].label
+        : type === 'workout'
+          ? SPORT_META[sport].label
+          : 'Khoảnh khắc hôm nay');
 
     onSave({
       id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -199,18 +262,37 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       photoUri,
       mood,
       location: location.trim() || undefined,
-      ...(type === 'meal'
+      ...(type === 'workout'
         ? {
-            calories: Math.max(0, Math.round(Number(calories) || 0)),
-            mealCategory,
-            macros: {
-              protein: Math.max(0, Math.round(Number(protein) || 0)),
-              carbs: Math.max(0, Math.round(Number(carbs) || 0)),
-              fat: Math.max(0, Math.round(Number(fat) || 0)),
-            },
+            accentEmoji: SPORT_META[sport].icon,
+            accentBg1: '#EBF3FF',
+            accentBg2: '#D9E8FF',
+            calories: Math.max(0, Math.round(Number(caloriesBurned) || 0)),
             aiEstimated,
+            workout: {
+              sport,
+              durationMin: Math.max(0, Math.round(Number(durationMin) || 0)) || undefined,
+              distanceKm:
+                Number(distanceKm) > 0 ? Number(Number(distanceKm).toFixed(2)) : undefined,
+              pace: pace.trim() || undefined,
+              avgHr: Number(avgHr) > 0 ? Math.round(Number(avgHr)) : undefined,
+              maxHr: Number(maxHr) > 0 ? Math.round(Number(maxHr)) : undefined,
+              caloriesBurned: Math.max(0, Math.round(Number(caloriesBurned) || 0)),
+              source: workoutSource,
+            },
           }
-        : {}),
+        : type === 'meal'
+          ? {
+              calories: Math.max(0, Math.round(Number(calories) || 0)),
+              mealCategory,
+              macros: {
+                protein: Math.max(0, Math.round(Number(protein) || 0)),
+                carbs: Math.max(0, Math.round(Number(carbs) || 0)),
+                fat: Math.max(0, Math.round(Number(fat) || 0)),
+              },
+              aiEstimated,
+            }
+          : {}),
     });
     onClose();
   };
@@ -238,13 +320,20 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                 }}
                 style={[styles.segBtn, type === 'meal' && styles.segBtnActive]}
               >
-                <Ionicons
-                  name="restaurant-outline"
-                  size={14}
-                  color={type === 'meal' ? COLORS.ink : COLORS.inkSecondary}
-                />
                 <Text style={[styles.segText, type === 'meal' && styles.segTextActive]}>
                   Món ăn
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  animateLayout();
+                  setType('workout');
+                }}
+                style={[styles.segBtn, type === 'workout' && styles.segBtnActive]}
+              >
+                <Text style={[styles.segText, type === 'workout' && styles.segTextActive]}>
+                  Tập luyện
                 </Text>
               </Pressable>
               <Pressable
@@ -255,11 +344,6 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                 }}
                 style={[styles.segBtn, type === 'moment' && styles.segBtnActive]}
               >
-                <Ionicons
-                  name="camera-outline"
-                  size={15}
-                  color={type === 'moment' ? COLORS.ink : COLORS.inkSecondary}
-                />
                 <Text style={[styles.segText, type === 'moment' && styles.segTextActive]}>
                   Khoảnh khắc
                 </Text>
@@ -309,7 +393,9 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                     <Text style={styles.frameHint}>
                       {type === 'meal'
                         ? 'Chạm để chụp món ăn\n(tự động cắt vuông kiểu Locket)'
-                        : 'Chạm để chụp nhanh khoảnh khắc'}
+                        : type === 'workout'
+                          ? 'Chụp ảnh buổi tập hoặc\nmàn hình Garmin / Strava'
+                          : 'Chạm để chụp nhanh khoảnh khắc'}
                     </Text>
                   </View>
                 )}
@@ -336,7 +422,11 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
             {/* (1) Title + (2) Meal description / portion + AI button */}
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>
-                {type === 'meal' ? '1. Tên món ăn' : 'Tiêu đề khoảnh khắc'}
+                {type === 'meal'
+                  ? '1. Tên món ăn'
+                  : type === 'workout'
+                    ? 'Tên buổi tập'
+                    : 'Tiêu đề khoảnh khắc'}
               </Text>
               <TextInput
                 value={title}
@@ -347,12 +437,135 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                 placeholder={
                   type === 'meal'
                     ? 'VD: Cơm thịt bò kho, Phở bò tái...'
-                    : 'VD: Ly cà phê buổi chiều...'
+                    : type === 'workout'
+                      ? 'VD: Chạy sáng 5km, Bơi tự do 1000m...'
+                      : 'VD: Ly cà phê buổi chiều...'
                 }
                 placeholderTextColor={COLORS.inkTertiary}
                 style={styles.input}
               />
             </View>
+
+            {type === 'workout' && (
+              <View style={{ gap: 10 }}>
+                <View style={styles.mealRow}>
+                  {(Object.keys(SPORT_META) as SportType[]).map((sp) => {
+                    const active = sport === sp;
+                    return (
+                      <Pressable
+                        key={sp}
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          setSport(sp);
+                        }}
+                        style={[styles.mealPill, active && styles.mealPillActive]}
+                      >
+                        <Text style={{ fontSize: 15 }}>{SPORT_META[sp].icon}</Text>
+                        <Text
+                          style={[
+                            styles.mealPillText,
+                            { fontSize: 10 },
+                            active && { color: '#FFF' },
+                          ]}
+                        >
+                          {SPORT_META[sp].short}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Pressable
+                  onPress={handleAIWorkout}
+                  disabled={estimating}
+                  style={[styles.aiFullBtn, estimating && { opacity: 0.65 }]}
+                >
+                  {estimating ? (
+                    <ActivityIndicator size="small" color={COLORS.ink} />
+                  ) : (
+                    <>
+                      <Ionicons name="scan-outline" size={16} color={COLORS.ink} />
+                      <Text style={styles.aiBtnText}>
+                        AI đọc thông số từ ảnh Garmin / Strava
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+                {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+
+                <View style={styles.macroGrid}>
+                  <View style={styles.macroBox}>
+                    <Text style={styles.macroLabel}>Thời gian (phút)</Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={durationMin}
+                      onChangeText={setDurationMin}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                  <View style={styles.macroBox}>
+                    <Text style={styles.macroLabel}>Cự ly (km)</Text>
+                    <TextInput
+                      keyboardType="decimal-pad"
+                      value={distanceKm}
+                      onChangeText={setDistanceKm}
+                      placeholder="VD: 5.0"
+                      placeholderTextColor={COLORS.inkTertiary}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                  <View style={[styles.macroBox, { backgroundColor: COLORS.calorieSoft }]}>
+                    <Text style={[styles.macroLabel, { color: COLORS.calorieText }]}>
+                      Calo đốt
+                    </Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={caloriesBurned}
+                      onChangeText={setCaloriesBurned}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.macroGrid}>
+                  <View style={styles.macroBox}>
+                    <Text style={styles.macroLabel}>Pace</Text>
+                    <TextInput
+                      value={pace}
+                      onChangeText={setPace}
+                      placeholder={SPORT_META[sport].paceHint}
+                      placeholderTextColor={COLORS.inkTertiary}
+                      style={[styles.macroInput, { fontSize: 14 }]}
+                    />
+                  </View>
+                  <View style={styles.macroBox}>
+                    <Text style={styles.macroLabel}>HR TB (bpm)</Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={avgHr}
+                      onChangeText={setAvgHr}
+                      placeholder="148"
+                      placeholderTextColor={COLORS.inkTertiary}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                  <View style={styles.macroBox}>
+                    <Text style={styles.macroLabel}>HR Max</Text>
+                    <TextInput
+                      keyboardType="number-pad"
+                      value={maxHr}
+                      onChangeText={setMaxHr}
+                      placeholder="172"
+                      placeholderTextColor={COLORS.inkTertiary}
+                      style={styles.macroInput}
+                    />
+                  </View>
+                </View>
+                <Text style={[styles.optionalTag, { textAlign: 'center' }]}>
+                  * Calo đốt sẽ được cộng thẳng vào mục tiêu ngày & tự tính lại P/C/F theo %.
+                </Text>
+              </View>
+            )}
 
             {type === 'meal' && (
               <View style={styles.fieldGroup}>
@@ -523,7 +736,11 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
             <Pressable onPress={handleSave} style={styles.saveBtn}>
               <Ionicons name="checkmark" size={19} color="#FFF" />
               <Text style={styles.saveBtnText}>
-                {type === 'meal' ? 'Lưu bữa ăn' : 'Lưu khoảnh khắc'}
+                {type === 'meal'
+                  ? 'Lưu bữa ăn'
+                  : type === 'workout'
+                    ? 'Lưu buổi tập (+Calo ngày)'
+                    : 'Lưu khoảnh khắc'}
               </Text>
             </Pressable>
           </ScrollView>

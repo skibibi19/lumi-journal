@@ -1,5 +1,18 @@
-import type { DiaryEntry, LogEntry, UserSettings } from '../types';
+import type { DiaryEntry, LogEntry, SportType, UserSettings } from '../types';
 import { matchLocalFood } from './vietnameseFoods';
+
+export interface EstimatedWorkoutResult {
+  sport: SportType;
+  title: string;
+  durationMin: number;
+  distanceKm?: number;
+  pace?: string;
+  avgHr?: number;
+  maxHr?: number;
+  caloriesBurned: number;
+  note: string;
+  usedLiveAI: boolean;
+}
 
 export interface EstimatedMealResult {
   title: string;
@@ -479,4 +492,134 @@ ${contextText ? `\nDưới đây là dữ liệu cá nhân hiện tại để th
   }
 
   return { text: reply, sources: [], usedLiveAI: false };
+}
+
+/**
+ * Parse a workout screenshot (Garmin Connect / Strava / Apple Watch) or text description
+ * into structured workout telemetry.
+ */
+export async function estimateWorkoutWithAI(opts: {
+  sport: SportType;
+  title?: string;
+  description?: string;
+  imageBase64?: string;
+  mimeType?: string;
+  apiKey?: string;
+}): Promise<EstimatedWorkoutResult> {
+  const key = opts.apiKey?.trim();
+  if (!key) {
+    return {
+      sport: opts.sport,
+      title: opts.title?.trim() || (opts.sport === 'swim' ? 'Buổi bơi' : opts.sport === 'run' ? 'Buổi chạy bộ' : 'Buổi tập'),
+      durationMin: 35,
+      caloriesBurned: opts.sport === 'run' ? 320 : opts.sport === 'swim' ? 290 : 220,
+      note: 'Đang dùng ước lượng nội bộ (thêm Gemini API Key để đọc thẳng ảnh Garmin / Strava).',
+      usedLiveAI: false,
+    };
+  }
+
+  const prompt = `Bạn là chuyên gia phân tích dữ liệu thể thao (Garmin Connect, Strava, Apple Watch).
+Hãy đọc thông tin buổi tập từ mô tả và/hoặc ảnh chụp màn hình dưới đây:
+- Môn gợi ý: ${opts.sport}
+- Tiêu đề gợi ý: "${opts.title?.trim() || ''}"
+- Ghi chú người dùng: "${opts.description?.trim() || ''}"
+
+Trả lời DUY NHẤT một JSON hợp lệ, không markdown, cấu trúc:
+{"sport":"run"|"swim"|"cycle"|"gym"|"other","title":"tên buổi tập ngắn gọn tiếng Việt","durationMin":number,"distanceKm":number|null,"pace":"chuỗi pace vd 5:25 /km hoặc 1:55 /100m hoặc null","avgHr":number|null,"maxHr":number|null,"caloriesBurned":number,"note":"tóm tắt ngắn 1 câu"}`;
+
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  if (opts.imageBase64) {
+    parts.push({
+      inline_data: {
+        mime_type: opts.mimeType || 'image/jpeg',
+        data: opts.imageBase64,
+      },
+    });
+  }
+
+  const { json, model } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+      },
+    }),
+    false,
+    false
+  );
+
+  const candidates = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const resParts = candidates[0]?.content?.parts ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(resParts));
+
+  const validSports: SportType[] = ['run', 'swim', 'cycle', 'gym', 'other'];
+  const sportRaw = String(parsed.sport ?? opts.sport);
+  const sport: SportType = validSports.includes(sportRaw as SportType)
+    ? (sportRaw as SportType)
+    : opts.sport;
+
+  return {
+    sport,
+    title: String(opts.title?.trim() || parsed.title || 'Buổi tập'),
+    durationMin: Math.max(1, Math.round(Number(parsed.durationMin) || 30)),
+    distanceKm:
+      parsed.distanceKm !== null && parsed.distanceKm !== undefined && Number(parsed.distanceKm) > 0
+        ? Number(Number(parsed.distanceKm).toFixed(2))
+        : undefined,
+    pace: parsed.pace ? String(parsed.pace) : undefined,
+    avgHr: parsed.avgHr ? Math.round(Number(parsed.avgHr)) : undefined,
+    maxHr: parsed.maxHr ? Math.round(Number(parsed.maxHr)) : undefined,
+    caloriesBurned: Math.max(10, Math.round(Number(parsed.caloriesBurned) || 200)),
+    note: String(parsed.note || `Đã bóc tách thông số buổi tập bằng ${model}.`),
+    usedLiveAI: true,
+  };
+}
+
+/** Read daily step count from a Garmin Connect / Health screenshot via Gemini Vision. */
+export async function estimateStepsFromImageWithAI(opts: {
+  imageBase64: string;
+  mimeType?: string;
+  apiKey: string;
+}): Promise<{ steps: number; note: string }> {
+  const key = opts.apiKey.trim();
+  if (!key) throw new Error('Cần gắn Gemini API Key trong Cài đặt để đọc ảnh bước chân.');
+
+  const { json, model } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: 'Đọc tổng số bước chân (steps) hằng ngày từ ảnh chụp màn hình ứng dụng Garmin Connect / Apple Health / Google Fit. Trả lời DUY NHẤT JSON: {"steps":number,"note":"ngắn gọn 1 câu"}',
+            },
+            {
+              inline_data: {
+                mime_type: opts.mimeType || 'image/jpeg',
+                data: opts.imageBase64,
+              },
+            },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+      },
+    }),
+    false,
+    false
+  );
+
+  const candidates = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const resParts = candidates[0]?.content?.parts ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(resParts));
+  const steps = Math.max(0, Math.round(Number(parsed.steps) || 0));
+  return {
+    steps,
+    note: String(parsed.note || `Đã đọc ${steps.toLocaleString('vi-VN')} bước bằng ${model}.`),
+  };
 }

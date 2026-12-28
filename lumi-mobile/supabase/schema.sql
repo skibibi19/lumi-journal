@@ -13,6 +13,8 @@ create table if not exists public.profiles (
   protein_goal integer not null default 110,
   carbs_goal integer not null default 230,
   fat_goal integer not null default 65,
+  macro_split jsonb,
+  biometrics jsonb,
   updated_at timestamptz not null default now()
 );
 
@@ -60,7 +62,7 @@ create trigger on_auth_user_created
 create table if not exists public.log_entries (
   id text primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
-  type text not null check (type in ('meal', 'moment')),
+  type text not null check (type in ('meal', 'moment', 'workout')),
   date text not null, -- YYYY-MM-DD
   created_at timestamptz not null default now(),
   title text not null,
@@ -78,7 +80,8 @@ create table if not exists public.log_entries (
   carbs integer,
   fat integer,
   ai_estimated boolean default false,
-  is_favorite boolean default false
+  is_favorite boolean default false,
+  workout jsonb
 );
 
 create index if not exists idx_log_entries_user_date
@@ -187,7 +190,56 @@ create policy "chats_delete_own" on public.chat_messages
   using ((select auth.uid()) = user_id);
 
 
--- 5. STORAGE BUCKET FOR INSTANT & MEAL PHOTOS
+-- 5. DAILY STEPS (manual or AI-parsed from Garmin screenshot)
+create table if not exists public.daily_steps (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date text not null,
+  steps integer not null default 0 check (steps >= 0),
+  source text not null default 'manual' check (source in ('manual', 'ai')),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, date)
+);
+
+alter table public.daily_steps enable row level security;
+
+drop policy if exists "steps_select_own" on public.daily_steps;
+create policy "steps_select_own" on public.daily_steps
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "steps_insert_own" on public.daily_steps;
+create policy "steps_insert_own" on public.daily_steps
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "steps_update_own" on public.daily_steps;
+create policy "steps_update_own" on public.daily_steps
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "steps_delete_own" on public.daily_steps;
+create policy "steps_delete_own" on public.daily_steps
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+
+-- 6. PRIVATE STRAVA OAUTH TOKENS (Edge Function service_role only; zero client policies)
+create table if not exists public.strava_connections (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  athlete_id bigint,
+  athlete_name text,
+  access_token text not null,
+  refresh_token text not null,
+  expires_at bigint not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.strava_connections enable row level security;
+revoke all on public.strava_connections from anon, authenticated;
+
+
+-- 7. STORAGE BUCKET FOR INSTANT & MEAL PHOTOS
 -- Full SELECT + INSERT + UPDATE + DELETE policies so upsert: true works cleanly
 insert into storage.buckets (id, name, public)
 values ('lumi-photos', 'lumi-photos', true)
@@ -245,6 +297,8 @@ begin
   delete from public.chat_messages where user_id = v_uid;
   delete from public.diary_entries where user_id = v_uid;
   delete from public.log_entries where user_id = v_uid;
+  delete from public.daily_steps where user_id = v_uid;
+  delete from public.strava_connections where user_id = v_uid;
   delete from public.profiles where id = v_uid;
 
   delete from storage.objects
