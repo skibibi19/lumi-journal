@@ -1,4 +1,12 @@
-import type { ActivityLevel, Biometrics, GoalType, MacroSplit, UserSettings } from '../types';
+import type {
+  ActivityLevel,
+  Biometrics,
+  DailyWeightMap,
+  GoalType,
+  LogEntry,
+  MacroSplit,
+  UserSettings,
+} from '../types';
 
 /**
  * TDEE Calculator synthesized from 5 reputable sources:
@@ -105,10 +113,12 @@ export function resolveMacroSplit(settings: UserSettings): MacroSplit {
   const s = settings.macroSplit;
   if (s && s.proteinPct + s.carbsPct + s.fatPct > 0) {
     const sum = s.proteinPct + s.carbsPct + s.fatPct;
+    const pPct = Math.round((s.proteinPct / sum) * 100);
+    const cPct = Math.round((s.carbsPct / sum) * 100);
     return {
-      proteinPct: Math.round((s.proteinPct / sum) * 100),
-      carbsPct: Math.round((s.carbsPct / sum) * 100),
-      fatPct: Math.max(0, 100 - Math.round((s.proteinPct / sum) * 100) - Math.round((s.carbsPct / sum) * 100)),
+      proteinPct: pPct,
+      carbsPct: cPct,
+      fatPct: Math.max(0, 100 - pPct - cPct),
     };
   }
   const pKcal = Math.max(0, settings.proteinGoal) * 4;
@@ -159,5 +169,99 @@ export function computeDailyTargets(
     carbsGoal: Math.round((effectiveCalories * (split.carbsPct / 100)) / 4),
     fatGoal: Math.round((effectiveCalories * (split.fatPct / 100)) / 9),
     split,
+  };
+}
+
+export interface AdaptiveTDEEResult {
+  ready: boolean;
+  tdee: number;
+  weightDays: number;
+  mealDays: number;
+  avgIntake: number;
+  weeklyDeltaKg: number;
+  confidence: 'low' | 'medium' | 'high';
+  note: string;
+}
+
+/**
+ * MacroFactor-inspired Adaptive TDEE:
+ * Requires >= 7 logged morning weights AND >= 7 days with calorie entries.
+ * Smooths daily noise via linear regression slope over the latest 28 days of weight:
+ *   Adaptive TDEE ≈ AvgDailyIntake − (weightSlopeKgPerDay × 7700 kcal/kg)
+ */
+export function computeAdaptiveTDEE(
+  weights: DailyWeightMap,
+  entries: LogEntry[],
+  fallbackTDEE: number
+): AdaptiveTDEEResult {
+  const sortedDates = Object.keys(weights)
+    .filter((d) => Number.isFinite(weights[d]) && weights[d] > 20 && weights[d] < 300)
+    .sort()
+    .slice(-28);
+
+  const mealsByDate = new Map<string, number>();
+  for (const e of entries) {
+    if (e.type !== 'meal') continue;
+    mealsByDate.set(e.date, (mealsByDate.get(e.date) ?? 0) + (e.calories ?? 0));
+  }
+
+  const startDate = sortedDates[0];
+  const endDate = sortedDates[sortedDates.length - 1];
+  const windowMeals = Array.from(mealsByDate.entries()).filter(
+    ([d, kcal]) => kcal > 0 && (!startDate || d >= startDate) && (!endDate || d <= endDate)
+  );
+
+  if (sortedDates.length < 7 || windowMeals.length < 7) {
+    return {
+      ready: false,
+      tdee: Math.round(fallbackTDEE),
+      weightDays: sortedDates.length,
+      mealDays: windowMeals.length,
+      avgIntake:
+        windowMeals.length > 0
+          ? Math.round(windowMeals.reduce((s, [, k]) => s + k, 0) / windowMeals.length)
+          : 0,
+      weeklyDeltaKg: 0,
+      confidence: 'low',
+      note: `Cần tối thiểu 7 ngày cân sáng (${sortedDates.length}/7) và 7 ngày log ăn (${windowMeals.length}/7) để tính TDEE thực tế.`,
+    };
+  }
+
+  const t0 = new Date(`${sortedDates[0]}T00:00:00Z`).getTime();
+  const points = sortedDates.map((d) => ({
+    x: (new Date(`${d}T00:00:00Z`).getTime() - t0) / 86_400_000,
+    y: weights[d],
+  }));
+
+  const n = points.length;
+  const meanX = points.reduce((s, p) => s + p.x, 0) / n;
+  const meanY = points.reduce((s, p) => s + p.y, 0) / n;
+  let num = 0;
+  let den = 0;
+  for (const p of points) {
+    num += (p.x - meanX) * (p.y - meanY);
+    den += (p.x - meanX) * (p.x - meanX);
+  }
+  const slopeKgPerDay = den > 0 ? num / den : 0;
+  // Clamp extreme water-weight fluctuations to ±0.35 kg/day so estimate stays realistic
+  const clampedSlope = Math.max(-0.35, Math.min(0.35, slopeKgPerDay));
+  const avgIntake = windowMeals.reduce((s, [, k]) => s + k, 0) / windowMeals.length;
+
+  const rawAdaptive = Math.round((avgIntake - clampedSlope * 7700) / 10) * 10;
+  const safeAdaptive = Math.max(1200, Math.min(4800, rawAdaptive));
+  const weeklyDeltaKg = Math.round(clampedSlope * 7 * 100) / 100;
+  const spanDays = points[n - 1].x - points[0].x;
+  const confidence: AdaptiveTDEEResult['confidence'] =
+    n >= 14 && spanDays >= 14 ? 'high' : n >= 10 ? 'medium' : 'low';
+
+  return {
+    ready: true,
+    tdee: safeAdaptive,
+    weightDays: n,
+    mealDays: windowMeals.length,
+    avgIntake: Math.round(avgIntake),
+    weeklyDeltaKg,
+    confidence,
+    note: `TB nạp ${Math.round(avgIntake).toLocaleString('vi-VN')} kcal/ngày · xu hướng ${weeklyDeltaKg >= 0 ? '+' : ''}${weeklyDeltaKg.toFixed(2)} kg/tuần (${n} mẫu cân).`,
   };
 }

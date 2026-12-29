@@ -1,4 +1,18 @@
-import type { DiaryEntry, LogEntry, SportType, UserSettings } from '../types';
+import type {
+  DailyWeightMap,
+  DaySplitPlan,
+  DiaryEntry,
+  ExerciseDef,
+  LogEntry,
+  SportType,
+  StrengthSession,
+  UserSettings,
+  WeekdayKey,
+  WeeklyWorkoutPlan,
+} from '../types';
+import { matchExerciseByAlias, suggestExercises } from './exerciseCatalog';
+import { shiftDateKey } from './dateUtils';
+import { computeDailyTargets } from './tdee';
 import { matchLocalFood } from './vietnameseFoods';
 
 export interface EstimatedWorkoutResult {
@@ -621,5 +635,485 @@ export async function estimateStepsFromImageWithAI(opts: {
   return {
     steps,
     note: String(parsed.note || `Đã đọc ${steps.toLocaleString('vi-VN')} bước bằng ${model}.`),
+  };
+}
+
+// ============================================================
+// v2.2.0: STRENGTH LOG VOICE/TEXT AI, EXERCISE CANONICALIZATION,
+//         WEEKLY SPLIT GENERATOR, AND AI WEEKLY COACH
+// ============================================================
+
+export interface ParsedStrengthExerciseItem {
+  rawName: string;
+  exerciseId?: string; // matched id from catalog if confident
+  canonicalName: string;
+  confidence: number; // 0..1
+  needsConfirmation: boolean;
+  candidates: Array<{ id: string; name: string; confidence: number }>;
+  sets: Array<{ weightKg: number; reps: number; rpe?: number }>;
+  note?: string;
+}
+
+export interface ParsedStrengthResult {
+  transcript?: string;
+  exercises: ParsedStrengthExerciseItem[];
+  note: string;
+  usedLiveAI: boolean;
+}
+
+/** Deterministic local fallback parser for Vietnamese/English strength logs like "Bench press 60kg 8x3, bay vai 10kg 12x3". */
+function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStrengthExerciseItem[] {
+  const chunks = text
+    .split(/[\n,;]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const items: ParsedStrengthExerciseItem[] = [];
+  for (const chunk of chunks) {
+    // Match patterns like "60kg 8x3", "60 kg x 8 x 3", "3x10 40kg", "8 reps 60kg"
+    const weightMatch = chunk.match(/(\d+(?:[.,]\d+)?)\s*(?:kg|kí|ký|k)/i);
+    const pairMatch = chunk.match(/(\d+)\s*[x×*]\s*(\d+)/i);
+    const repsOnlyMatch = !pairMatch ? chunk.match(/(\d+)\s*(?:rep|reps|cái|lần)/i) : null;
+
+    const weightKg = weightMatch ? Number(weightMatch[1].replace(',', '.')) : 0;
+    let setsCount = 3;
+    let reps = 10;
+    if (pairMatch) {
+      const a = Number(pairMatch[1]);
+      const b = Number(pairMatch[2]);
+      // "3x10" -> 3 sets x 10 reps; "10x3" -> 3 sets x 10 reps
+      if (a <= 6 && b > a) {
+        setsCount = Math.max(1, a);
+        reps = Math.max(1, b);
+      } else if (b <= 6 && a > b) {
+        reps = Math.max(1, a);
+        setsCount = Math.max(1, b);
+      } else {
+        setsCount = Math.max(1, Math.min(10, a));
+        reps = Math.max(1, b);
+      }
+    } else if (repsOnlyMatch) {
+      setsCount = 1;
+      reps = Math.max(1, Number(repsOnlyMatch[1]));
+    }
+
+    const rawName = chunk
+      .replace(/(\d+(?:[.,]\d+)?)\s*(?:kg|kí|ký|k)\b/gi, '')
+      .replace(/(\d+)\s*[x×*]\s*(\d+)/gi, '')
+      .replace(/(\d+)\s*(?:rep|reps|cái|lần|set|hiệp)\b/gi, '')
+      .replace(/[-–:]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!rawName) continue;
+    const direct = matchExerciseByAlias(rawName, catalog);
+    if (direct) {
+      items.push({
+        rawName,
+        exerciseId: direct.id,
+        canonicalName: direct.canonicalName,
+        confidence: 0.96,
+        needsConfirmation: false,
+        candidates: [{ id: direct.id, name: direct.canonicalName, confidence: 0.96 }],
+        sets: Array.from({ length: setsCount }, () => ({ weightKg, reps })),
+      });
+    } else {
+      const suggested = suggestExercises(rawName, catalog, 3);
+      items.push({
+        rawName,
+        exerciseId: suggested[0]?.id,
+        canonicalName: suggested[0]?.canonicalName ?? rawName,
+        confidence: suggested.length > 0 ? 0.58 : 0.25,
+        needsConfirmation: true,
+        candidates: suggested.map((s, idx) => ({
+          id: s.id,
+          name: s.canonicalName,
+          confidence: Math.max(0.35, 0.72 - idx * 0.16),
+        })),
+        sets: Array.from({ length: setsCount }, () => ({ weightKg, reps })),
+      });
+    }
+  }
+  return items;
+}
+
+/**
+ * Parse natural text OR native recorded audio (.m4a base64) into structured strength exercises & sets,
+ * canonicalized against the user's Exercise Catalog (alias-aware).
+ */
+export async function parseStrengthWithAI(opts: {
+  text?: string;
+  audioBase64?: string;
+  audioMimeType?: string;
+  catalog: ExerciseDef[];
+  apiKey?: string;
+}): Promise<ParsedStrengthResult> {
+  const key = opts.apiKey?.trim();
+  const cleanText = opts.text?.trim() ?? '';
+
+  if (!key) {
+    if (opts.audioBase64 && !cleanText) {
+      throw new Error('Cần gắn Gemini API Key trong Cài đặt để giải mã ghi âm giọng nói.');
+    }
+    const local = parseStrengthLocally(cleanText, opts.catalog);
+    return {
+      transcript: cleanText,
+      exercises: local,
+      note:
+        local.length > 0
+          ? 'Đã tách bài bằng bộ phân tích nội bộ (gắn Gemini Key để hiểu câu nói tự nhiên & giọng nói).'
+          : 'Chưa nhận diện được bài tập. Thử ghi dạng: "Bench press 60kg 8x3, bay vai 10kg 12x3".',
+      usedLiveAI: false,
+    };
+  }
+
+  const catalogLines = opts.catalog
+    .slice(0, 80)
+    .map((e) => `${e.id}: ${e.canonicalName} [${e.aliases.slice(0, 5).join(', ')}]`)
+    .join('\n');
+
+  const prompt = `Bạn là trợ lý nhật ký tập tạ (Strength Coach).
+${cleanText ? `Nội dung người dùng nhập:\n"${cleanText}"` : 'Hãy nghe kỹ file ghi âm giọng nói tiếng Việt/Anh đính kèm (người dùng đang đọc tên bài tập, mức tạ kg, số reps và số hiệp).'}
+
+Dưới đây là DANH MỤC BÀI TẬP CHUẨN (id: tên [alias]):
+${catalogLines}
+
+Hãy trả lời DUY NHẤT JSON hợp lệ, không markdown:
+{
+  "transcript": "lời người dùng đã nói hoặc nhập",
+  "exercises": [
+    {
+      "rawName": "tên thô người dùng gọi",
+      "exerciseId": "id khớp trong danh mục hoặc null nếu bài mới/không chắc",
+      "canonicalName": "tên chuẩn",
+      "confidence": 0.95,
+      "candidates": [{"id":"id_trong_danh_muc","name":"tên chuẩn","confidence":0.85}],
+      "sets": [{"weightKg":60,"reps":8,"rpe":null}],
+      "note": ""
+    }
+  ]
+}
+Quy tắc:
+- Nếu câu nói là "8 reps 3 hiệp" hoặc "8x3", tạo ĐỦ 3 phần tử set trong mảng "sets".
+- Nếu là "100kg 5 cái rồi hạ 90kg 8 cái", tạo 2 set riêng đúng mức tạ.
+- "confidence" < 0.85 hoặc không chắc bài nào => điền 2-3 "candidates" gần nhất từ danh mục.`;
+
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  if (opts.audioBase64) {
+    parts.push({
+      inline_data: {
+        mime_type: opts.audioMimeType || 'audio/mp4',
+        data: opts.audioBase64,
+      },
+    });
+  }
+
+  const { json, model } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        temperature: 0.12,
+        responseMimeType: 'application/json',
+      },
+    }),
+    false,
+    false
+  );
+
+  const candidatesRes = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(candidatesRes[0]?.content?.parts ?? []));
+  const rawList = Array.isArray(parsed.exercises) ? (parsed.exercises as Array<Record<string, unknown>>) : [];
+
+  const exercises: ParsedStrengthExerciseItem[] = rawList.map((item) => {
+    const rawName = String(item.rawName ?? item.canonicalName ?? '').trim();
+    const aliasHit = matchExerciseByAlias(rawName, opts.catalog);
+    const modelId = item.exerciseId ? String(item.exerciseId) : undefined;
+    const matchedDef =
+      opts.catalog.find((e) => e.id === modelId) ?? aliasHit ?? undefined;
+    const conf = matchedDef ? Math.max(Number(item.confidence ?? 0.9), aliasHit ? 0.95 : 0) : Number(item.confidence ?? 0.5);
+
+    const parsedSets = Array.isArray(item.sets)
+      ? (item.sets as Array<Record<string, unknown>>).map((s) => ({
+          weightKg: Math.max(0, Number(s.weightKg) || 0),
+          reps: Math.max(1, Math.round(Number(s.reps) || 10)),
+          rpe: s.rpe !== null && s.rpe !== undefined && Number(s.rpe) > 0 ? Number(s.rpe) : undefined,
+        }))
+      : [{ weightKg: 0, reps: 10 }];
+
+    const candList = Array.isArray(item.candidates)
+      ? (item.candidates as Array<Record<string, unknown>>)
+          .map((c) => ({
+            id: String(c.id ?? ''),
+            name: String(c.name ?? ''),
+            confidence: Number(c.confidence ?? 0.6),
+          }))
+          .filter((c) => c.id && c.name)
+      : [];
+
+    if (candList.length === 0) {
+      const localSugg = suggestExercises(rawName, opts.catalog, 3);
+      for (const s of localSugg) {
+        candList.push({ id: s.id, name: s.canonicalName, confidence: matchedDef?.id === s.id ? conf : 0.62 });
+      }
+    }
+
+    return {
+      rawName: rawName || matchedDef?.canonicalName || 'Bài tập',
+      exerciseId: matchedDef?.id,
+      canonicalName: matchedDef?.canonicalName ?? String(item.canonicalName ?? rawName),
+      confidence: Math.min(1, Math.max(0, conf)),
+      needsConfirmation: !matchedDef || conf < 0.85,
+      candidates: candList.slice(0, 3),
+      sets: parsedSets,
+      note: item.note ? String(item.note) : undefined,
+    };
+  });
+
+  return {
+    transcript: parsed.transcript ? String(parsed.transcript) : cleanText,
+    exercises,
+    note: `Đã phân tích ${exercises.length} bài tập bằng ${model}.`,
+    usedLiveAI: true,
+  };
+}
+
+/** Tier-2 canonical exercise matcher returning top 3 candidates with confidence scores. */
+export async function matchExerciseWithAI(opts: {
+  rawName: string;
+  catalog: ExerciseDef[];
+  apiKey?: string;
+}): Promise<Array<{ id: string; name: string; confidence: number }>> {
+  const localDirect = matchExerciseByAlias(opts.rawName, opts.catalog);
+  if (localDirect) {
+    return [{ id: localDirect.id, name: localDirect.canonicalName, confidence: 0.98 }];
+  }
+  const key = opts.apiKey?.trim();
+  if (!key) {
+    return suggestExercises(opts.rawName, opts.catalog, 3).map((s, i) => ({
+      id: s.id,
+      name: s.canonicalName,
+      confidence: Math.max(0.4, 0.78 - i * 0.14),
+    }));
+  }
+  try {
+    const catalogLines = opts.catalog.map((e) => `${e.id}: ${e.canonicalName}`).join('\n');
+    const { json } = await generateWithFailover(
+      key,
+      () => ({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Người dùng nhập tên bài tập: "${opts.rawName}".\nChọn tối đa 3 bài chuẩn gần nhất từ danh mục sau và trả về DUY NHẤT JSON: {"matches":[{"id":"...","name":"...","confidence":0.9}]}\n\n${catalogLines}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
+      }),
+      false,
+      false
+    );
+    const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+    const parsed = safeParseJsonObject(extractVisibleText(cands[0]?.content?.parts ?? []));
+    if (Array.isArray(parsed.matches)) {
+      return (parsed.matches as Array<Record<string, unknown>>)
+        .map((m) => ({
+          id: String(m.id ?? ''),
+          name: String(m.name ?? ''),
+          confidence: Number(m.confidence ?? 0.6),
+        }))
+        .filter((m) => opts.catalog.some((e) => e.id === m.id))
+        .slice(0, 3);
+    }
+  } catch {
+    // fall back to local fuzzy
+  }
+  return suggestExercises(opts.rawName, opts.catalog, 3).map((s, i) => ({
+    id: s.id,
+    name: s.canonicalName,
+    confidence: Math.max(0.4, 0.72 - i * 0.14),
+  }));
+}
+
+/** Generate a custom weekly split schedule mapped to canonical IDs in the user's catalog. */
+export async function generateWeeklySplitWithAI(opts: {
+  goalText: string;
+  daysPerWeek: number;
+  catalog: ExerciseDef[];
+  apiKey?: string;
+}): Promise<WeeklyWorkoutPlan> {
+  const key = opts.apiKey?.trim();
+  if (!key) {
+    throw new Error('Cần gắn Gemini API Key trong Cài đặt để AI thiết kế lịch tập riêng (hoặc chọn 1 trong 3 mẫu PPL / Upper-Lower / Full Body có sẵn).');
+  }
+
+  const catalogIds = opts.catalog.map((e) => `${e.id}: ${e.canonicalName} (${e.muscleGroup})`).join('\n');
+  const prompt = `Thiết kế lịch tập tuần (T2->CN, key "1","2","3","4","5","6","0") dựa trên mục tiêu: "${opts.goalText}" (${opts.daysPerWeek} buổi/tuần).
+CHỈ chọn exerciseIds có trong danh mục sau:
+${catalogIds}
+
+Trả lời DUY NHẤT JSON:
+{"reminderTime":"17:30","schedule":{"1":{"label":"...","type":"strength"|"run"|"swim"|"cycle"|"rest","exerciseIds":["id1"],"targetNote":"..."},"2":{...},"3":{...},"4":{...},"5":{...},"6":{...},"0":{...}}}`;
+
+  const { json } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.35, responseMimeType: 'application/json' },
+    }),
+    false,
+    false
+  );
+  const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(cands[0]?.content?.parts ?? []));
+  const schedRaw = (parsed.schedule ?? {}) as Record<string, Record<string, unknown>>;
+  const validIds = new Set(opts.catalog.map((e) => e.id));
+  const keys: WeekdayKey[] = ['1', '2', '3', '4', '5', '6', '0'];
+  const schedule = {} as Record<WeekdayKey, DaySplitPlan>;
+  const validTypes = ['strength', 'run', 'swim', 'cycle', 'rest'];
+
+  for (const k of keys) {
+    const row = schedRaw[k] ?? {};
+    const t = String(row.type ?? 'rest');
+    schedule[k] = {
+      label: String(row.label ?? 'Nghỉ ngơi'),
+      type: validTypes.includes(t) ? (t as DaySplitPlan['type']) : 'rest',
+      exerciseIds: Array.isArray(row.exerciseIds)
+        ? row.exerciseIds.map(String).filter((id) => validIds.has(id))
+        : [],
+      targetNote: row.targetNote ? String(row.targetNote) : undefined,
+    };
+  }
+  return {
+    reminderTime: String(parsed.reminderTime ?? '17:30'),
+    schedule,
+  };
+}
+
+/**
+ * AI Weekly Coach: synthesizes 7-day nutrition, discipline, cardio km, strength volume/PRs,
+ * and weight trend into concise, actionable Vietnamese advice.
+ */
+export async function generateWeeklyCoachWithAI(opts: {
+  entries: LogEntry[];
+  strengthSessions: StrengthSession[];
+  weights: DailyWeightMap;
+  settings: UserSettings;
+  todayKey: string;
+}): Promise<{ summary: string; usedLiveAI: boolean }> {
+  const startKey = shiftDateKey(opts.todayKey, -6);
+  const weekMeals = opts.entries.filter(
+    (e) => e.type === 'meal' && e.date >= startKey && e.date <= opts.todayKey
+  );
+  const weekWorkouts = opts.entries.filter(
+    (e) => e.type === 'workout' && e.date >= startKey && e.date <= opts.todayKey
+  );
+  const weekStrength = opts.strengthSessions.filter(
+    (s) => s.date >= startKey && s.date <= opts.todayKey
+  );
+
+  const dayMap = new Map<string, { cal: number; p: number; burn: number }>();
+  for (let i = 0; i < 7; i++) {
+    dayMap.set(shiftDateKey(opts.todayKey, -i), { cal: 0, p: 0, burn: 0 });
+  }
+  for (const m of weekMeals) {
+    const slot = dayMap.get(m.date);
+    if (slot) {
+      slot.cal += m.calories ?? 0;
+      slot.p += m.macros?.protein ?? 0;
+    }
+  }
+  for (const w of weekWorkouts) {
+    const slot = dayMap.get(w.date);
+    if (slot) slot.burn += w.workout?.caloriesBurned ?? w.calories ?? 0;
+  }
+
+  const activeMealDays = Array.from(dayMap.values()).filter((d) => d.cal > 0);
+  const avgCal =
+    activeMealDays.length > 0
+      ? Math.round(activeMealDays.reduce((s, d) => s + d.cal, 0) / activeMealDays.length)
+      : 0;
+  const avgP =
+    activeMealDays.length > 0
+      ? Math.round(activeMealDays.reduce((s, d) => s + d.p, 0) / activeMealDays.length)
+      : 0;
+  const totalBurn = Array.from(dayMap.values()).reduce((s, d) => s + d.burn, 0);
+  const totalRunSwimKm = weekWorkouts.reduce((s, w) => s + (w.workout?.distanceKm ?? 0), 0);
+  const totalVolume = weekStrength.reduce((s, x) => s + (x.totalVolume ?? 0), 0);
+  const prCount = weekStrength.reduce(
+    (s, x) =>
+      s + x.exercises.reduce((es, ex) => es + ex.sets.filter((st) => st.isPR).length, 0),
+    0
+  );
+  const baseTargets = computeDailyTargets(opts.settings, 0);
+  const discipline = Math.round((activeMealDays.length / 7) * 100);
+
+  const wDates = Object.keys(opts.weights).sort().slice(-7);
+  const weightDelta =
+    wDates.length >= 2
+      ? (opts.weights[wDates[wDates.length - 1]] - opts.weights[wDates[0]]).toFixed(2)
+      : null;
+
+  const statsBrief = `7 ngày (${startKey} → ${opts.todayKey}):
+- Kỷ luật log ăn: ${activeMealDays.length}/7 ngày (${discipline}%)
+- TB Calo nạp: ${avgCal} kcal/ngày (nền ${opts.settings.dailyCalorieGoal} kcal)
+- TB Đạm: ${avgP}g / ${baseTargets.proteinGoal}g
+- Cardio/Tập: ${weekWorkouts.length} buổi, tổng đốt +${totalBurn} kcal, ${totalRunSwimKm.toFixed(1)} km
+- Tập tạ: ${weekStrength.length} buổi, tổng Volume ${totalVolume.toLocaleString('vi-VN')} kg, ${prCount} kỷ lục PR mới
+- Cân nặng 7 ngày: ${weightDelta !== null ? `${Number(weightDelta) >= 0 ? '+' : ''}${weightDelta} kg` : 'chưa đủ dữ liệu cân sáng'}`;
+
+  const key = opts.settings.geminiApiKey?.trim();
+  if (key) {
+    try {
+      const { json } = await generateWithFailover(
+        key,
+        () => ({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `Bạn là Coach dinh dưỡng & tập luyện cá nhân ngắn gọn, súc tích.\nĐọc số liệu tuần qua của ${opts.settings.name} và viết nhận xét tối đa 5 dòng tiếng Việt gồm: 1 điểm làm tốt, 1 điểm cần chú ý, và 2 hành động cụ thể cho tuần tới.\n\n${statsBrief}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.4 },
+        }),
+        false,
+        false
+      );
+      const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+      const text = extractVisibleText(cands[0]?.content?.parts ?? []);
+      if (text) return { summary: text, usedLiveAI: true };
+    } catch {
+      // fall through to crisp local coaching
+    }
+  }
+
+  const tips: string[] = [];
+  if (avgP > 0 && avgP < baseTargets.proteinGoal * 0.85) {
+    tips.push(`Tăng thêm ~${Math.round(baseTargets.proteinGoal - avgP)}g đạm/ngày (trứng, ức gà, sữa chua Hy Lạp) để phục hồi cơ.`);
+  } else if (avgP >= baseTargets.proteinGoal * 0.85) {
+    tips.push(`Giữ vững mức đạm tốt (${avgP}g/ngày) — rất ổn cho phục hồi sau chạy/bơi/tạ.`);
+  }
+  if (discipline < 75) {
+    tips.push(`Mục tiêu tuần tới: log tối thiểu 6/7 ngày (hiện đạt ${discipline}%).`);
+  }
+  if (weekStrength.length === 0) {
+    tips.push('Ghi thử 1–2 buổi tạ ở mục JRN → TẬP TẠ để theo dõi PR và tổng Volume.');
+  } else if (prCount > 0) {
+    tips.push(`Chúc mừng đạt ${prCount} PR mới tuần này! Tăng tạ +1–2.5kg ở buổi kế tiếp khi đủ reps.`);
+  }
+  if (tips.length === 0) {
+    tips.push('Nhịp độ cân bằng rất tốt — duy trì thêm cân sáng đều để mở khóa Adaptive TDEE.');
+  }
+
+  return {
+    summary: `• TB nạp: ${avgCal.toLocaleString('vi-VN')} kcal · Đạm: ${avgP}g/${baseTargets.proteinGoal}g · Kỷ luật ${discipline}%\n• Tập: ${weekWorkouts.length} buổi (+${totalBurn} kcal${totalRunSwimKm > 0 ? `, ${totalRunSwimKm.toFixed(1)} km` : ''}) · Volume tạ ${totalVolume.toLocaleString('vi-VN')} kg (${prCount} PR)\n${tips.map((t) => `→ ${t}`).join('\n')}`,
+    usedLiveAI: false,
   };
 }

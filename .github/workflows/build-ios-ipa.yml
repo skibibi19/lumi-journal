@@ -1,4 +1,4 @@
-name: Build Lumi Unsigned iOS IPA (Free / SideStore)
+name: Build Vault Unsigned iOS IPA (Free / SideStore)
 
 on:
   workflow_dispatch:
@@ -65,18 +65,18 @@ jobs:
         run: |
           VER=$(node -p "require('./app.json').expo.version")
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-          echo "Building Lumi v$VER"
+          echo "Building Vault v$VER"
 
       - name: Package unsigned IPA
         working-directory: lumi-mobile/ios
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/*.app Payload/
-          zip -r "../../Lumi-v${{ steps.app_ver.outputs.version }}-unsigned.ipa" Payload
+          zip -r "../../Vault-v${{ steps.app_ver.outputs.version }}-unsigned.ipa" Payload
 
       - name: Upload versioned unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lumi-v${{ steps.app_ver.outputs.version }}-unsigned-ipa
-          path: Lumi-v${{ steps.app_ver.outputs.version }}-unsigned.ipa
+          name: Vault-v${{ steps.app_ver.outputs.version }}-unsigned-ipa
+          path: Vault-v${{ steps.app_ver.outputs.version }}-unsigned.ipa
           retention-days: 14

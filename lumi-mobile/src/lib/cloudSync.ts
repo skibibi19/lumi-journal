@@ -4,10 +4,15 @@ import type {
   Biometrics,
   ChatMessage,
   DailyStepsMap,
+  DailyWeightMap,
   DiaryEntry,
+  ExerciseDef,
   LogEntry,
   MacroSplit,
+  StrengthExercise,
+  StrengthSession,
   UserSettings,
+  WeeklyWorkoutPlan,
   WorkoutMetrics,
 } from '../types';
 import { getSupabaseClient } from './supabase';
@@ -16,7 +21,6 @@ const PHOTO_BUCKET = 'lumi-photos';
 
 function base64ToUint8Array(b64: string): Uint8Array {
   const clean = b64.includes(',') ? b64.slice(b64.indexOf(',') + 1) : b64;
-  // Works on Hermes iOS/Android and modern Web
   const binary =
     typeof globalThis.atob === 'function'
       ? globalThis.atob(clean)
@@ -32,13 +36,11 @@ async function readLocalPhotoBytes(
   uri: string,
   base64Hint?: string
 ): Promise<Uint8Array | null> {
-  // 1. Prefer direct base64 from ImagePicker (zero flaky file:// fetch!)
   if (base64Hint && base64Hint.length > 32) {
     const arr = base64ToUint8Array(base64Hint);
     if (arr.byteLength > 0) return arr;
   }
 
-  // 2. Native iOS/Android: read via expo-file-system File.bytes()
   if (Platform.OS !== 'web' && !/^data:/i.test(uri)) {
     try {
       const f = new File(uri);
@@ -47,11 +49,10 @@ async function readLocalPhotoBytes(
         if (bytes && bytes.byteLength > 0) return bytes;
       }
     } catch {
-      // fall through to fetch fallback
+      // fall through
     }
   }
 
-  // 3. Web / data URI fallback
   try {
     const res = await fetch(uri);
     const buffer = await res.arrayBuffer();
@@ -72,7 +73,9 @@ function toDbEntry(entry: LogEntry, userId: string, photoUrl?: string) {
     title: entry.title,
     portion_description: entry.portionDescription ?? null,
     note: entry.note ?? null,
-    photo_url: photoUrl ?? (entry.photoUri && /^https?:\/\//i.test(entry.photoUri) ? entry.photoUri : null),
+    photo_url:
+      photoUrl ??
+      (entry.photoUri && /^https?:\/\//i.test(entry.photoUri) ? entry.photoUri : null),
     location: entry.location ?? null,
     mood: entry.mood ?? null,
     accent_bg1: entry.accentBg1 ?? null,
@@ -157,6 +160,34 @@ function fromDbChat(row: Record<string, unknown>): ChatMessage {
   };
 }
 
+function fromDbExercise(row: Record<string, unknown>): ExerciseDef {
+  return {
+    id: String(row.id),
+    canonicalName: String(row.canonical_name ?? row.id),
+    muscleGroup: (row.muscle_group as ExerciseDef['muscleGroup']) ?? 'other',
+    equipment: (row.equipment as ExerciseDef['equipment']) ?? 'other',
+    aliases: Array.isArray(row.aliases) ? row.aliases.map(String) : [],
+    isCustom: Boolean(row.is_custom),
+  };
+}
+
+function fromDbStrength(row: Record<string, unknown>): StrengthSession {
+  return {
+    id: String(row.id),
+    date: String(row.date),
+    title: String(row.title ?? 'Buổi tập tạ'),
+    splitDay: row.split_day ? String(row.split_day) : undefined,
+    exercises: Array.isArray(row.exercises)
+      ? (row.exercises as StrengthExercise[])
+      : [],
+    totalVolume: Number(row.total_volume ?? 0),
+    estimatedCalories: Number(row.estimated_calories ?? 0),
+    durationMin: Number(row.duration_min ?? 45),
+    linkedEntryId: row.linked_entry_id ? String(row.linked_entry_id) : undefined,
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
 async function uploadPhotoWithRetry(
   userId: string,
   entryId: string,
@@ -212,7 +243,17 @@ export const cloudSync = {
     const supabase = await getSupabaseClient();
     if (!supabase) throw new Error('Chưa cấu hình Supabase.');
 
-    const [profileRes, entriesRes, diariesRes, chatsRes, stepsRes] = await Promise.all([
+    const [
+      profileRes,
+      entriesRes,
+      diariesRes,
+      chatsRes,
+      stepsRes,
+      catalogRes,
+      strengthRes,
+      planRes,
+      weightsRes,
+    ] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase
         .from('log_entries')
@@ -229,10 +270,15 @@ export const cloudSync = {
         .select('*')
         .eq('user_id', userId)
         .order('created_at', { ascending: true }),
+      supabase.from('daily_steps').select('date, steps').eq('user_id', userId),
+      supabase.from('exercise_catalog').select('*').eq('user_id', userId),
       supabase
-        .from('daily_steps')
-        .select('date, steps')
-        .eq('user_id', userId),
+        .from('strength_sessions')
+        .select('*')
+        .eq('user_id', userId)
+        .order('date', { ascending: false }),
+      supabase.from('workout_plans').select('*').eq('user_id', userId).maybeSingle(),
+      supabase.from('daily_weights').select('date, weight_kg').eq('user_id', userId),
     ]);
 
     if (entriesRes.error) throw new Error(entriesRes.error.message);
@@ -245,6 +291,22 @@ export const cloudSync = {
         stepsMap[String(row.date)] = Number(row.steps ?? 0);
       }
     }
+
+    const weightsMap: DailyWeightMap = {};
+    if (!weightsRes.error && Array.isArray(weightsRes.data)) {
+      for (const row of weightsRes.data) {
+        weightsMap[String(row.date)] = Number(row.weight_kg ?? 0);
+      }
+    }
+
+    const planRow = planRes.data as Record<string, unknown> | null;
+    const workoutPlan: WeeklyWorkoutPlan | null =
+      planRow && planRow.schedule && typeof planRow.schedule === 'object'
+        ? {
+            schedule: planRow.schedule as WeeklyWorkoutPlan['schedule'],
+            reminderTime: String(planRow.reminder_time ?? '17:30'),
+          }
+        : null;
 
     const p = profileRes.data as Record<string, unknown> | null;
     return {
@@ -263,6 +325,16 @@ export const cloudSync = {
       diaries: (diariesRes.data ?? []).map((r) => fromDbDiary(r as Record<string, unknown>)),
       chats: (chatsRes.data ?? []).map((r) => fromDbChat(r as Record<string, unknown>)),
       steps: stepsMap,
+      catalog:
+        !catalogRes.error && Array.isArray(catalogRes.data)
+          ? catalogRes.data.map((r) => fromDbExercise(r as Record<string, unknown>))
+          : [],
+      strengthSessions:
+        !strengthRes.error && Array.isArray(strengthRes.data)
+          ? strengthRes.data.map((r) => fromDbStrength(r as Record<string, unknown>))
+          : [],
+      workoutPlan,
+      weights: weightsMap,
     };
   },
 
@@ -272,12 +344,16 @@ export const cloudSync = {
     photoBase64?: string
   ): Promise<{ entry: LogEntry; photoUploaded: boolean }> => {
     const supabase = await getSupabaseClient();
-    if (!supabase) return { entry, photoUploaded: !entry.photoUri || /^https?:\/\//i.test(entry.photoUri) };
+    if (!supabase) {
+      return {
+        entry,
+        photoUploaded: !entry.photoUri || /^https?:\/\//i.test(entry.photoUri),
+      };
+    }
 
     const upRes = await uploadPhotoWithRetry(userId, entry.id, entry.photoUri, photoBase64);
     const permanentUrl = upRes.url;
 
-    // Never persist ephemeral file:// paths into Postgres! Only store verified https:// URLs.
     const { error } = await supabase
       .from('log_entries')
       .upsert(toDbEntry(entry, userId, permanentUrl), { onConflict: 'id' });
@@ -340,6 +416,80 @@ export const cloudSync = {
     );
   },
 
+  upsertExercise: async (userId: string, ex: ExerciseDef) => {
+    const supabase = await getSupabaseClient();
+    if (!supabase) return;
+    await supabase.from('exercise_catalog').upsert(
+      {
+        user_id: userId,
+        id: ex.id,
+        canonical_name: ex.canonicalName,
+        muscle_group: ex.muscleGroup,
+        equipment: ex.equipment,
+        aliases: ex.aliases,
+        is_custom: Boolean(ex.isCustom),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,id' }
+    );
+  },
+
+  upsertStrengthSession: async (userId: string, session: StrengthSession) => {
+    const supabase = await getSupabaseClient();
+    if (!supabase) return;
+    await supabase.from('strength_sessions').upsert(
+      {
+        id: session.id,
+        user_id: userId,
+        date: session.date,
+        title: session.title,
+        split_day: session.splitDay ?? null,
+        exercises: session.exercises,
+        total_volume: Math.round(session.totalVolume),
+        estimated_calories: Math.round(session.estimatedCalories),
+        duration_min: Math.round(session.durationMin),
+        linked_entry_id: session.linkedEntryId ?? null,
+        updated_at: session.updatedAt,
+      },
+      { onConflict: 'id' }
+    );
+  },
+
+  deleteStrengthSession: async (userId: string, id: string) => {
+    const supabase = await getSupabaseClient();
+    if (!supabase) return;
+    await supabase.from('strength_sessions').delete().eq('id', id).eq('user_id', userId);
+  },
+
+  upsertWorkoutPlan: async (userId: string, plan: WeeklyWorkoutPlan) => {
+    const supabase = await getSupabaseClient();
+    if (!supabase) return;
+    await supabase.from('workout_plans').upsert(
+      {
+        user_id: userId,
+        schedule: plan.schedule,
+        reminder_time: plan.reminderTime,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+  },
+
+  upsertDailyWeight: async (userId: string, date: string, weightKg: number) => {
+    const supabase = await getSupabaseClient();
+    if (!supabase) return;
+    if (weightKg <= 20 || weightKg >= 300) return;
+    await supabase.from('daily_weights').upsert(
+      {
+        user_id: userId,
+        date,
+        weight_kg: Number(weightKg.toFixed(2)),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,date' }
+    );
+  },
+
   insertChat: async (userId: string, msg: ChatMessage) => {
     const supabase = await getSupabaseClient();
     if (!supabase) return;
@@ -389,6 +539,10 @@ export const cloudSync = {
       diaries: DiaryEntry[];
       chats: ChatMessage[];
       steps: DailyStepsMap;
+      catalog?: ExerciseDef[];
+      strengthSessions?: StrengthSession[];
+      workoutPlan?: WeeklyWorkoutPlan;
+      weights?: DailyWeightMap;
       settings: UserSettings;
     }
   ): Promise<{ updatedEntries: LogEntry[]; failedPhotos: number }> => {
@@ -408,6 +562,26 @@ export const cloudSync = {
     }
     for (const [date, count] of Object.entries(payload.steps)) {
       await cloudSync.upsertSteps(userId, date, count, 'manual');
+    }
+    if (payload.catalog) {
+      for (const ex of payload.catalog) {
+        if (ex.isCustom || ex.aliases.length > 0) {
+          await cloudSync.upsertExercise(userId, ex);
+        }
+      }
+    }
+    if (payload.strengthSessions) {
+      for (const ss of payload.strengthSessions) {
+        await cloudSync.upsertStrengthSession(userId, ss);
+      }
+    }
+    if (payload.workoutPlan) {
+      await cloudSync.upsertWorkoutPlan(userId, payload.workoutPlan);
+    }
+    if (payload.weights) {
+      for (const [date, w] of Object.entries(payload.weights)) {
+        await cloudSync.upsertDailyWeight(userId, date, w);
+      }
     }
     return { updatedEntries, failedPhotos };
   },

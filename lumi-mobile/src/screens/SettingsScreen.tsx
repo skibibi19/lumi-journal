@@ -13,7 +13,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import type { ActivityLevel, Biometrics, GoalType, SexType, UserSettings } from '../types';
+import type { ActivityLevel, Biometrics, GoalType, LayoutMode, SexType, UserSettings } from '../types';
 import { testGeminiApiKey } from '../lib/aiService';
 import {
   ACTIVITY_META,
@@ -27,6 +27,7 @@ import { backupService, type AccountBackupMeta } from '../lib/backupService';
 import { storage } from '../lib/storage';
 import { getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
 import { THEME_PRESETS, type ThemeId } from '../lib/themePresets';
+import { LAYOUT_PRESETS, getLayoutPreset } from '../lib/layoutPresets';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { Linking } from 'react-native';
@@ -73,6 +74,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const c = theme.colors;
 
   const [name, setName] = useState(settings.name);
+  const [appDisplayName, setAppDisplayName] = useState(settings.appDisplayName ?? 'Vault');
   const [calGoal, setCalGoal] = useState(String(settings.dailyCalorieGoal));
 
   const initSplit = resolveMacroSplit(settings);
@@ -321,6 +323,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     onSaveSettings({
       ...settings,
       name: name.trim() || 'Bạn',
+      appDisplayName: appDisplayName.trim() || 'Vault',
       dailyCalorieGoal: Math.max(800, Math.round(Number(calGoal) || 2000)),
       proteinGoal: Math.max(20, Math.round(Number(proGoal) || 150)),
       carbsGoal: Math.max(20, Math.round(Number(carbGoal) || 225)),
@@ -337,6 +340,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     setSavedFlag(true);
     setTimeout(() => setSavedFlag(false), 1800);
   };
+
+  const handlePickLayout = (mode: LayoutMode) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onSaveSettings({
+      ...settings,
+      layoutMode: mode,
+    });
+  };
+
+  const activeLayout = getLayoutPreset(settings.layoutMode);
 
   const handlePickTheme = (id: ThemeId) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -442,6 +455,63 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       <View style={[styles.header, { borderBottomColor: c.line }]}>
         <Text style={[styles.sub, { color: c.inkSecondary }]}>SYSTEM // CONFIG</Text>
         <Text style={[styles.title, { color: c.ink }]}>Cài đặt</Text>
+      </View>
+
+      {/* ============ 7 LIQUID GLASS UI ARCHITECTURES (#1 -> #7) ============ */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="layers-outline" size={18} color={c.ink} />
+            <Text style={[styles.cardTitle, { color: c.ink }]}>Kiến trúc giao diện (7 kiểu)</Text>
+          </View>
+          <TapeLabel
+            text={activeLayout.index}
+            bg={c.cobalt}
+            color="#FFFFFF"
+          />
+        </View>
+        <Text style={[styles.desc, { color: c.inkSecondary }]}>
+          Soft Rounded × Liquid Glass — thay đổi hoàn toàn bố cục, đồng hồ đo & thanh điều hướng (độc lập với 5 bảng màu bên dưới):
+        </Text>
+        <View style={{ gap: 8 }}>
+          {LAYOUT_PRESETS.map((lp) => {
+            const active = lp.id === activeLayout.id;
+            return (
+              <Pressable
+                key={lp.id}
+                onPress={() => handlePickLayout(lp.id)}
+                style={[
+                  styles.themeRow,
+                  {
+                    backgroundColor: active ? c.surfaceAlt : c.bg,
+                    borderColor: active ? c.cobalt : c.line,
+                    borderWidth: active ? 2 : 1,
+                    borderRadius: 16,
+                  },
+                ]}
+              >
+                <View style={styles.swatches}>
+                  {lp.swatches.map((hex, i) => (
+                    <View
+                      key={i}
+                      style={[styles.swatch, { backgroundColor: hex, borderColor: 'rgba(0,0,0,0.25)' }]}
+                    />
+                  ))}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={{ fontFamily: MONO, fontSize: 10, color: c.cobalt }}>{lp.index}</Text>
+                    <Text style={[styles.themeName, { color: c.ink }]}>{lp.name}</Text>
+                  </View>
+                  <Text style={[styles.themeDesc, { color: c.inkSecondary }]} numberOfLines={1}>
+                    {lp.subtitle}
+                  </Text>
+                </View>
+                {active && <Ionicons name="checkmark-circle" size={20} color={c.cobalt} />}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       {/* ============ 5 THEME PICKER ============ */}
@@ -660,7 +730,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             />
           </View>
           <Text style={[styles.desc, { color: c.inkSecondary }]}>
-            Sao lưu toàn bộ dữ liệu + ảnh món ăn/khoảnh khắc theo tài khoản riêng vào kho lưu trữ bảo mật. App tự động tạo bản backup mới mỗi 24 giờ khi mở.
+            Sao lưu toàn bộ dữ liệu + lịch sử tạ + ảnh theo tài khoản riêng vào kho lưu trữ bảo mật. Tự động backup mỗi 24 giờ & <Text style={{ fontFamily: SANS_BOLD, color: c.ink }}>Auto-Prune giữ tối đa 7 bản gần nhất</Text>.
           </Text>
 
           <HardwareKey
@@ -1029,6 +1099,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <View style={{ gap: 6 }}>
           <Text style={[styles.label, { color: c.inkSecondary }]}>Tên hiển thị</Text>
           <TextInput value={name} onChangeText={setName} style={[styles.input, inputStyle]} />
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={[styles.label, { color: c.inkSecondary }]}>Tên app trên thanh đầu</Text>
+          <TextInput
+            value={appDisplayName}
+            onChangeText={setAppDisplayName}
+            placeholder="Vault"
+            placeholderTextColor={c.inkTertiary}
+            style={[styles.input, inputStyle]}
+          />
         </View>
 
         <View style={[styles.macroBox, { backgroundColor: c.bg, borderColor: c.line }]}>

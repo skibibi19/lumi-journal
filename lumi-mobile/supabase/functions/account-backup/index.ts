@@ -1,5 +1,6 @@
 // Supabase Edge Function: account-backup
 // Per-account full database snapshot + full image backup into private bucket `lumi-photos-backups`.
+// Includes v2.2 strength_sessions, exercise_catalog, workout_plans, daily_weights + AUTO-PRUNE (max 7 backups/user).
 // Actions: list | create | restore | export | delete
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -12,6 +13,7 @@ const CORS_HEADERS = {
 
 const LIVE_BUCKET = 'lumi-photos';
 const BACKUP_BUCKET = 'lumi-photos-backups';
+const MAX_BACKUPS_PER_USER = 7;
 
 function jsonRes(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -45,7 +47,6 @@ async function listAllUserFiles(
     if (error || !data || data.length === 0) break;
     for (const obj of data) {
       if (!obj.name || obj.name === '.emptyFolderPlaceholder') continue;
-      // Ignore nested folders (no metadata.mimetype)
       const meta = (obj.metadata ?? {}) as Record<string, unknown>;
       if (obj.id) {
         results.push({
@@ -60,6 +61,43 @@ async function listAllUserFiles(
   return results;
 }
 
+/** Auto-prune: keep only the newest MAX_BACKUPS_PER_USER backups per user (DB rows + Storage objects). */
+async function pruneOldBackups(
+  admin: ReturnType<typeof createClient>,
+  userId: string
+): Promise<number> {
+  const { data: allRows, error } = await admin
+    .from('account_backups')
+    .select('id, photo_manifest, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error || !Array.isArray(allRows) || allRows.length <= MAX_BACKUPS_PER_USER) {
+    return 0;
+  }
+
+  const toDelete = allRows.slice(MAX_BACKUPS_PER_USER);
+  let pruned = 0;
+
+  for (const row of toDelete) {
+    if (Array.isArray(row.photo_manifest) && row.photo_manifest.length > 0) {
+      const paths = (row.photo_manifest as PhotoManifestItem[])
+        .map((p) => p.backup_path)
+        .filter(Boolean);
+      if (paths.length > 0) {
+        await admin.storage.from(BACKUP_BUCKET).remove(paths).catch(() => {});
+      }
+    }
+    const { error: delErr } = await admin
+      .from('account_backups')
+      .delete()
+      .eq('id', row.id)
+      .eq('user_id', userId);
+    if (!delErr) pruned++;
+  }
+  return pruned;
+}
+
 async function createAccountBackup(
   admin: ReturnType<typeof createClient>,
   userId: string,
@@ -68,13 +106,27 @@ async function createAccountBackup(
 ) {
   const backupId = crypto.randomUUID();
 
-  // 1. Snapshot every user-owned table
-  const [profileRes, entriesRes, diariesRes, chatsRes, stepsRes] = await Promise.all([
+  // 1. Snapshot every user-owned table (core + v2.2 strength/catalog/plans/weights)
+  const [
+    profileRes,
+    entriesRes,
+    diariesRes,
+    chatsRes,
+    stepsRes,
+    catalogRes,
+    strengthRes,
+    planRes,
+    weightsRes,
+  ] = await Promise.all([
     admin.from('profiles').select('*').eq('id', userId).maybeSingle(),
     admin.from('log_entries').select('*').eq('user_id', userId).order('created_at', { ascending: false }),
     admin.from('diary_entries').select('*').eq('user_id', userId).order('date', { ascending: false }),
     admin.from('chat_messages').select('*').eq('user_id', userId).order('created_at', { ascending: true }),
     admin.from('daily_steps').select('*').eq('user_id', userId).order('date', { ascending: false }),
+    admin.from('exercise_catalog').select('*').eq('user_id', userId),
+    admin.from('strength_sessions').select('*').eq('user_id', userId).order('date', { ascending: false }),
+    admin.from('workout_plans').select('*').eq('user_id', userId).maybeSingle(),
+    admin.from('daily_weights').select('*').eq('user_id', userId).order('date', { ascending: false }),
   ]);
 
   if (entriesRes.error) throw new Error(`entries: ${entriesRes.error.message}`);
@@ -87,6 +139,10 @@ async function createAccountBackup(
   const diaries = diariesRes.data ?? [];
   const chats = chatsRes.data ?? [];
   const steps = stepsRes.data ?? [];
+  const exerciseCatalog = catalogRes.data ?? [];
+  const strengthSessions = strengthRes.data ?? [];
+  const workoutPlan = planRes.data ?? null;
+  const dailyWeights = weightsRes.data ?? [];
 
   // 2. Copy all live photos for this user into private backup bucket
   const liveFiles = await listAllUserFiles(admin, LIVE_BUCKET, userId);
@@ -127,7 +183,7 @@ async function createAccountBackup(
 
   // 3. Persist snapshot row in public.account_backups
   const snapshot = {
-    version: 2,
+    version: 3,
     created_at: new Date().toISOString(),
     user_id: userId,
     profile,
@@ -135,6 +191,10 @@ async function createAccountBackup(
     diary_entries: diaries,
     chat_messages: chats,
     daily_steps: steps,
+    exercise_catalog: exerciseCatalog,
+    strength_sessions: strengthSessions,
+    workout_plan: workoutPlan,
+    daily_weights: dailyWeights,
   };
 
   const { data: inserted, error: insErr } = await admin
@@ -157,7 +217,11 @@ async function createAccountBackup(
     .single();
 
   if (insErr) throw new Error(`insert backup: ${insErr.message}`);
-  return inserted;
+
+  // 4. Enforce rolling cap (max 7 backups per user)
+  const prunedCount = await pruneOldBackups(admin, userId);
+
+  return { backup: inserted, prunedCount };
 }
 
 Deno.serve(async (req) => {
@@ -199,15 +263,15 @@ Deno.serve(async (req) => {
         .select('id, backup_type, label, entry_count, diary_count, chat_count, step_days_count, photo_count, total_photo_bytes, created_at')
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
-        .limit(25);
+        .limit(MAX_BACKUPS_PER_USER + 5);
       if (error) return jsonRes({ error: error.message }, 500);
-      return jsonRes({ backups: data ?? [] });
+      return jsonRes({ backups: data ?? [], maxRetained: MAX_BACKUPS_PER_USER });
     }
 
     if (action === 'create') {
       const bType = payload.backupType === 'auto' ? 'auto' : 'manual';
-      const backup = await createAccountBackup(admin, userId, bType, payload.label);
-      return jsonRes({ backup });
+      const { backup, prunedCount } = await createAccountBackup(admin, userId, bType, payload.label);
+      return jsonRes({ backup, prunedCount, maxRetained: MAX_BACKUPS_PER_USER });
     }
 
     if (action === 'restore') {
@@ -277,6 +341,33 @@ Deno.serve(async (req) => {
       if (steps.length > 0) {
         await admin.from('daily_steps').upsert(
           steps.map((r) => ({ ...r, user_id: userId })),
+          { onConflict: 'user_id,date' }
+        );
+      }
+      const catalog = (Array.isArray(snap.exercise_catalog) ? snap.exercise_catalog : []) as Array<Record<string, unknown>>;
+      if (catalog.length > 0) {
+        await admin.from('exercise_catalog').upsert(
+          catalog.map((r) => ({ ...r, user_id: userId })),
+          { onConflict: 'user_id,id' }
+        );
+      }
+      const strength = (Array.isArray(snap.strength_sessions) ? snap.strength_sessions : []) as Array<Record<string, unknown>>;
+      if (strength.length > 0) {
+        await admin.from('strength_sessions').upsert(
+          strength.map((r) => ({ ...r, user_id: userId })),
+          { onConflict: 'id' }
+        );
+      }
+      if (snap.workout_plan && typeof snap.workout_plan === 'object') {
+        await admin.from('workout_plans').upsert(
+          { ...(snap.workout_plan as Record<string, unknown>), user_id: userId },
+          { onConflict: 'user_id' }
+        );
+      }
+      const weights = (Array.isArray(snap.daily_weights) ? snap.daily_weights : []) as Array<Record<string, unknown>>;
+      if (weights.length > 0) {
+        await admin.from('daily_weights').upsert(
+          weights.map((r) => ({ ...r, user_id: userId })),
           { onConflict: 'user_id,date' }
         );
       }

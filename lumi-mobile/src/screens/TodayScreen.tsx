@@ -13,8 +13,10 @@ import {
   MEAL_META,
   MOOD_META,
   SPORT_META,
+  type DaySplitPlan,
   type DiaryEntry,
   type EntryType,
+  type LayoutMode,
   type LogEntry,
   type UserSettings,
 } from '../types';
@@ -23,6 +25,8 @@ import { computeDailyTargets } from '../lib/tdee';
 import { COLORS, DISPLAY, DISPLAY_BLACK, MONO, useTheme } from '../theme';
 import { CalorieRing } from '../components/CalorieRing';
 import { EntryVisual } from '../components/EntryVisual';
+import { AltLayoutView } from '../components/LayoutHeroes';
+import { GlassCard } from '../components/LiquidGlass';
 import {
   AnimatedBar,
   FadeSlideIn,
@@ -32,31 +36,41 @@ import { SwipeableRow } from '../components/SwipeableRow';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 
 interface TodayScreenProps {
+  layoutMode: LayoutMode;
   selectedDate: string;
   onChangeDate: (date: string) => void;
   entries: LogEntry[];
   diary?: DiaryEntry;
+  todayPlan?: DaySplitPlan;
   settings: UserSettings;
   onOpenCapture: (type: EntryType) => void;
+  onEditEntry: (entry: LogEntry) => void;
   onDeleteEntry: (id: string) => void;
   onToggleFavorite: (id: string) => void;
   onQuickAddFavorite: (entry: LogEntry) => void;
   onGoToDiary: () => void;
+  onOpenStrengthToday: () => void;
   onGoToAI: () => void;
+  onGoToMoments: () => void;
 }
 
 export const TodayScreen: React.FC<TodayScreenProps> = ({
+  layoutMode,
   selectedDate,
   onChangeDate,
   entries,
   diary,
+  todayPlan,
   settings,
   onOpenCapture,
+  onEditEntry,
   onDeleteEntry,
   onToggleFavorite,
   onQuickAddFavorite,
   onGoToDiary,
+  onOpenStrengthToday,
   onGoToAI,
+  onGoToMoments,
 }) => {
   const { theme } = useTheme();
   const tc = theme.colors;
@@ -77,6 +91,30 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   const fat = meals.reduce((sum, m) => sum + (m.macros?.fat ?? 0), 0);
 
   const targets = computeDailyTargets(settings, burned);
+
+  // Layouts #2 Kinfolk -> #7 Thermal Receipt render their own distinct Liquid Glass architecture
+  if (layoutMode !== 'field') {
+    return (
+      <AltLayoutView
+        layoutMode={layoutMode}
+        selectedDate={selectedDate}
+        onChangeDate={onChangeDate}
+        dayEntries={dayEntries}
+        eaten={eaten}
+        burned={burned}
+        protein={protein}
+        carbs={carbs}
+        fat={fat}
+        targets={targets}
+        todayPlan={todayPlan}
+        onOpenStrengthToday={onOpenStrengthToday}
+        onOpenCapture={onOpenCapture}
+        onEditEntry={onEditEntry}
+        onGoToAI={onGoToAI}
+        onGoToMoments={onGoToMoments}
+      />
+    );
+  }
 
   const dayNum = selectedDate.split('-')[2];
   const monthNum = selectedDate.split('-')[1];
@@ -307,7 +345,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
           Haptics.selectionAsync();
           onGoToDiary();
         }}
-        style={[styles.dossierBar, { backgroundColor: tc.surface, borderColor: tc.line, borderLeftColor: tc.signal, borderRadius: Math.min(theme.radius, 16) }]}
+        style={[styles.dossierBar, { backgroundColor: tc.surface, borderColor: tc.line, borderLeftColor: tc.signal, borderRadius: 20 }]}
       >
         <View style={{ flex: 1, gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -325,6 +363,31 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         </View>
         <Ionicons name="arrow-forward" size={20} color={tc.ink} />
       </Pressable>
+
+      {/* Today's Split Reminder Banner */}
+      {todayPlan && todayPlan.type !== 'rest' && (
+        <Pressable
+          onPress={() => {
+            Haptics.selectionAsync();
+            onOpenStrengthToday();
+          }}
+        >
+          <GlassCard variant={theme.isDark ? 'dark' : 'light'} radius={20} contentStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 }}>
+            <View style={{ width: 34, height: 34, borderRadius: 12, backgroundColor: tc.volt, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name={todayPlan.type === 'strength' ? 'barbell-outline' : 'flash-outline'} size={17} color={tc.onVolt} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: MONO, fontSize: 9, color: tc.cobalt }}>
+                LỊCH HÔM NAY · {todayPlan.type === 'strength' ? `${todayPlan.exerciseIds.length} BÀI TẠ` : todayPlan.type.toUpperCase()}
+              </Text>
+              <Text style={{ fontFamily: DISPLAY, fontSize: 14, color: tc.ink }} numberOfLines={1}>
+                {todayPlan.label}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={tc.inkSecondary} />
+          </GlassCard>
+        </Pressable>
+      )}
 
       {/* Exposed Field Log Timeline */}
       <View style={[styles.logHeader, { borderTopColor: tc.line }]}>
@@ -359,7 +422,13 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                   onToggleFavorite(entry.id);
                 }}
               >
-                <View style={[styles.logRow, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 14) }]}>
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    onEditEntry(entry);
+                  }}
+                  style={[styles.logRow, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: 20 }]}
+                >
                   {/* Index rail */}
                   <View style={[styles.indexRail, { backgroundColor: tc.surfaceAlt, borderRightColor: tc.line }]}>
                     <Text style={[styles.indexNum, { color: tc.ink }]}>
@@ -442,7 +511,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
                       <Text style={[styles.macroLine, { color: tc.inkTertiary }]}>LOC // {entry.location.toUpperCase()}</Text>
                     ) : null}
                   </View>
-                </View>
+                </Pressable>
               </SwipeableRow>
             </FadeSlideIn>
           ))}

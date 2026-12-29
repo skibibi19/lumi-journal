@@ -1,8 +1,19 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
-import type { ChatMessage, DailyStepsMap, DiaryEntry, LogEntry, UserSettings } from '../types';
+import type {
+  ChatMessage,
+  DailyStepsMap,
+  DailyWeightMap,
+  DiaryEntry,
+  ExerciseDef,
+  LogEntry,
+  StrengthSession,
+  UserSettings,
+  WeeklyWorkoutPlan,
+} from '../types';
 import { DEFAULT_BIOMETRICS } from './tdee';
+import { DEFAULT_EXERCISES, DEFAULT_WEEKLY_PLAN, mergeExerciseCatalog } from './exerciseCatalog';
 
 const KEYS = {
   entries: 'lumi_entries_v1',
@@ -10,6 +21,10 @@ const KEYS = {
   chats: 'lumi_chats_v1',
   settings: 'lumi_settings_v1',
   steps: 'lumi_steps_v2',
+  catalog: 'lumi_exercise_catalog_v22',
+  strength: 'lumi_strength_sessions_v22',
+  workoutPlan: 'lumi_workout_plan_v22',
+  weights: 'lumi_daily_weights_v22',
   seeded: 'lumi_seeded_v1',
   apiKey: 'lumi_gemini_api_key',
 } as const;
@@ -23,6 +38,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   macroSplit: { proteinPct: 30, carbsPct: 45, fatPct: 25 },
   biometrics: DEFAULT_BIOMETRICS,
   geminiApiKey: '',
+  layoutMode: 'field',
+  appDisplayName: 'Vault',
 };
 
 async function readJson<T>(key: string, fallback: T): Promise<T> {
@@ -86,6 +103,28 @@ export const storage = {
   getSteps: () => readJson<DailyStepsMap>(KEYS.steps, {}),
   saveSteps: (items: DailyStepsMap) => writeJson(KEYS.steps, items),
 
+  getExerciseCatalog: async (): Promise<ExerciseDef[]> => {
+    const saved = await readJson<ExerciseDef[]>(KEYS.catalog, []);
+    return saved.length > 0 ? mergeExerciseCatalog(saved) : DEFAULT_EXERCISES;
+  },
+  saveExerciseCatalog: (items: ExerciseDef[]) => writeJson(KEYS.catalog, items),
+
+  getStrengthSessions: () => readJson<StrengthSession[]>(KEYS.strength, []),
+  saveStrengthSessions: (items: StrengthSession[]) => writeJson(KEYS.strength, items),
+
+  getWorkoutPlan: async (): Promise<WeeklyWorkoutPlan> => {
+    const saved = await readJson<Partial<WeeklyWorkoutPlan> | null>(KEYS.workoutPlan, null);
+    if (!saved || !saved.schedule) return DEFAULT_WEEKLY_PLAN;
+    return {
+      reminderTime: saved.reminderTime || DEFAULT_WEEKLY_PLAN.reminderTime,
+      schedule: { ...DEFAULT_WEEKLY_PLAN.schedule, ...saved.schedule },
+    };
+  },
+  saveWorkoutPlan: (plan: WeeklyWorkoutPlan) => writeJson(KEYS.workoutPlan, plan),
+
+  getDailyWeights: () => readJson<DailyWeightMap>(KEYS.weights, {}),
+  saveDailyWeights: (items: DailyWeightMap) => writeJson(KEYS.weights, items),
+
   getSettings: async (): Promise<UserSettings> => {
     const saved = await readJson<Partial<UserSettings>>(KEYS.settings, {});
     const apiKey = await readApiKey();
@@ -94,6 +133,7 @@ export const storage = {
       ...saved,
       biometrics: { ...DEFAULT_BIOMETRICS, ...(saved.biometrics ?? {}) },
       geminiApiKey: apiKey,
+      layoutMode: saved.layoutMode ?? 'field',
     };
   },
 
@@ -103,20 +143,38 @@ export const storage = {
   },
 
   exportPayload: async () => {
-    const [entries, diaries, chats, steps, settings] = await Promise.all([
+    const [
+      entries,
+      diaries,
+      chats,
+      steps,
+      catalog,
+      strengthSessions,
+      workoutPlan,
+      dailyWeights,
+      settings,
+    ] = await Promise.all([
       storage.getEntries(),
       storage.getDiaries(),
       storage.getChats(),
       storage.getSteps(),
+      storage.getExerciseCatalog(),
+      storage.getStrengthSessions(),
+      storage.getWorkoutPlan(),
+      storage.getDailyWeights(),
       storage.getSettings(),
     ]);
     return {
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       entries,
       diaries,
       chats,
       steps,
+      exerciseCatalog: catalog,
+      strengthSessions,
+      workoutPlan,
+      dailyWeights,
       settings: { ...settings, geminiApiKey: '' },
     };
   },

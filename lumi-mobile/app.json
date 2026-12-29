@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Lumi",
+    "name": "Vault",
     "slug": "lumi-journal",
-    "version": "2.1.1",
+    "version": "2.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,15 +12,16 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.lumi.journal",
-      "buildNumber": "6",
+      "buildNumber": "7",
       "infoPlist": {
-        "NSCameraUsageDescription": "Lumi cần quyền camera để chụp nhanh khoảnh khắc kiểu Locket và món ăn của bạn.",
-        "NSPhotoLibraryUsageDescription": "Lumi cần quyền thư viện ảnh để lưu và chọn ảnh cho nhật ký & món ăn."
+        "NSCameraUsageDescription": "Vault cần quyền camera để chụp nhanh khoảnh khắc kiểu Locket và món ăn của bạn.",
+        "NSPhotoLibraryUsageDescription": "Vault cần quyền thư viện ảnh để lưu và chọn ảnh cho nhật ký & món ăn.",
+        "NSMicrophoneUsageDescription": "Vault cần quyền micro để ghi âm nhanh bài tập tạ bằng AI."
       }
     },
     "android": {
       "package": "com.lumi.journal",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#1D1D1F",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -28,7 +29,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -36,8 +38,16 @@
       [
         "expo-image-picker",
         {
-          "cameraPermission": "Lumi cần quyền camera để chụp nhanh khoảnh khắc kiểu Locket và món ăn của bạn.",
-          "photosPermission": "Lumi cần quyền thư viện ảnh để chọn ảnh cho nhật ký & món ăn."
+          "cameraPermission": "Vault cần quyền camera để chụp nhanh khoảnh khắc kiểu Locket và món ăn của bạn.",
+          "photosPermission": "Vault cần quyền thư viện ảnh để chọn ảnh cho nhật ký & món ăn."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Vault cần quyền micro để ghi âm nhanh bài tập tạ bằng AI.",
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
         }
       ],
       "expo-secure-store",

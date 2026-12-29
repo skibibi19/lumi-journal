@@ -13,17 +13,19 @@ import {
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import {
   SPORT_META,
   type DailyStepsMap,
+  type DailyWeightMap,
   type EntryType,
   type LogEntry,
+  type StrengthSession,
   type UserSettings,
 } from '../types';
 import { formatDateKey, getDayNumber, shiftDateKey } from '../lib/dateUtils';
-import { computeDailyTargets } from '../lib/tdee';
-import { estimateStepsFromImageWithAI } from '../lib/aiService';
+import { calculateTDEE, computeAdaptiveTDEE, computeDailyTargets, DEFAULT_BIOMETRICS } from '../lib/tdee';
+import { estimateStepsFromImageWithAI, generateWeeklyCoachWithAI } from '../lib/aiService';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { AnimatedBar, animateLayout } from '../components/AppleMotion';
@@ -31,10 +33,14 @@ import { AnimatedBar, animateLayout } from '../components/AppleMotion';
 interface ProgressScreenProps {
   entries: LogEntry[];
   stepsMap: DailyStepsMap;
+  weightsMap: DailyWeightMap;
+  strengthSessions: StrengthSession[];
   settings: UserSettings;
   userEmail: string | null;
   syncingStrava: boolean;
   onUpdateSteps: (date: string, count: number, source?: 'manual' | 'ai') => void;
+  onUpdateWeight: (date: string, weightKg: number) => void;
+  onApplyAdaptiveTDEE: (tdee: number) => void;
   onSyncStrava: () => Promise<void>;
   onOpenCapture: (type: EntryType) => void;
   onGoToSettings: () => void;
@@ -49,10 +55,14 @@ const CHART_HEIGHT = 152;
 export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   entries,
   stepsMap,
+  weightsMap,
+  strengthSessions,
   settings,
   userEmail,
   syncingStrava,
   onUpdateSteps,
+  onUpdateWeight,
+  onApplyAdaptiveTDEE,
   onSyncStrava,
   onOpenCapture,
   onGoToSettings,
@@ -66,6 +76,78 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   const todayStepsValue = stepsMap[todayKey] ?? 0;
   const [stepsInput, setStepsInput] = useState(String(todayStepsValue));
   const [readingStepsAI, setReadingStepsAI] = useState(false);
+
+  // Morning weight + Adaptive TDEE + AI Weekly Coach state
+  const todayWeightVal = weightsMap[todayKey];
+  const [weightInput, setWeightInput] = useState(
+    todayWeightVal ? String(todayWeightVal) : String(settings.biometrics?.weightKg ?? '')
+  );
+  const [coachText, setCoachText] = useState('');
+  const [coachLive, setCoachLive] = useState(false);
+  const [coachBusy, setCoachBusy] = useState(false);
+
+  useEffect(() => {
+    if (todayWeightVal) setWeightInput(String(todayWeightVal));
+  }, [todayWeightVal, todayKey]);
+
+  const formulaTDEE = useMemo(
+    () => calculateTDEE({ ...DEFAULT_BIOMETRICS, ...(settings.biometrics ?? {}) }).tdee,
+    [settings.biometrics]
+  );
+  const adaptive = useMemo(
+    () => computeAdaptiveTDEE(weightsMap, entries, formulaTDEE),
+    [weightsMap, entries, formulaTDEE]
+  );
+
+  const weightSeries = useMemo(() => {
+    const keys = Object.keys(weightsMap).sort().slice(-14);
+    return keys.map((date, idx) => {
+      const windowSlice = keys.slice(Math.max(0, idx - 6), idx + 1);
+      const avg7 =
+        windowSlice.reduce((s, k) => s + weightsMap[k], 0) / windowSlice.length;
+      return { date, raw: weightsMap[date], avg7: Number(avg7.toFixed(2)) };
+    });
+  }, [weightsMap]);
+
+  const strengthPeriodStats = useMemo(() => {
+    const startKey = shiftDateKey(todayKey, -(period - 1));
+    const list = strengthSessions.filter((s) => s.date >= startKey && s.date <= todayKey);
+    const totalVolume = list.reduce((s, x) => s + (x.totalVolume ?? 0), 0);
+    const prs = list.reduce(
+      (s, x) =>
+        s + x.exercises.reduce((es, ex) => es + ex.sets.filter((st) => st.isPR).length, 0),
+      0
+    );
+    return { count: list.length, totalVolume, prs };
+  }, [strengthSessions, period, todayKey]);
+
+  const handleRunWeeklyCoach = async () => {
+    setCoachBusy(true);
+    try {
+      const res = await generateWeeklyCoachWithAI({
+        entries,
+        strengthSessions,
+        weights: weightsMap,
+        settings,
+        todayKey,
+      });
+      setCoachText(res.summary);
+      setCoachLive(res.usedLiveAI);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } finally {
+      setCoachBusy(false);
+    }
+  };
+
+  const handleSaveWeight = () => {
+    const val = Number(weightInput.replace(',', '.'));
+    if (!Number.isFinite(val) || val <= 20 || val >= 300) {
+      Alert.alert('Cân nặng chưa hợp lệ', 'Nhập số kg trong khoảng 20–300 nhé.');
+      return;
+    }
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    onUpdateWeight(todayKey, Number(val.toFixed(2)));
+  };
 
   // Keep input synced when steps update from cloud pull or date rollover
   useEffect(() => {
@@ -562,6 +644,141 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
             {readingStepsAI ? 'Đang đọc ảnh...' : 'Đọc số bước từ ảnh Garmin Connect (AI)'}
           </Text>
         </Pressable>
+      </View>
+
+      {/* Morning Weight Trend & Adaptive TDEE */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Ionicons name="scale-outline" size={18} color={tc.ink} />
+            <Text style={[styles.cardTitle, { color: tc.ink }]}>Cân nặng & Adaptive TDEE</Text>
+          </View>
+          <TapeLabel
+            text={adaptive.ready ? `${adaptive.tdee} KCAL` : `${adaptive.weightDays}/7 NGÀY`}
+            bg={adaptive.ready ? tc.volt : tc.surfaceAlt}
+            color={adaptive.ready ? tc.onVolt : tc.ink}
+            style={{ borderWidth: 1, borderColor: tc.line }}
+          />
+        </View>
+
+        <View style={styles.stepsControls}>
+          <TextInput
+            value={weightInput}
+            onChangeText={setWeightInput}
+            keyboardType="decimal-pad"
+            placeholder="VD: 68.2"
+            placeholderTextColor={tc.inkTertiary}
+            style={[
+              styles.stepsInput,
+              { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
+            ]}
+          />
+          <Pressable
+            onPress={handleSaveWeight}
+            style={[styles.stepSaveBtn, { backgroundColor: tc.volt, borderColor: tc.line }]}
+          >
+            <Text style={[styles.stepSaveTxt, { color: tc.onVolt }]}>LƯU KG</Text>
+          </Pressable>
+        </View>
+
+        {weightSeries.length >= 2 && (() => {
+          const vals = weightSeries.flatMap((w) => [w.raw, w.avg7]);
+          const minW = Math.min(...vals) - 0.5;
+          const maxW = Math.max(...vals) + 0.5;
+          const span = Math.max(1, maxW - minW);
+          const wChartH = 100;
+          const toX = (i: number) =>
+            weightSeries.length === 1
+              ? CHART_WIDTH / 2
+              : (i / (weightSeries.length - 1)) * (CHART_WIDTH - 20) + 10;
+          const toY = (v: number) =>
+            wChartH - 18 - ((v - minW) / span) * (wChartH - 28);
+          const avgPoints = weightSeries.map((w, i) => `${toX(i)},${toY(w.avg7)}`).join(' ');
+          return (
+            <View style={{ alignItems: 'center' }}>
+              <Svg width={CHART_WIDTH} height={wChartH}>
+                <Polyline
+                  points={avgPoints}
+                  fill="none"
+                  stroke={tc.cobalt}
+                  strokeWidth={2.5}
+                />
+                {weightSeries.map((w, i) => (
+                  <Circle
+                    key={w.date}
+                    cx={toX(i)}
+                    cy={toY(w.raw)}
+                    r={3.5}
+                    fill={tc.signal}
+                  />
+                ))}
+              </Svg>
+              <Text style={{ fontFamily: MONO, fontSize: 9, color: tc.inkSecondary }}>
+                Chấm cam: cân ngày · Đường xanh: TB trượt 7 ngày ({weightSeries[weightSeries.length - 1].avg7} kg)
+              </Text>
+            </View>
+          );
+        })()}
+
+        <Text style={[styles.emptyHint, { color: tc.inkSecondary, textAlign: 'left', paddingVertical: 2 }]}>
+          {adaptive.note}
+        </Text>
+        {adaptive.ready && (
+          <Pressable
+            onPress={() => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              onApplyAdaptiveTDEE(adaptive.tdee);
+            }}
+            style={[styles.stepSaveBtn, { backgroundColor: tc.darkPlate, borderColor: tc.line, paddingVertical: 10 }]}
+          >
+            <Text style={[styles.stepSaveTxt, { color: tc.volt }]}>
+              ÁP DỤNG {adaptive.tdee.toLocaleString('vi-VN')} KCAL LÀM MỤC TIÊU NỀN
+            </Text>
+          </Pressable>
+        )}
+      </View>
+
+      {/* AI Weekly Coach Card */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Ionicons name="sparkles" size={18} color={tc.cobalt} />
+            <Text style={[styles.cardTitle, { color: tc.ink }]}>AI Weekly Coach</Text>
+          </View>
+          <TapeLabel
+            text={`${strengthPeriodStats.count} TẠ · ${strengthPeriodStats.prs} PR`}
+            bg={tc.volt}
+            color={tc.onVolt}
+            style={{ borderWidth: 1, borderColor: tc.line }}
+          />
+        </View>
+        <Text style={{ fontFamily: MONO, fontSize: 10, color: tc.inkSecondary }}>
+          Volume {period}D: {strengthPeriodStats.totalVolume.toLocaleString('vi-VN')} kg
+        </Text>
+        <Pressable
+          onPress={handleRunWeeklyCoach}
+          disabled={coachBusy}
+          style={[styles.hwBtn, { backgroundColor: tc.cobalt, borderColor: tc.line }]}
+        >
+          {coachBusy ? (
+            <ActivityIndicator size="small" color="#FFF" />
+          ) : (
+            <Ionicons name="analytics-outline" size={16} color="#FFF" />
+          )}
+          <Text style={[styles.hwBtnTxt, { color: '#FFF' }]}>
+            {coachBusy ? 'Đang phân tích tuần...' : 'NHẬN XÉT 7 NGÀY QUA'}
+          </Text>
+        </Pressable>
+        {coachText ? (
+          <View style={{ backgroundColor: tc.bg, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: tc.line, gap: 4 }}>
+            <Text style={{ fontFamily: MONO, fontSize: 9, color: tc.cobalt }}>
+              {coachLive ? '● GEMINI COACH' : '○ LOCAL COACH'}
+            </Text>
+            <Text style={{ fontFamily: SANS, fontSize: 13, lineHeight: 19, color: tc.ink }}>
+              {coachText}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {/* Workouts & Garmin/Strava Sync Summary */}

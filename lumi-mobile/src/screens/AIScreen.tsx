@@ -333,7 +333,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 14,
     paddingTop: 12,
-    paddingBottom: 94,
+    paddingBottom: 104,
     gap: 10,
   },
   header: {

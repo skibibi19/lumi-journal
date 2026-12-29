@@ -324,7 +324,102 @@ create policy "lumi_photos_delete_own" on storage.objects
   );
 
 
--- 6. SAFE ACCOUNT DELETION RPC (required for Google Play Store)
+-- 9. EXERCISE CATALOG (canonical gym/cardio movements + learned aliases)
+create table if not exists public.exercise_catalog (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  id text not null,
+  canonical_name text not null,
+  muscle_group text not null default 'other',
+  equipment text not null default 'other',
+  aliases jsonb not null default '[]'::jsonb,
+  is_custom boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.exercise_catalog enable row level security;
+
+drop policy if exists "ex_sel" on public.exercise_catalog;
+create policy "ex_sel" on public.exercise_catalog for select to authenticated using ((select auth.uid()) = user_id);
+drop policy if exists "ex_ins" on public.exercise_catalog;
+create policy "ex_ins" on public.exercise_catalog for insert to authenticated with check ((select auth.uid()) = user_id);
+drop policy if exists "ex_upd" on public.exercise_catalog;
+create policy "ex_upd" on public.exercise_catalog for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "ex_del" on public.exercise_catalog;
+create policy "ex_del" on public.exercise_catalog for delete to authenticated using ((select auth.uid()) = user_id);
+
+
+-- 10. STRENGTH SESSIONS (structured sets/reps/weight + PR + volume)
+create table if not exists public.strength_sessions (
+  id text primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date text not null,
+  title text not null,
+  split_day text,
+  exercises jsonb not null default '[]'::jsonb,
+  total_volume integer not null default 0,
+  estimated_calories integer not null default 0,
+  duration_min integer not null default 45,
+  linked_entry_id text,
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_strength_user_date on public.strength_sessions (user_id, date desc);
+
+alter table public.strength_sessions enable row level security;
+
+drop policy if exists "str_sel" on public.strength_sessions;
+create policy "str_sel" on public.strength_sessions for select to authenticated using ((select auth.uid()) = user_id);
+drop policy if exists "str_ins" on public.strength_sessions;
+create policy "str_ins" on public.strength_sessions for insert to authenticated with check ((select auth.uid()) = user_id);
+drop policy if exists "str_upd" on public.strength_sessions;
+create policy "str_upd" on public.strength_sessions for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "str_del" on public.strength_sessions;
+create policy "str_del" on public.strength_sessions for delete to authenticated using ((select auth.uid()) = user_id);
+
+
+-- 11. WEEKLY WORKOUT PLAN (T2-CN split schedule)
+create table if not exists public.workout_plans (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  schedule jsonb not null default '{}'::jsonb,
+  reminder_time text not null default '17:30',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.workout_plans enable row level security;
+
+drop policy if exists "wp_sel" on public.workout_plans;
+create policy "wp_sel" on public.workout_plans for select to authenticated using ((select auth.uid()) = user_id);
+drop policy if exists "wp_ins" on public.workout_plans;
+create policy "wp_ins" on public.workout_plans for insert to authenticated with check ((select auth.uid()) = user_id);
+drop policy if exists "wp_upd" on public.workout_plans;
+create policy "wp_upd" on public.workout_plans for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "wp_del" on public.workout_plans;
+create policy "wp_del" on public.workout_plans for delete to authenticated using ((select auth.uid()) = user_id);
+
+
+-- 12. DAILY MORNING WEIGHTS (for Adaptive TDEE)
+create table if not exists public.daily_weights (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  date text not null,
+  weight_kg numeric(5,2) not null check (weight_kg > 20 and weight_kg < 300),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, date)
+);
+
+alter table public.daily_weights enable row level security;
+
+drop policy if exists "wt_sel" on public.daily_weights;
+create policy "wt_sel" on public.daily_weights for select to authenticated using ((select auth.uid()) = user_id);
+drop policy if exists "wt_ins" on public.daily_weights;
+create policy "wt_ins" on public.daily_weights for insert to authenticated with check ((select auth.uid()) = user_id);
+drop policy if exists "wt_upd" on public.daily_weights;
+create policy "wt_upd" on public.daily_weights for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "wt_del" on public.daily_weights;
+create policy "wt_del" on public.daily_weights for delete to authenticated using ((select auth.uid()) = user_id);
+
+
+-- 13. SAFE ACCOUNT DELETION RPC (required for Google Play Store)
 create or replace function public.delete_my_account()
 returns void
 language plpgsql
@@ -343,11 +438,16 @@ begin
   delete from public.diary_entries where user_id = v_uid;
   delete from public.log_entries where user_id = v_uid;
   delete from public.daily_steps where user_id = v_uid;
+  delete from public.daily_weights where user_id = v_uid;
+  delete from public.strength_sessions where user_id = v_uid;
+  delete from public.exercise_catalog where user_id = v_uid;
+  delete from public.workout_plans where user_id = v_uid;
+  delete from public.account_backups where user_id = v_uid;
   delete from public.strava_connections where user_id = v_uid;
   delete from public.profiles where id = v_uid;
 
   delete from storage.objects
-  where bucket_id = 'lumi-photos'
+  where bucket_id in ('lumi-photos', 'lumi-photos-backups')
     and (storage.foldername(name))[1] = v_uid::text;
 
   delete from auth.users where id = v_uid;

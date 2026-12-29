@@ -35,39 +35,52 @@ export const AmbientBackdrop: React.FC = () => {
   );
 };
 
-/** Bespoke Lumi Field Instrument pixel-geometric emblem. */
+/** Bespoke Vault liquid-glass aperture dial emblem (matches app icon). */
 export const LumiBrandMark: React.FC<{ size?: number }> = ({ size = 34 }) => (
   <View
     style={{
       width: size,
       height: size,
-      backgroundColor: COLORS.ink,
-      borderRadius: 4,
+      backgroundColor: '#0E1014',
+      borderRadius: Math.round(size * 0.28),
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1.5,
-      borderColor: COLORS.ink,
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.22)',
+      overflow: 'hidden',
     }}
   >
+    {/* Inner milled dial ring */}
     <View
       style={{
-        width: size * 0.44,
-        height: size * 0.44,
-        backgroundColor: COLORS.signal,
+        width: size * 0.68,
+        height: size * 0.68,
         borderRadius: 999,
-        position: 'absolute',
-        top: size * 0.16,
-        left: size * 0.16,
+        borderWidth: 1.5,
+        borderColor: 'rgba(255,255,255,0.3)',
+        alignItems: 'center',
+        justifyContent: 'center',
       }}
-    />
+    >
+      {/* Glowing optical iris core */}
+      <View
+        style={{
+          width: size * 0.28,
+          height: size * 0.28,
+          borderRadius: 999,
+          backgroundColor: '#FF4D00',
+        }}
+      />
+    </View>
+    {/* Razor-thin volt locked notch */}
     <View
       style={{
-        width: size * 0.24,
-        height: size * 0.24,
-        backgroundColor: COLORS.volt,
+        width: 2,
+        height: size * 0.18,
+        backgroundColor: '#D4FF00',
+        borderRadius: 1,
         position: 'absolute',
-        bottom: size * 0.16,
-        right: size * 0.16,
+        top: size * 0.08,
       }}
     />
   </View>

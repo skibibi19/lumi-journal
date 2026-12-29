@@ -1,0 +1,966 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { File } from 'expo-file-system';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from 'expo-audio';
+import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  MUSCLE_META,
+  type ExerciseDef,
+  type StrengthExercise,
+  type StrengthSession,
+  type StrengthSet,
+  type WeekdayKey,
+  type WeeklyWorkoutPlan,
+} from '../types';
+import {
+  computeExerciseVolume,
+  estimate1RM,
+  estimateStrengthCalories,
+  getExerciseHistory,
+} from '../lib/exerciseCatalog';
+import { parseStrengthWithAI, type ParsedStrengthExerciseItem } from '../lib/aiService';
+import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
+import { GlassCard } from './LiquidGlass';
+import { ExercisePickerModal } from './ExercisePickerModal';
+import { WeeklySplitModal } from './WeeklySplitModal';
+
+interface StrengthJournalTabProps {
+  selectedDate: string;
+  catalog: ExerciseDef[];
+  sessions: StrengthSession[];
+  workoutPlan: WeeklyWorkoutPlan;
+  apiKey: string;
+  autoLoadTodaySplit?: boolean;
+  onSaveSession: (session: StrengthSession) => void;
+  onUpdateCatalog: (next: ExerciseDef[]) => void;
+  onSavePlan: (plan: WeeklyWorkoutPlan) => void;
+}
+
+interface DraftExercise extends StrengthExercise {
+  needsConfirmation?: boolean;
+  candidates?: Array<{ id: string; name: string; confidence: number }>;
+}
+
+const makeSet = (weightKg = 0, reps = 10): StrengthSet => ({
+  id: `set-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  weightKg,
+  reps,
+  completed: false,
+  isPR: false,
+});
+
+export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
+  selectedDate,
+  catalog,
+  sessions,
+  workoutPlan,
+  apiKey,
+  autoLoadTodaySplit,
+  onSaveSession,
+  onUpdateCatalog,
+  onSavePlan,
+}) => {
+  const { theme } = useTheme();
+  const tc = theme.colors;
+
+  const existing = useMemo(
+    () => sessions.find((s) => s.date === selectedDate),
+    [sessions, selectedDate]
+  );
+
+  const dayKey = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
+  const todayPlan = workoutPlan.schedule[dayKey];
+
+  const [sessionTitle, setSessionTitle] = useState(
+    existing?.title ?? (todayPlan?.type === 'strength' ? todayPlan.label : 'Buổi tập tạ')
+  );
+  const [durationMin, setDurationMin] = useState(String(existing?.durationMin ?? 50));
+  const [exercises, setExercises] = useState<DraftExercise[]>(existing?.exercises ?? []);
+  const [aiInput, setAiInput] = useState('');
+  const [parsing, setParsing] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [savedFlag, setSavedFlag] = useState(false);
+
+  // Voice recording via expo-audio
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const [recording, setRecording] = useState(false);
+  const [recSeconds, setRecSeconds] = useState(0);
+  const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // OLED Rest Timer
+  const [restTotal, setRestTotal] = useState(90);
+  const [restLeft, setRestLeft] = useState(0);
+  const [restActive, setRestActive] = useState(false);
+
+  // Modals
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerTargetIdx, setPickerTargetIdx] = useState<number | null>(null);
+  const [pickerRawQuery, setPickerRawQuery] = useState('');
+  const [pickerCandidates, setPickerCandidates] = useState<
+    Array<{ id: string; name: string; confidence: number }>
+  >([]);
+  const [splitOpen, setSplitOpen] = useState(false);
+
+  useEffect(() => {
+    const found = sessions.find((s) => s.date === selectedDate);
+    if (found) {
+      setSessionTitle(found.title);
+      setDurationMin(String(found.durationMin));
+      setExercises(found.exercises);
+    } else if (autoLoadTodaySplit && todayPlan?.type === 'strength' && todayPlan.exerciseIds.length > 0) {
+      setSessionTitle(todayPlan.label);
+      setExercises(
+        todayPlan.exerciseIds
+          .map((id) => catalog.find((c) => c.id === id))
+          .filter((x): x is ExerciseDef => Boolean(x))
+          .map((def) => {
+            const hist = getExerciseHistory(def.id, sessions);
+            const seedSets =
+              hist.lastSets.length > 0
+                ? hist.lastSets.slice(0, 3).map((s) => makeSet(s.weightKg, s.reps))
+                : [makeSet(0, 10), makeSet(0, 10), makeSet(0, 10)];
+            return {
+              exerciseId: def.id,
+              name: def.canonicalName,
+              sets: seedSets,
+            };
+          })
+      );
+    } else {
+      setSessionTitle(todayPlan?.type === 'strength' ? todayPlan.label : 'Buổi tập tạ');
+      setExercises([]);
+    }
+    setSavedFlag(false);
+  }, [selectedDate, autoLoadTodaySplit]);
+
+  // Countdown tick for Rest Timer
+  useEffect(() => {
+    if (!restActive || restLeft <= 0) return;
+    const id = setInterval(() => {
+      setRestLeft((prev) => {
+        if (prev <= 1) {
+          setRestActive(false);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(id);
+  }, [restActive, restLeft]);
+
+  useEffect(() => {
+    return () => {
+      if (recTimerRef.current) clearInterval(recTimerRef.current);
+    };
+  }, []);
+
+  const totalVolume = useMemo(
+    () => exercises.reduce((sum, ex) => sum + computeExerciseVolume(ex.sets), 0),
+    [exercises]
+  );
+
+  const estimatedCals = useMemo(
+    () => estimateStrengthCalories(Number(durationMin) || 50, totalVolume),
+    [durationMin, totalVolume]
+  );
+
+  const prCount = useMemo(() => {
+    let count = 0;
+    for (const ex of exercises) {
+      const hist = getExerciseHistory(ex.exerciseId, sessions, existing?.id);
+      for (const st of ex.sets) {
+        const rm = estimate1RM(st.weightKg, st.reps);
+        if (rm > 0 && hist.best1RM > 0 && rm > hist.best1RM) count++;
+      }
+    }
+    return count;
+  }, [exercises, sessions, existing?.id]);
+
+  const loadTodaySplit = () => {
+    if (!todayPlan || todayPlan.exerciseIds.length === 0) {
+      setSplitOpen(true);
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setSessionTitle(todayPlan.label);
+    const loaded: DraftExercise[] = todayPlan.exerciseIds
+      .map((id) => catalog.find((c) => c.id === id))
+      .filter((x): x is ExerciseDef => Boolean(x))
+      .map((def) => {
+        const hist = getExerciseHistory(def.id, sessions);
+        return {
+          exerciseId: def.id,
+          name: def.canonicalName,
+          sets:
+            hist.lastSets.length > 0
+              ? hist.lastSets.slice(0, 3).map((s) => makeSet(s.weightKg, s.reps))
+              : [makeSet(0, 10), makeSet(0, 10), makeSet(0, 10)],
+        };
+      });
+    setExercises(loaded);
+    setNotice(`Đã nạp ${loaded.length} bài từ lịch "${todayPlan.label}".`);
+  };
+
+  const appendParsedItems = (items: ParsedStrengthExerciseItem[]) => {
+    const mapped: DraftExercise[] = items.map((item) => {
+      const matched = item.exerciseId
+        ? catalog.find((c) => c.id === item.exerciseId)
+        : undefined;
+      return {
+        exerciseId: matched?.id ?? `unmatched_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        name: matched?.canonicalName ?? item.canonicalName ?? item.rawName,
+        rawInput: item.rawName,
+        sets: item.sets.map((s) => ({ ...makeSet(s.weightKg, s.reps), rpe: s.rpe })),
+        note: item.note,
+        needsConfirmation: item.needsConfirmation,
+        candidates: item.candidates,
+      };
+    });
+    setExercises((prev) => [...prev, ...mapped]);
+  };
+
+  const handleParseText = async () => {
+    if (!aiInput.trim()) {
+      setNotice('Nhập nhanh vd: "Bench press 60kg 8x3, bay vai 10kg 12x3"');
+      return;
+    }
+    setParsing(true);
+    setNotice('');
+    try {
+      const res = await parseStrengthWithAI({
+        text: aiInput.trim(),
+        catalog,
+        apiKey,
+      });
+      if (res.exercises.length > 0) {
+        appendParsedItems(res.exercises);
+        setAiInput('');
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+      setNotice(res.note);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Lỗi phân tích AI.');
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const handleToggleVoice = async () => {
+    if (Platform.OS === 'web') {
+      Alert.alert(
+        'Ghi âm AI trên iPhone / Android',
+        'Trình duyệt web chưa bật ghi âm gốc `.m4a`. Bạn hãy gõ nhanh hoặc dùng nút Micro trên bàn phím (Dictation) rồi bấm Phân tích!'
+      );
+      return;
+    }
+
+    if (recording) {
+      // Stop recording -> send base64 .m4a to Gemini
+      try {
+        if (recTimerRef.current) {
+          clearInterval(recTimerRef.current);
+          recTimerRef.current = null;
+        }
+        setRecording(false);
+        await recorder.stop();
+        const uri = recorder.uri;
+        if (!uri) {
+          setNotice('Không tìm thấy file ghi âm.');
+          return;
+        }
+        setParsing(true);
+        setNotice('Đang giải mã giọng nói bằng Gemini...');
+        const file = new File(uri);
+        const base64 = await file.base64();
+        const res = await parseStrengthWithAI({
+          audioBase64: base64,
+          audioMimeType: 'audio/mp4',
+          catalog,
+          apiKey,
+        });
+        if (res.transcript) setAiInput(res.transcript);
+        if (res.exercises.length > 0) {
+          appendParsedItems(res.exercises);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+        setNotice(res.note);
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Không xử lý được file ghi âm.');
+      } finally {
+        setParsing(false);
+        setRecSeconds(0);
+      }
+      return;
+    }
+
+    // Start recording
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Cần quyền Micro', 'Cho phép Lumi truy cập micro để ghi âm bài tập tạ.');
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      setRecording(true);
+      setRecSeconds(0);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      recTimerRef.current = setInterval(() => {
+        setRecSeconds((s) => s + 1);
+      }, 1000);
+    } catch (err) {
+      Alert.alert('Không mở được micro', err instanceof Error ? err.message : 'Thử lại nhé.');
+    }
+  };
+
+  const updateSet = (exIdx: number, setIdx: number, patch: Partial<StrengthSet>) => {
+    setExercises((prev) =>
+      prev.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        return {
+          ...ex,
+          sets: ex.sets.map((st, si) => (si === setIdx ? { ...st, ...patch } : st)),
+        };
+      })
+    );
+  };
+
+  const toggleCheckSet = (exIdx: number, setIdx: number) => {
+    const target = exercises[exIdx]?.sets[setIdx];
+    const nextCompleted = !target?.completed;
+    updateSet(exIdx, setIdx, { completed: nextCompleted });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (nextCompleted) {
+      setRestLeft(restTotal);
+      setRestActive(true);
+    }
+  };
+
+  const handleConfirmExercise = (def: ExerciseDef, learnedAlias?: string) => {
+    // Save learned alias permanently to catalog
+    if (learnedAlias && learnedAlias.trim()) {
+      const cleanAlias = learnedAlias.trim().toLowerCase();
+      if (!def.aliases.some((a) => a.toLowerCase() === cleanAlias) && def.canonicalName.toLowerCase() !== cleanAlias) {
+        const updatedDef: ExerciseDef = {
+          ...def,
+          aliases: [...def.aliases, cleanAlias],
+        };
+        onUpdateCatalog(catalog.map((c) => (c.id === def.id ? updatedDef : c)));
+      }
+    }
+
+    if (pickerTargetIdx !== null) {
+      setExercises((prev) =>
+        prev.map((ex, i) =>
+          i === pickerTargetIdx
+            ? {
+                ...ex,
+                exerciseId: def.id,
+                name: def.canonicalName,
+                needsConfirmation: false,
+                candidates: undefined,
+              }
+            : ex
+        )
+      );
+      setNotice(`Đã chuẩn hóa & học alias → "${def.canonicalName}".`);
+    } else {
+      const hist = getExerciseHistory(def.id, sessions);
+      setExercises((prev) => [
+        ...prev,
+        {
+          exerciseId: def.id,
+          name: def.canonicalName,
+          sets:
+            hist.lastSets.length > 0
+              ? hist.lastSets.slice(0, 3).map((s) => makeSet(s.weightKg, s.reps))
+              : [makeSet(0, 10), makeSet(0, 10), makeSet(0, 10)],
+        },
+      ]);
+    }
+    setPickerTargetIdx(null);
+  };
+
+  const handleCreateCustom = (created: ExerciseDef) => {
+    onUpdateCatalog([...catalog, created]);
+    handleConfirmExercise(created);
+  };
+
+  const handleSaveSession = () => {
+    if (exercises.length === 0) {
+      Alert.alert('Chưa có bài tập', 'Hãy thêm hoặc nhập nhanh ít nhất 1 bài tập nhé.');
+      return;
+    }
+
+    const sessionId = existing?.id ?? `str-${selectedDate}`;
+    const cleanedExercises: StrengthExercise[] = exercises.map((ex) => {
+      const hist = getExerciseHistory(ex.exerciseId, sessions, sessionId);
+      const sets: StrengthSet[] = ex.sets.map((st) => {
+        const rm = estimate1RM(st.weightKg, st.reps);
+        return {
+          ...st,
+          isPR: rm > 0 && hist.best1RM > 0 && rm > hist.best1RM,
+        };
+      });
+      return {
+        exerciseId: ex.exerciseId,
+        name: ex.name,
+        rawInput: ex.rawInput,
+        note: ex.note,
+        sets,
+      };
+    });
+
+    const session: StrengthSession = {
+      id: sessionId,
+      date: selectedDate,
+      title: sessionTitle.trim() || 'Buổi tập tạ',
+      splitDay: todayPlan?.label,
+      exercises: cleanedExercises,
+      totalVolume,
+      estimatedCalories: estimatedCals,
+      durationMin: Math.max(10, Math.round(Number(durationMin) || 50)),
+      linkedEntryId: existing?.linkedEntryId ?? `entry-gym-${selectedDate}`,
+      updatedAt: new Date().toISOString(),
+    };
+
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    onSaveSession(session);
+    setSavedFlag(true);
+    setTimeout(() => setSavedFlag(false), 2000);
+  };
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  return (
+    <View style={{ gap: 12 }}>
+      {/* Today Split Banner + Quick Load */}
+      <GlassCard variant={theme.isDark ? 'dark' : 'light'} radius={22} contentStyle={{ padding: 13, gap: 9 }}>
+        <View style={styles.rowBetween}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.microLbl, { color: tc.cobalt }]}>
+              LỊCH HÔM NAY · {todayPlan?.type === 'rest' ? 'NGHỈ PHỤC HỒI' : todayPlan?.type.toUpperCase()}
+            </Text>
+            <Text style={[styles.planTitle, { color: tc.ink }]} numberOfLines={1}>
+              {todayPlan?.label || 'Chưa đặt lịch tập'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setSplitOpen(true)}
+            style={[styles.planEditBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+          >
+            <Ionicons name="calendar-outline" size={14} color={tc.ink} />
+            <Text style={{ fontFamily: MONO, fontSize: 10, color: tc.ink }}>LỊCH TUẦN</Text>
+          </Pressable>
+        </View>
+        {todayPlan?.type === 'strength' && todayPlan.exerciseIds.length > 0 && (
+          <Pressable
+            onPress={loadTodaySplit}
+            style={[styles.loadSplitBtn, { backgroundColor: tc.volt, borderColor: tc.line }]}
+          >
+            <Ionicons name="flash-outline" size={15} color={tc.onVolt} />
+            <Text style={{ fontFamily: MONO, fontSize: 11, color: tc.onVolt }}>
+              NẠP {todayPlan.exerciseIds.length} BÀI TỪ LỊCH HÔM NAY
+            </Text>
+          </Pressable>
+        )}
+      </GlassCard>
+
+      {/* AI Text + Native Voice Input */}
+      <GlassCard variant={theme.isDark ? 'dark' : 'light'} radius={22} contentStyle={{ padding: 13, gap: 9 }}>
+        <View style={styles.rowBetween}>
+          <Text style={[styles.microLbl, { color: tc.inkSecondary }]}>
+            NHẬP NHANH AI (CHỮ HOẶC GIỌNG NÓI)
+          </Text>
+          {recording && (
+            <View style={styles.recPill}>
+              <Text style={{ fontFamily: MONO, fontSize: 9.5, color: '#FFFFFF' }}>
+                ● REC {formatTimer(recSeconds)}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <TextInput
+          value={aiInput}
+          onChangeText={setAiInput}
+          multiline
+          placeholder={'VD: "Đẩy ngực ngang 60kg 8x3, bay vai 10kg 12x3, kéo xô 50kg 10x3"'}
+          placeholderTextColor={tc.inkTertiary}
+          style={[
+            styles.aiTextBox,
+            { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
+          ]}
+        />
+
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Pressable
+            onPress={handleToggleVoice}
+            disabled={parsing}
+            style={[
+              styles.voiceBtn,
+              {
+                backgroundColor: recording ? '#E63946' : tc.darkPlate,
+                borderColor: tc.line,
+              },
+            ]}
+          >
+            <Ionicons name={recording ? 'stop' : 'mic'} size={16} color={recording ? '#FFF' : tc.volt} />
+            <Text style={{ fontFamily: MONO, fontSize: 10.5, color: recording ? '#FFF' : tc.volt }}>
+              {recording ? 'DỪNG & DỊCH' : 'REC VOICE'}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={handleParseText}
+            disabled={parsing}
+            style={[styles.parseBtn, { backgroundColor: tc.cobalt }]}
+          >
+            {parsing ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <>
+                <Ionicons name="sparkles" size={15} color="#FFF" />
+                <Text style={{ fontFamily: MONO, fontSize: 11, color: '#FFF' }}>PHÂN TÍCH AI</Text>
+              </>
+            )}
+          </Pressable>
+        </View>
+
+        {notice ? (
+          <Text style={[styles.noticeTxt, { color: tc.ink, backgroundColor: tc.bg, borderColor: tc.cobalt }]}>
+            {notice}
+          </Text>
+        ) : null}
+      </GlassCard>
+
+      {/* Session Title + Live KPIs */}
+      <GlassCard variant="dark" radius={22} contentStyle={{ padding: 13, gap: 10 }}>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput
+            value={sessionTitle}
+            onChangeText={setSessionTitle}
+            placeholder="Tên buổi tập..."
+            placeholderTextColor="#7D7B73"
+            style={[styles.sessionTitleInput, { flex: 1 }]}
+          />
+          <View style={styles.durBox}>
+            <TextInput
+              value={durationMin}
+              onChangeText={setDurationMin}
+              keyboardType="number-pad"
+              style={styles.durInput}
+            />
+            <Text style={{ fontFamily: MONO, fontSize: 9, color: '#8E8C84' }}>phút</Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <View>
+            <Text style={styles.kpiLbl}>VOLUME</Text>
+            <Text style={styles.kpiVal}>{totalVolume.toLocaleString('vi-VN')} kg</Text>
+          </View>
+          <View>
+            <Text style={styles.kpiLbl}>ĐỐT DỰ KIẾN</Text>
+            <Text style={[styles.kpiVal, { color: '#D4FF00' }]}>+{estimatedCals} kcal</Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.kpiLbl}>KỶ LỤC MỚI</Text>
+            <Text style={[styles.kpiVal, { color: prCount > 0 ? '#FF6B5B' : '#A2A29B' }]}>
+              {prCount} PR
+            </Text>
+          </View>
+        </View>
+      </GlassCard>
+
+      {/* Floating OLED Rest Timer */}
+      <GlassCard variant="dark" radius={20} contentStyle={styles.restCard}>
+        <View>
+          <Text style={{ fontFamily: MONO, fontSize: 8.5, color: '#A2A29B' }}>REST TIMER // OLED</Text>
+          <Text style={[styles.restDigits, restActive && { color: '#D4FF00' }]}>
+            {formatTimer(restActive ? restLeft : restTotal)}
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
+          {[60, 90, 120].map((s) => (
+            <Pressable
+              key={s}
+              onPress={() => {
+                setRestTotal(s);
+                setRestLeft(s);
+                setRestActive(true);
+                Haptics.selectionAsync();
+              }}
+              style={[
+                styles.restChip,
+                restTotal === s && restActive && { backgroundColor: '#D4FF00' },
+              ]}
+            >
+              <Text
+                style={{
+                  fontFamily: MONO,
+                  fontSize: 9.5,
+                  color: restTotal === s && restActive ? '#111111' : '#ECEBE4',
+                }}
+              >
+                {s}s
+              </Text>
+            </Pressable>
+          ))}
+          {restActive ? (
+            <Pressable
+              onPress={() => {
+                setRestActive(false);
+                setRestLeft(0);
+              }}
+              style={[styles.restChip, { backgroundColor: '#FF4D00' }]}
+            >
+              <Ionicons name="close" size={14} color="#111" />
+            </Pressable>
+          ) : null}
+        </View>
+      </GlassCard>
+
+      {/* Exercise Cards */}
+      {exercises.map((ex, exIdx) => {
+        const def = catalog.find((c) => c.id === ex.exerciseId);
+        const muscle = def ? MUSCLE_META[def.muscleGroup] : MUSCLE_META.other;
+        const hist = getExerciseHistory(ex.exerciseId, sessions, existing?.id);
+        const exVol = computeExerciseVolume(ex.sets);
+        const maxRm = Math.max(0, ...ex.sets.map((s) => estimate1RM(s.weightKg, s.reps)));
+        const hasPR = maxRm > 0 && hist.best1RM > 0 && maxRm > hist.best1RM;
+
+        return (
+          <GlassCard
+            key={`${ex.exerciseId}-${exIdx}`}
+            variant={theme.isDark ? 'dark' : 'light'}
+            radius={22}
+            contentStyle={{ padding: 13, gap: 9 }}
+          >
+            <View style={styles.rowBetween}>
+              <Pressable
+                style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                onPress={() => {
+                  setPickerTargetIdx(exIdx);
+                  setPickerRawQuery(ex.rawInput || ex.name);
+                  setPickerCandidates(ex.candidates ?? []);
+                  setPickerOpen(true);
+                }}
+              >
+                <View style={[styles.muscleBar, { backgroundColor: muscle.color }]} />
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={[styles.exTitle, { color: tc.ink }]} numberOfLines={1}>
+                      {ex.name}
+                    </Text>
+                    {hasPR && (
+                      <View style={styles.prBadge}>
+                        <Text style={{ fontFamily: MONO, fontSize: 8.5, color: '#111111' }}>NEW PR!</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={[styles.exSub, { color: tc.inkSecondary }]}>
+                    {muscle.label} · Vol {exVol.toLocaleString('vi-VN')}kg · 1RM ~{maxRm}kg
+                  </Text>
+                </View>
+              </Pressable>
+              <Pressable
+                onPress={() => setExercises((prev) => prev.filter((_, i) => i !== exIdx))}
+                hitSlop={8}
+              >
+                <Ionicons name="trash-outline" size={17} color={tc.inkTertiary} />
+              </Pressable>
+            </View>
+
+            {/* Confirm canonicalization warning */}
+            {ex.needsConfirmation && (
+              <Pressable
+                onPress={() => {
+                  setPickerTargetIdx(exIdx);
+                  setPickerRawQuery(ex.rawInput || ex.name);
+                  setPickerCandidates(ex.candidates ?? []);
+                  setPickerOpen(true);
+                }}
+                style={styles.confirmBanner}
+              >
+                <Ionicons name="help-circle-outline" size={15} color="#B45309" />
+                <Text style={{ fontFamily: MONO, fontSize: 9.5, color: '#92400E', flex: 1 }}>
+                  "{ex.rawInput}" — chạm để xác nhận bài chuẩn & nhớ alias
+                </Text>
+              </Pressable>
+            )}
+
+            {/* Progressive overload hint */}
+            {hist.lastSets.length > 0 && (
+              <Text style={{ fontFamily: MONO, fontSize: 9.5, color: tc.cobalt }}>
+                ↗ Lần trước ({hist.lastDate?.slice(5)}): {hist.lastSets[0].weightKg}kg × {hist.lastSets[0].reps} · Best 1RM {hist.best1RM}kg
+              </Text>
+            )}
+
+            {/* Sets Header */}
+            <View style={styles.setHeaderRow}>
+              <Text style={[styles.setColLbl, { width: 28, color: tc.inkTertiary }]}>SET</Text>
+              <Text style={[styles.setColLbl, { flex: 1, color: tc.inkTertiary }]}>KG</Text>
+              <Text style={[styles.setColLbl, { flex: 1, color: tc.inkTertiary }]}>REPS</Text>
+              <Text style={[styles.setColLbl, { width: 46, color: tc.inkTertiary }]}>RPE</Text>
+              <Text style={[styles.setColLbl, { width: 34, textAlign: 'center', color: tc.inkTertiary }]}>✓</Text>
+            </View>
+
+            {ex.sets.map((st, setIdx) => (
+              <View key={st.id} style={styles.setRow}>
+                <Text style={[styles.setIdxTxt, { color: tc.inkSecondary }]}>{setIdx + 1}</Text>
+                <TextInput
+                  value={st.weightKg > 0 ? String(st.weightKg) : ''}
+                  placeholder="0"
+                  placeholderTextColor={tc.inkTertiary}
+                  keyboardType="decimal-pad"
+                  onChangeText={(v) =>
+                    updateSet(exIdx, setIdx, { weightKg: Math.max(0, Number(v.replace(',', '.')) || 0) })
+                  }
+                  style={[
+                    styles.setInput,
+                    { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
+                  ]}
+                />
+                <TextInput
+                  value={String(st.reps)}
+                  keyboardType="number-pad"
+                  onChangeText={(v) =>
+                    updateSet(exIdx, setIdx, { reps: Math.max(0, Number(v) || 0) })
+                  }
+                  style={[
+                    styles.setInput,
+                    { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
+                  ]}
+                />
+                <TextInput
+                  value={st.rpe ? String(st.rpe) : ''}
+                  placeholder="-"
+                  placeholderTextColor={tc.inkTertiary}
+                  keyboardType="decimal-pad"
+                  onChangeText={(v) =>
+                    updateSet(exIdx, setIdx, { rpe: Number(v) > 0 ? Math.min(10, Number(v)) : undefined })
+                  }
+                  style={[
+                    styles.setInput,
+                    { flex: 0, width: 46, backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
+                  ]}
+                />
+                <Pressable
+                  onPress={() => toggleCheckSet(exIdx, setIdx)}
+                  style={[
+                    styles.checkBtn,
+                    {
+                      backgroundColor: st.completed ? tc.volt : tc.bg,
+                      borderColor: tc.line,
+                    },
+                  ]}
+                >
+                  <Ionicons name="checkmark" size={16} color={st.completed ? tc.onVolt : tc.inkTertiary} />
+                </Pressable>
+              </View>
+            ))}
+
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                onPress={() => {
+                  const last = ex.sets[ex.sets.length - 1];
+                  setExercises((prev) =>
+                    prev.map((it, i) =>
+                      i === exIdx
+                        ? { ...it, sets: [...it.sets, makeSet(last?.weightKg ?? 0, last?.reps ?? 10)] }
+                        : it
+                    )
+                  );
+                }}
+                style={[styles.miniActBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+              >
+                <Text style={{ fontFamily: MONO, fontSize: 10, color: tc.ink }}>+ THÊM HIỆP</Text>
+              </Pressable>
+              {ex.sets.length > 1 && (
+                <Pressable
+                  onPress={() =>
+                    setExercises((prev) =>
+                      prev.map((it, i) =>
+                        i === exIdx ? { ...it, sets: it.sets.slice(0, -1) } : it
+                      )
+                    )
+                  }
+                  style={[styles.miniActBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+                >
+                  <Text style={{ fontFamily: MONO, fontSize: 10, color: tc.inkSecondary }}>− BỚT</Text>
+                </Pressable>
+              )}
+            </View>
+          </GlassCard>
+        );
+      })}
+
+      {/* Add Exercise + Save Session */}
+      <Pressable
+        onPress={() => {
+          setPickerTargetIdx(null);
+          setPickerRawQuery('');
+          setPickerCandidates([]);
+          setPickerOpen(true);
+        }}
+        style={[styles.addExBtn, { backgroundColor: tc.surface, borderColor: tc.line }]}
+      >
+        <Ionicons name="add" size={18} color={tc.ink} />
+        <Text style={{ fontFamily: MONO, fontSize: 11.5, color: tc.ink }}>
+          THÊM BÀI TẬP TỪ DANH MỤC ({catalog.length})
+        </Text>
+      </Pressable>
+
+      <Pressable
+        onPress={handleSaveSession}
+        style={[styles.saveBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
+      >
+        <Ionicons name="checkmark-circle" size={18} color={tc.onSignal} />
+        <Text style={{ fontFamily: MONO, fontSize: 12.5, color: tc.onSignal }}>
+          {savedFlag
+            ? 'ĐÃ LƯU & ĐỒNG BỘ +CALO ✓'
+            : `LƯU BUỔI TẬP (+${estimatedCals} KCAL VÀO NGÀY)`}
+        </Text>
+      </Pressable>
+
+      <ExercisePickerModal
+        visible={pickerOpen}
+        rawQuery={pickerRawQuery}
+        candidates={pickerCandidates}
+        catalog={catalog}
+        onClose={() => setPickerOpen(false)}
+        onSelect={handleConfirmExercise}
+        onCreateCustom={handleCreateCustom}
+      />
+
+      <WeeklySplitModal
+        visible={splitOpen}
+        plan={workoutPlan}
+        catalog={catalog}
+        apiKey={apiKey}
+        onClose={() => setSplitOpen(false)}
+        onSave={onSavePlan}
+      />
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  microLbl: { fontFamily: MONO, fontSize: 9.5, letterSpacing: 0.7 },
+  planTitle: { fontFamily: DISPLAY, fontSize: 16, marginTop: 2 },
+  planEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  loadSplitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1.2,
+    borderRadius: 14,
+    paddingVertical: 9,
+  },
+  recPill: { backgroundColor: '#E63946', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  aiTextBox: {
+    borderWidth: 1.2,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 62,
+    fontFamily: SANS,
+    fontSize: 13.5,
+    textAlignVertical: 'top',
+  },
+  voiceBtn: {
+    flex: 0.9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1.2,
+    borderRadius: 14,
+    paddingVertical: 11,
+  },
+  parseBtn: {
+    flex: 1.1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 14,
+    paddingVertical: 11,
+  },
+  noticeTxt: { fontFamily: SANS, fontSize: 12, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7 },
+
+  sessionTitleInput: { fontFamily: DISPLAY, fontSize: 17, color: '#F7F6F0', padding: 0 },
+  durBox: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  durInput: { fontFamily: MONO, fontSize: 13, color: '#FFFFFF', minWidth: 28, textAlign: 'right', padding: 0 },
+  kpiLbl: { fontFamily: MONO, fontSize: 8.5, color: '#8E8C84' },
+  kpiVal: { fontFamily: MONO, fontSize: 14, color: '#FFFFFF', marginTop: 1, fontVariant: ['tabular-nums'] },
+
+  restCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 10 },
+  restDigits: { fontFamily: MONO, fontSize: 24, color: '#FFFFFF', fontVariant: ['tabular-nums'] },
+  restChip: { backgroundColor: 'rgba(255,255,255,0.12)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999 },
+
+  muscleBar: { width: 5, height: 32, borderRadius: 3 },
+  exTitle: { fontFamily: SANS_BOLD, fontSize: 14.5 },
+  exSub: { fontFamily: MONO, fontSize: 9.5, marginTop: 1 },
+  prBadge: { backgroundColor: '#D4FF00', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
+  confirmBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(245,158,11,0.16)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  setHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 },
+  setColLbl: { fontFamily: MONO, fontSize: 9 },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  setIdxTxt: { fontFamily: MONO, fontSize: 11, width: 28, textAlign: 'center' },
+  setInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 7,
+    textAlign: 'center',
+    fontFamily: MONO,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+  },
+  checkBtn: { width: 34, height: 34, borderRadius: 10, borderWidth: 1.2, alignItems: 'center', justifyContent: 'center' },
+  miniActBtn: { flex: 1, alignItems: 'center', paddingVertical: 7, borderWidth: 1, borderRadius: 10 },
+  addExBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.2, borderStyle: 'dashed', borderRadius: 18, paddingVertical: 12 },
+  saveBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1.5, borderRadius: 20, paddingVertical: 14 },
+});

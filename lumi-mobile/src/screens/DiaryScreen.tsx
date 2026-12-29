@@ -14,8 +14,11 @@ import {
   DIARY_TAGS,
   MOOD_META,
   type DiaryEntry,
+  type ExerciseDef,
   type LogEntry,
   type MoodType,
+  type StrengthSession,
+  type WeeklyWorkoutPlan,
 } from '../types';
 import {
   formatReadableDate,
@@ -26,6 +29,7 @@ import {
 import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { animateLayout } from '../components/AppleMotion';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
+import { StrengthJournalTab } from '../components/StrengthJournalTab';
 
 interface DiaryScreenProps {
   selectedDate: string;
@@ -33,8 +37,17 @@ interface DiaryScreenProps {
   onChangeDate: (date: string) => void;
   diaries: DiaryEntry[];
   entries: LogEntry[];
+  catalog: ExerciseDef[];
+  strengthSessions: StrengthSession[];
+  workoutPlan: WeeklyWorkoutPlan;
+  apiKey: string;
+  initialMode?: 'write' | 'strength';
+  autoLoadTodaySplit?: boolean;
   onSaveDiary: (diary: DiaryEntry) => void;
   onDeleteDiary: (id: string) => void;
+  onSaveStrengthSession: (session: StrengthSession) => void;
+  onUpdateCatalog: (next: ExerciseDef[]) => void;
+  onSaveWorkoutPlan: (plan: WeeklyWorkoutPlan) => void;
 }
 
 export const DiaryScreen: React.FC<DiaryScreenProps> = ({
@@ -43,12 +56,26 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   onChangeDate,
   diaries,
   entries,
+  catalog,
+  strengthSessions,
+  workoutPlan,
+  apiKey,
+  initialMode = 'write',
+  autoLoadTodaySplit = false,
   onSaveDiary,
   onDeleteDiary,
+  onSaveStrengthSession,
+  onUpdateCatalog,
+  onSaveWorkoutPlan,
 }) => {
   const { theme } = useTheme();
   const tc = theme.colors;
+  const [mode, setMode] = useState<'write' | 'strength'>(initialMode);
   const existing = diaries.find((d) => d.date === selectedDate);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
 
   const [title, setTitle] = useState(existing?.title ?? '');
   const [content, setContent] = useState(existing?.content ?? '');
@@ -118,9 +145,52 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.header, { borderBottomColor: tc.line }]}>
-        <Text style={[styles.sub, { color: tc.inkSecondary }]}>DOSSIER // ARCHIVE TAPE</Text>
-        <Text style={[styles.title, { color: tc.ink }]}>JOURNAL</Text>
+      <View style={[styles.header, { borderBottomColor: tc.line, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }]}>
+        <View>
+          <Text style={[styles.sub, { color: tc.inkSecondary }]}>
+            {mode === 'strength' ? 'GYM // STRENGTH LOG' : 'DOSSIER // ARCHIVE TAPE'}
+          </Text>
+          <Text style={[styles.title, { color: tc.ink }]}>
+            {mode === 'strength' ? 'TẬP TẠ' : 'JOURNAL'}
+          </Text>
+        </View>
+
+        <View style={{ flexDirection: 'row', backgroundColor: tc.surface, borderWidth: 1.2, borderColor: tc.line, borderRadius: 999, padding: 3, gap: 3 }}>
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync();
+              animateLayout();
+              setMode('write');
+            }}
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 999,
+              backgroundColor: mode === 'write' ? tc.darkPlate : 'transparent',
+            }}
+          >
+            <Text style={{ fontFamily: MONO, fontSize: 10.5, color: mode === 'write' ? tc.volt : tc.inkSecondary }}>
+              VIẾT
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync();
+              animateLayout();
+              setMode('strength');
+            }}
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 999,
+              backgroundColor: mode === 'strength' ? tc.volt : 'transparent',
+            }}
+          >
+            <Text style={{ fontFamily: MONO, fontSize: 10.5, color: mode === 'strength' ? tc.onVolt : tc.inkSecondary }}>
+              TẬP TẠ
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* 7-day ruled index strip */}
@@ -171,6 +241,20 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         })}
       </View>
 
+      {mode === 'strength' ? (
+        <StrengthJournalTab
+          selectedDate={selectedDate}
+          catalog={catalog}
+          sessions={strengthSessions}
+          workoutPlan={workoutPlan}
+          apiKey={apiKey}
+          autoLoadTodaySplit={autoLoadTodaySplit}
+          onSaveSession={onSaveStrengthSession}
+          onUpdateCatalog={onUpdateCatalog}
+          onSavePlan={onSaveWorkoutPlan}
+        />
+      ) : (
+        <>
       {/* Editor Dossier */}
       <View style={[styles.card, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
         <View style={styles.editorTop}>
@@ -365,6 +449,8 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           ))
         )}
       </View>
+        </>
+      )}
     </ScrollView>
   );
 };

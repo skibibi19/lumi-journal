@@ -31,10 +31,15 @@ import {
   type ActiveTab,
   type ChatMessage,
   type DailyStepsMap,
+  type DailyWeightMap,
   type DiaryEntry,
   type EntryType,
+  type ExerciseDef,
   type LogEntry,
+  type StrengthSession,
   type UserSettings,
+  type WeekdayKey,
+  type WeeklyWorkoutPlan,
 } from './src/types';
 import { DEFAULT_SETTINGS, storage } from './src/lib/storage';
 import { cloudSync } from './src/lib/cloudSync';
@@ -42,6 +47,8 @@ import { backupService } from './src/lib/backupService';
 import { stravaService } from './src/lib/stravaService';
 import { getSupabaseClient } from './src/lib/supabase';
 import { createSeedData } from './src/lib/seedData';
+import { DEFAULT_EXERCISES, DEFAULT_WEEKLY_PLAN, mergeExerciseCatalog } from './src/lib/exerciseCatalog';
+import { getLayoutPreset } from './src/lib/layoutPresets';
 import { formatDateKey } from './src/lib/dateUtils';
 import { COLORS, DISPLAY, MONO, ThemeContext, applyThemeToColors } from './src/theme';
 import { getThemePreset, type ThemeId } from './src/lib/themePresets';
@@ -54,11 +61,10 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { CaptureModal } from './src/components/CaptureModal';
 import { AuthModal } from './src/components/AuthModal';
 import { FloatingInstantStack } from './src/components/FloatingInstantStack';
+import { LiquidDock } from './src/components/LiquidDock';
+import { LayoutMeshBackdrop } from './src/components/LiquidGlass';
 import { SMOOTH_EASE } from './src/components/AppleMotion';
 import {
-  AmbientBackdrop,
-  HardwareKey,
-  LiveLed,
   LumiBrandMark,
 } from './src/components/ArtElements';
 
@@ -83,10 +89,17 @@ function LumiApp() {
   const [diaries, setDiaries] = useState<DiaryEntry[]>([]);
   const [chats, setChats] = useState<ChatMessage[]>([]);
   const [stepsMap, setStepsMap] = useState<DailyStepsMap>({});
+  const [catalog, setCatalog] = useState<ExerciseDef[]>(DEFAULT_EXERCISES);
+  const [strengthSessions, setStrengthSessions] = useState<StrengthSession[]>([]);
+  const [workoutPlan, setWorkoutPlan] = useState<WeeklyWorkoutPlan>(DEFAULT_WEEKLY_PLAN);
+  const [weightsMap, setWeightsMap] = useState<DailyWeightMap>({});
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
 
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureType, setCaptureType] = useState<EntryType>('meal');
+  const [editingEntry, setEditingEntry] = useState<LogEntry | null>(null);
+  const [diaryMode, setDiaryMode] = useState<'write' | 'strength'>('write');
+  const [autoLoadSplit, setAutoLoadSplit] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -129,17 +142,25 @@ function LumiApp() {
             storage.markSeeded(),
           ]);
         }
-        const [e, d, c, st, s] = await Promise.all([
+        const [e, d, c, st, cat, str, wp, wt, s] = await Promise.all([
           storage.getEntries(),
           storage.getDiaries(),
           storage.getChats(),
           storage.getSteps(),
+          storage.getExerciseCatalog(),
+          storage.getStrengthSessions(),
+          storage.getWorkoutPlan(),
+          storage.getDailyWeights(),
           storage.getSettings(),
         ]);
         setEntries(e);
         setDiaries(d);
         setChats(c.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
         setStepsMap(st);
+        setCatalog(cat);
+        setStrengthSessions(str);
+        setWorkoutPlan(wp);
+        setWeightsMap(wt);
         setSettings(s);
 
         // Restore Supabase session if configured & auto-sync pending photos + daily backup
@@ -263,6 +284,23 @@ function LumiApp() {
       setStepsMap(remote.steps);
       await storage.saveSteps(remote.steps);
     }
+    if (remote.catalog && remote.catalog.length > 0) {
+      const mergedCat = mergeExerciseCatalog(remote.catalog);
+      setCatalog(mergedCat);
+      await storage.saveExerciseCatalog(mergedCat);
+    }
+    if (remote.strengthSessions && remote.strengthSessions.length > 0) {
+      setStrengthSessions(remote.strengthSessions);
+      await storage.saveStrengthSessions(remote.strengthSessions);
+    }
+    if (remote.workoutPlan) {
+      setWorkoutPlan(remote.workoutPlan);
+      await storage.saveWorkoutPlan(remote.workoutPlan);
+    }
+    if (remote.weights && Object.keys(remote.weights).length > 0) {
+      setWeightsMap(remote.weights);
+      await storage.saveDailyWeights(remote.weights);
+    }
   };
 
   const switchTab = (tab: ActiveTab) => {
@@ -293,8 +331,86 @@ function LumiApp() {
   };
 
   const openCapture = (type: EntryType) => {
+    setEditingEntry(null);
     setCaptureType(type);
     setCaptureOpen(true);
+  };
+
+  const openEditEntry = (entry: LogEntry) => {
+    setEditingEntry(entry);
+    setCaptureType(entry.type);
+    setCaptureOpen(true);
+  };
+
+  const handleUpdateWeight = async (date: string, weightKg: number) => {
+    const next = { ...weightsMap, [date]: weightKg };
+    setWeightsMap(next);
+    await storage.saveDailyWeights(next);
+    if (userId) cloudSync.upsertDailyWeight(userId, date, weightKg).catch(() => {});
+  };
+
+  const handleApplyAdaptiveTDEE = async (tdee: number) => {
+    const goal = settings.biometrics?.goal ?? 'maintain';
+    const delta = goal === 'cut' ? -450 : goal === 'bulk' ? 250 : 0;
+    const minSafe = settings.biometrics?.sex === 'female' ? 1200 : 1400;
+    const nextBase = Math.max(minSafe, Math.round((tdee + delta) / 10) * 10);
+    const nextSettings: UserSettings = { ...settings, dailyCalorieGoal: nextBase };
+    await handleSaveSettings(nextSettings);
+    Alert.alert(
+      'Đã áp dụng Adaptive TDEE!',
+      `Mục tiêu nền mới: ${nextBase.toLocaleString('vi-VN')} kcal/ngày (từ TDEE thực tế ${tdee.toLocaleString('vi-VN')} kcal).`
+    );
+  };
+
+  const handleUpdateCatalog = async (next: ExerciseDef[]) => {
+    setCatalog(next);
+    await storage.saveExerciseCatalog(next);
+    if (userId) {
+      for (const ex of next) {
+        if (ex.isCustom || ex.aliases.length > 0) {
+          cloudSync.upsertExercise(userId, ex).catch(() => {});
+        }
+      }
+    }
+  };
+
+  const handleSaveWorkoutPlan = async (plan: WeeklyWorkoutPlan) => {
+    setWorkoutPlan(plan);
+    await storage.saveWorkoutPlan(plan);
+    if (userId) cloudSync.upsertWorkoutPlan(userId, plan).catch(() => {});
+  };
+
+  const handleSaveStrengthSession = async (session: StrengthSession) => {
+    const nextSessions = [
+      session,
+      ...strengthSessions.filter((s) => s.id !== session.id),
+    ].sort((a, b) => b.date.localeCompare(a.date));
+    setStrengthSessions(nextSessions);
+    await storage.saveStrengthSessions(nextSessions);
+    if (userId) cloudSync.upsertStrengthSession(userId, session).catch(() => {});
+
+    // 2-way link to FIELD LOG & daily burn-adjusted calories/macros!
+    const linkedId = session.linkedEntryId ?? `entry-gym-${session.date}`;
+    const existingEntry = entries.find((e) => e.id === linkedId);
+    const linkedEntry: LogEntry = {
+      id: linkedId,
+      type: 'workout',
+      date: session.date,
+      createdAt: existingEntry?.createdAt ?? new Date().toISOString(),
+      title: session.title,
+      note: `${session.exercises.length} bài · Volume ${session.totalVolume.toLocaleString('vi-VN')} kg`,
+      accentEmoji: '🏋️',
+      accentBg1: '#EBF3FF',
+      accentBg2: '#D9E8FF',
+      calories: session.estimatedCalories,
+      workout: {
+        sport: 'gym',
+        durationMin: session.durationMin,
+        caloriesBurned: session.estimatedCalories,
+        source: 'manual',
+      },
+    };
+    await handleSaveEntry(linkedEntry);
   };
 
   const pullFromCloud = async (uid: string) => {
@@ -318,6 +434,24 @@ function LumiApp() {
         setStepsMap(mergedSteps);
         await storage.saveSteps(mergedSteps);
       }
+      if (remote.catalog && remote.catalog.length > 0) {
+        const mergedCat = mergeExerciseCatalog(remote.catalog);
+        setCatalog(mergedCat);
+        await storage.saveExerciseCatalog(mergedCat);
+      }
+      if (remote.strengthSessions && remote.strengthSessions.length > 0) {
+        setStrengthSessions(remote.strengthSessions);
+        await storage.saveStrengthSessions(remote.strengthSessions);
+      }
+      if (remote.workoutPlan) {
+        setWorkoutPlan(remote.workoutPlan);
+        await storage.saveWorkoutPlan(remote.workoutPlan);
+      }
+      if (remote.weights && Object.keys(remote.weights).length > 0) {
+        const mergedW = { ...weightsMap, ...remote.weights };
+        setWeightsMap(mergedW);
+        await storage.saveDailyWeights(mergedW);
+      }
       if (remote.profile) {
         const merged = { ...settings, ...remote.profile };
         setSettings(merged);
@@ -336,6 +470,10 @@ function LumiApp() {
         diaries,
         chats,
         steps: stepsMap,
+        catalog,
+        strengthSessions,
+        workoutPlan,
+        weights: weightsMap,
         settings,
       });
       setEntries(res.updatedEntries);
@@ -570,13 +708,27 @@ function LumiApp() {
     ]);
   };
 
-  const activeTheme = getThemePreset(settings.themeId);
+  const baseTheme = getThemePreset(settings.themeId);
+  const activeLayout = getLayoutPreset(settings.layoutMode);
+  // Guarantee 100% crisp readable contrast across ALL secondary tabs (STAT, CFG, JRN, CAM, AI)
+  // whenever a dark-canvas layout (#4 Metro, #5 Darkroom, #7 Receipt) is active with a light theme.
+  const activeTheme =
+    activeLayout.isDarkDefault && !baseTheme.isDark
+      ? getThemePreset('obsidian')
+      : baseTheme;
   applyThemeToColors(activeTheme);
   const tc = activeTheme.colors;
+  const isDarkLayout = activeLayout.isDarkDefault || activeTheme.isDark;
+  const pendingPhotoCount = entries.filter(
+    (e) => e.photoUri && !/^https?:\/\//i.test(e.photoUri)
+  ).length;
+  const displayAppName = (settings.appDisplayName || 'VAULT').toUpperCase();
+  const todayPlanKey = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
+  const todayPlan = workoutPlan.schedule[todayPlanKey];
 
   if (!ready || !fontsLoaded) {
     return (
-      <View style={[styles.loading, { backgroundColor: tc.bg }]}>
+      <View style={[styles.loading, { backgroundColor: activeLayout.canvasBg }]}>
         <LumiBrandMark size={52} />
         <ActivityIndicator color={tc.signal} style={{ marginTop: 14 }} />
       </View>
@@ -585,49 +737,104 @@ function LumiApp() {
 
   const todayDiary = diaries.find((d) => d.date === selectedDate);
 
-  const dockKeys: Array<{ id: ActiveTab; idx: string; label: string }> = [
-    { id: 'today', idx: '01', label: 'LOG' },
-    { id: 'moments', idx: '02', label: 'CAM' },
-  ];
-  const dockKeysRight: Array<{ id: ActiveTab; idx: string; label: string }> = [
-    { id: 'diary', idx: '03', label: 'JRN' },
-    { id: 'ai', idx: '04', label: 'AI' },
-  ];
-
   return (
     <ThemeContext.Provider value={{ theme: activeTheme, setThemeId: handleSetThemeId }}>
-    <SafeAreaView style={[styles.safeRoot, { backgroundColor: tc.bg }]} edges={['top']}>
-      <StatusBar style={activeTheme.isDark ? 'light' : 'dark'} />
-      <AmbientBackdrop />
+    <SafeAreaView style={[styles.safeRoot, { backgroundColor: activeLayout.canvasBg }]} edges={['top']}>
+      <StatusBar style={isDarkLayout ? 'light' : 'dark'} />
+      <LayoutMeshBackdrop
+        layoutMode={activeLayout.id}
+        overrideBg={tc.bg}
+        useThemeBg={activeLayout.id === 'field'}
+      />
 
-      {/* Instrument Top Rail */}
-      <View style={[styles.topBar, { backgroundColor: tc.surface, borderBottomColor: tc.line }]}>
+      {/* Refined Soft Glass Top Rail */}
+      <View
+        style={[
+          styles.topBar,
+          {
+            backgroundColor: isDarkLayout ? 'rgba(20,22,28,0.68)' : 'rgba(255,255,255,0.68)',
+            borderBottomColor: isDarkLayout ? 'rgba(255,255,255,0.12)' : 'rgba(17,17,17,0.08)',
+          },
+        ]}
+      >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <LumiBrandMark size={30} />
+          <LumiBrandMark size={28} />
           <View>
-            <Text style={[styles.brandText, { color: tc.ink }]}>LUMI</Text>
-            <Text style={[styles.brandSub, { color: tc.inkSecondary }]}>
-              {activeTheme.tag} // 01
+            <Text style={[styles.brandText, { color: isDarkLayout ? '#FFFFFF' : '#151513' }]}>
+              {displayAppName}
+            </Text>
+            <Text style={[styles.brandSub, { color: isDarkLayout ? 'rgba(255,255,255,0.6)' : '#605E55' }]}>
+              {activeLayout.index} {activeLayout.name.toUpperCase()}
             </Text>
           </View>
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <LiveLed label="REC" color={tc.signal} size={7} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {/* Cloud Sync Status Dot (tap to retry pending local photos) */}
+          <Pressable
+            onPress={() => {
+              if (!userId) {
+                setAuthOpen(true);
+                return;
+              }
+              if (pendingPhotoCount > 0) {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                retryPendingLocalPhotos(userId);
+              } else {
+                Haptics.selectionAsync();
+                Alert.alert('Cloud Sync', `Đã đồng bộ hoàn toàn (${userEmail ?? 'Cloud'}).`);
+              }
+            }}
+            style={[
+              styles.syncPill,
+              {
+                borderColor: isDarkLayout ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.12)',
+                backgroundColor: isDarkLayout ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.72)',
+              },
+            ]}
+          >
+            <View
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 3.5,
+                backgroundColor: !userId
+                  ? '#8E8E93'
+                  : pendingPhotoCount > 0
+                    ? '#F59E0B'
+                    : '#22C55E',
+              }}
+            />
+            <Text
+              style={{
+                fontFamily: MONO,
+                fontSize: 8.5,
+                color: isDarkLayout ? '#FFFFFF' : '#151513',
+              }}
+            >
+              {!userId ? 'LOCAL' : pendingPhotoCount > 0 ? `${pendingPhotoCount} WAIT` : 'SYNC'}
+            </Text>
+          </Pressable>
+
           <Pressable
             onPress={() => switchTab('progress')}
             style={[
               styles.cfgBtn,
               {
-                borderColor: tc.line,
-                backgroundColor: activeTab === 'progress' ? tc.cobalt : tc.bg,
+                borderColor: isDarkLayout ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.14)',
+                backgroundColor:
+                  activeTab === 'progress'
+                    ? tc.cobalt
+                    : isDarkLayout
+                      ? 'rgba(255,255,255,0.08)'
+                      : 'rgba(255,255,255,0.78)',
               },
             ]}
           >
             <Text
               style={[
                 styles.cfgTxt,
-                { color: activeTab === 'progress' ? '#FFFFFF' : tc.ink },
+                { color: activeTab === 'progress' ? '#FFFFFF' : isDarkLayout ? '#FFFFFF' : '#151513' },
               ]}
             >
               STAT
@@ -638,22 +845,31 @@ function LumiApp() {
             style={[
               styles.cfgBtn,
               {
-                borderColor: tc.line,
-                backgroundColor: activeTab === 'settings' ? tc.volt : tc.bg,
+                borderColor: isDarkLayout ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.14)',
+                backgroundColor:
+                  activeTab === 'settings'
+                    ? tc.volt
+                    : isDarkLayout
+                      ? 'rgba(255,255,255,0.08)'
+                      : 'rgba(255,255,255,0.78)',
               },
             ]}
           >
-            <Text
-              style={[
-                styles.cfgTxt,
-                { color: activeTab === 'settings' ? tc.onVolt : tc.ink },
-              ]}
-            >
+            <Text style={[styles.cfgTxt, { color: activeTab === 'settings' ? tc.onVolt : isDarkLayout ? '#FFFFFF' : '#151513' }]}>
               CFG
             </Text>
           </Pressable>
         </View>
       </View>
+
+      {/* #7 Thermal Receipt renders its smoked-glass stamp bar right below the header */}
+      <LiquidDock
+        layoutMode={activeLayout.id}
+        activeTab={activeTab}
+        onSwitchTab={switchTab}
+        onOpenCapture={openCapture}
+        position="top"
+      />
 
       {/* Active Screen with Smooth Directional Slide */}
       <Animated.View
@@ -681,17 +897,30 @@ function LumiApp() {
       >
         {activeTab === 'today' && (
           <TodayScreen
+            layoutMode={activeLayout.id}
             selectedDate={selectedDate}
             onChangeDate={setSelectedDate}
             entries={entries}
             diary={todayDiary}
+            todayPlan={todayPlan}
             settings={settings}
             onOpenCapture={openCapture}
+            onEditEntry={openEditEntry}
             onDeleteEntry={handleDeleteEntry}
             onToggleFavorite={handleToggleFavorite}
             onQuickAddFavorite={handleQuickAddFavorite}
-            onGoToDiary={() => switchTab('diary')}
+            onGoToDiary={() => {
+              setDiaryMode('write');
+              setAutoLoadSplit(false);
+              switchTab('diary');
+            }}
+            onOpenStrengthToday={() => {
+              setDiaryMode('strength');
+              setAutoLoadSplit(true);
+              switchTab('diary');
+            }}
             onGoToAI={() => switchTab('ai')}
+            onGoToMoments={() => switchTab('moments')}
           />
         )}
 
@@ -710,8 +939,17 @@ function LumiApp() {
             onChangeDate={setSelectedDate}
             diaries={diaries}
             entries={entries}
+            catalog={catalog}
+            strengthSessions={strengthSessions}
+            workoutPlan={workoutPlan}
+            apiKey={settings.geminiApiKey}
+            initialMode={diaryMode}
+            autoLoadTodaySplit={autoLoadSplit}
             onSaveDiary={handleSaveDiary}
             onDeleteDiary={handleDeleteDiary}
+            onSaveStrengthSession={handleSaveStrengthSession}
+            onUpdateCatalog={handleUpdateCatalog}
+            onSaveWorkoutPlan={handleSaveWorkoutPlan}
           />
         )}
 
@@ -732,10 +970,14 @@ function LumiApp() {
           <ProgressScreen
             entries={entries}
             stepsMap={stepsMap}
+            weightsMap={weightsMap}
+            strengthSessions={strengthSessions}
             settings={settings}
             userEmail={userEmail}
             syncingStrava={syncingStrava}
             onUpdateSteps={handleUpdateSteps}
+            onUpdateWeight={handleUpdateWeight}
+            onApplyAdaptiveTDEE={handleApplyAdaptiveTDEE}
             onSyncStrava={handleSyncStrava}
             onOpenCapture={openCapture}
             onGoToSettings={() => switchTab('settings')}
@@ -767,9 +1009,13 @@ function LumiApp() {
         )}
       </Animated.View>
 
-      {/* Always-on mini Instant Photo Stack on core journal tabs (hidden on AI, STAT & CFG) */}
+      {/* Always-on mini Instant Photo Stack on core journal tabs (hidden on AI, STAT, CFG, and #5 Darkroom hero) */}
       <FloatingInstantStack
-        visible={activeTab === 'today' || activeTab === 'moments' || activeTab === 'diary'}
+        visible={
+          (activeTab === 'today' && activeLayout.id !== 'darkroom') ||
+          activeTab === 'moments' ||
+          activeTab === 'diary'
+        }
         entries={entries}
         onPress={() => {
           if (activeTab === 'moments') {
@@ -780,106 +1026,25 @@ function LumiApp() {
         }}
       />
 
-      {/* Bolted Hardware Key-Switch Dock */}
-      <View style={[styles.dockOuter, { backgroundColor: tc.darkPlate, borderTopColor: tc.line }]}>
-        <SafeAreaView edges={['bottom']} style={styles.dockSafe}>
-          <View style={styles.dockBar}>
-            {dockKeys.map((k) => {
-              const active = activeTab === k.id;
-              return (
-                <Animated.View
-                  key={k.id}
-                  style={{ flex: 1, transform: [{ scale: keyBounce[k.id] }] }}
-                >
-                  <Pressable
-                    onPress={() => switchTab(k.id)}
-                    style={[
-                      styles.keyCap,
-                      active && { backgroundColor: tc.volt, borderColor: tc.volt },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.keyIdx,
-                        active && { color: tc.onVolt, opacity: 0.72 },
-                      ]}
-                    >
-                      {k.idx}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.keyLabel,
-                        active && { color: tc.onVolt },
-                      ]}
-                    >
-                      {k.label}
-                    </Text>
-                  </Pressable>
-                </Animated.View>
-              );
-            })}
-
-            {/* Center Mechanical SHUTTER */}
-            <HardwareKey
-              shadowOffset={2}
-              shadowColor="#000"
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-                openCapture('meal');
-              }}
-              style={[styles.shutterBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
-            >
-              <Ionicons name="add" size={26} color={tc.onSignal} />
-            </HardwareKey>
-
-            {dockKeysRight.map((k) => {
-              const active = activeTab === k.id;
-              const isAi = k.id === 'ai';
-              return (
-                <Animated.View
-                  key={k.id}
-                  style={{ flex: 1, transform: [{ scale: keyBounce[k.id] }] }}
-                >
-                  <Pressable
-                    onPress={() => switchTab(k.id)}
-                    style={[
-                      styles.keyCap,
-                      active && {
-                        backgroundColor: isAi ? tc.cobalt : tc.volt,
-                        borderColor: isAi ? tc.cobalt : tc.volt,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.keyIdx,
-                        active && { color: isAi ? '#FFFFFF' : tc.onVolt, opacity: 0.78 },
-                      ]}
-                    >
-                      {k.idx}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.keyLabel,
-                        active && { color: isAi ? '#FFFFFF' : tc.onVolt },
-                      ]}
-                    >
-                      {k.label}
-                    </Text>
-                  </Pressable>
-                </Animated.View>
-              );
-            })}
-          </View>
-        </SafeAreaView>
-      </View>
+      {/* Active Liquid Glass Dock (#1 Field -> #6 Transit) */}
+      <LiquidDock
+        layoutMode={activeLayout.id}
+        activeTab={activeTab}
+        onSwitchTab={switchTab}
+        onOpenCapture={openCapture}
+        position="bottom"
+      />
 
       <CaptureModal
         visible={captureOpen}
         initialType={captureType}
+        editingEntry={editingEntry}
         dateKey={selectedDate}
         apiKey={settings.geminiApiKey}
-        onClose={() => setCaptureOpen(false)}
+        onClose={() => {
+          setCaptureOpen(false);
+          setEditingEntry(null);
+        }}
         onSave={handleSaveEntry}
       />
 
@@ -972,12 +1137,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   cfgBtn: {
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 2,
-    borderWidth: 1.5,
+    borderRadius: 999,
+    borderWidth: 1,
     borderColor: COLORS.ink,
     backgroundColor: COLORS.bg,
+  },
+  syncPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   cfgTxt: {
     fontFamily: MONO,

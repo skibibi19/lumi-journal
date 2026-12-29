@@ -1,8 +1,8 @@
-# Lumi — Bug & Feature Backlog
+# Vault (trước đây: Lumi) — Bug & Feature Backlog
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản kế tiếp dự kiến: **v2.0.0** (`Lumi-v2.0.0-unsigned.ipa`).
+> Phiên bản hiện tại: **v2.2.0** (`Vault-v2.2.0-unsigned.ipa`, `buildNumber: 7`).
 
 ## Bugs cần sửa
 - [x] **CaptureModal / AI nhận diện ảnh:** Reset tên món ăn cũ khi chụp/chọn ảnh mới và luôn cập nhật theo kết quả AI mới ở chế độ nhận diện hình ảnh.
@@ -25,6 +25,34 @@
   - Hỗ trợ các trường thông số riêng theo bộ môn: **Chạy bộ** & **Bơi** (`Thời gian`, `Cự ly`, `Pace`, `HR TB/Max`, `Calo đốt`), cùng Đạp xe/Gym/Khác + AI đọc ảnh Garmin/Strava.
   - **Cộng trực tiếp calo đốt được vào tổng calo mục tiêu trong ngày** (`Tổng mục tiêu = Base Goal + Active Burned`), đồng thời **tự động tính lại gram P / C / F** theo đúng `%` người dùng đã cấu hình.
   - **Đồng bộ tự động Garmin → Strava → Lumi** qua **Strava API (OAuth)** + **Supabase Edge Function** (`strava-sync`).
+- [x] **Nhật ký tập tạ (Strength Log) + Lịch tập nhắc nhở theo ngày (v2.2.0):**
+  - Tích hợp trong tab **`JRN` (Nhật ký)** với **2 chế độ chuyển nhanh**: `VIẾT` (nhật ký cảm nhận) | `TẬP TẠ` (log có cấu trúc `bài tập → Sets × Reps × Kg × RPE?`), **không** ghi tạ tự do vào text thường để về sau vẽ được biểu đồ tiến bộ **Volume / 1RM / PR**.
+  - **AI bóc tách nhanh từ văn bản / giọng nói (đã chốt làm cả 2):** nhập 1 dòng tự nhiên / Dictation bàn phím iOS **VÀ** nút micro **`REC VOICE`** (`expo-audio` + quyền `NSMicrophoneUsageDescription`) gửi thẳng audio `.m4a` lên **Gemini Flash** để nghe chuẩn cả Anh + Việt/thuật ngữ gym → tự chuyển thành bảng sets/reps/kg có cấu trúc, ước lượng calo đốt, tổng Volume & phát hiện PR mới.
+  - Tự động **gợi ý mức tạ/reps buổi trước** cho từng bài (hỗ trợ *progressive overload*) và **đồng bộ 2 chiều** với buổi tập `GYM` trong `FIELD LOG` & `STAT`.
+  - **Chuẩn hóa tên bài tập bằng AI (`Exercise Catalog` + `Alias Matching`):**
+    - Có thư viện bài tập chuẩn (`id`, `canonicalName` EN/VI, `muscleGroup`, `equipment`, `aliases[]`) lưu riêng theo user (kèm bộ ~60–80 bài gym phổ biến mặc định).
+    - Khi user nhập/nói giáo án hay tên bài mơ hồ (VD: *"đẩy ngực ngang"*, *"bench"*, *"incline db"*): khớp `aliases[]` trước (tức thì, không tốn API) → nếu chưa chắc chắn, **Gemini AI đề xuất 2–3 lựa chọn chuẩn** (+ nút `Tạo bài mới`) để user **Confirm 1 chạm**.
+    - Ngay sau khi Confirm, biệt danh vừa dùng được **tự học vào `aliases[]`** để lần sau tự nhận diện chính xác luôn, đảm bảo biểu đồ **Volume / 1RM / PR** không bao giờ bị tách bài trùng.
+  - **Lịch tập tuần (`Weekly Split` T2–CN):** tạo nhanh giáo án bằng AI hoặc chọn tay từ `Exercise Catalog` (VD: `Push`, `Pull`, `Legs`, `Chạy bộ`, `Bơi`, `Nghỉ`), hiển thị **banner nhắc lịch tập hôm nay** ở đầu `LOG` & `JRN` (chạm vào mở đúng template bài tập của hôm đó).
+  - Cân nhắc thêm **Local Notification** hẹn giờ nhắc tập trên máy (`expo-notifications`, không cần push server trả phí); giữ banner trong app làm mặc định ổn định nhất khi sideload qua `iloader`.
+- [x] **Edit Entry (`FIELD LOG`):** Chạm trực tiếp vào bất kỳ dòng món ăn / buổi tập / khoảnh khắc nào để mở lại `CaptureModal` sửa nhanh (tên, định lượng, calo, ảnh, ghi chú) thay vì phải xóa ghi lại.
+- [x] **Gym Instrument — `Rest Timer` + `1RM / NEW PR!`:**
+  - Đồng hồ nghỉ giữa hiệp OLED mini (`60s / 90s / 120s`) tự chạy khi tích xong 1 set, kèm rung `haptic` khi hết giờ.
+  - Tính **Volume** buổi tập & ước tính **`1RM` (Epley)** cho từng bài chuẩn trong `Exercise Catalog`; tự gắn nhãn `[NEW PR!]` khi phá kỷ lục.
+- [x] **Weight Trend & `Adaptive TDEE` (`STAT`):** Thêm ô nhập cân nặng buổi sáng (`kg`) + biểu đồ trung bình trượt 7 ngày, tự động đối chiếu lượng ăn thực tế để hiệu chỉnh **Adaptive TDEE**.
+- [x] **Cloud Sync Status Dot (Top Bar):** Hiển thị chấm trạng thái nhỏ trên thanh trên cùng (`All synced` vs số ảnh đang chờ upload lên Cloud).
+- [x] **Cloud Backup `Auto-Prune`:** Tự động giữ tối đa **`7` bản backup gần nhất** mỗi tài khoản (xóa cả file ảnh backup cũ trong `lumi-photos-backups`) để tránh đầy dung lượng free Supabase.
+- [x] **AI Weekly Coach (`STAT` / `AI`):** Tổng kết nhanh theo tuần (*calo TB, đạm TB, tổng km chạy/bơi, số PR tạ, mức độ kỷ luật và 1–2 gợi ý điều chỉnh tuần tới*).
+- [x] **Multi-Architecture UI Engine (CHỐT 7 GIAO DIỆN `#1`–`#7` + Detailing `Soft Rounded × Liquid Glass`):**
+  - **Bỏ `#8 Night Cockpit`, `#9 Mosaic Grid`, `#10 Thermal Map`.**
+  - **Ngôn ngữ hoàn thiện chung cho cả 7:** bo tròn mềm mại (`16–28px` squircle), hiệu ứng **Liquid Glass** (kính mờ `expo-blur` + viền phản quang specular `rgba(255,255,255,0.45)` + bóng đổ mềm đa tầng + nội quang/refraction tinh tế + chuyển động đàn hồi mượt), **giữ nguyên bản sắc bố cục riêng của từng kiểu**:
+  - **#1 `Field Instrument`:** OLED LED VU-meter bo mềm, phím cơ nổi 3D kính/anodized bóng nhẹ, dock kính tối.
+  - **#2 `Kinfolk Ledger`:** nền giấy kem trắng, thanh kẻ ngang mảnh, typography editorial serif + dải thẻ kính trong suốt mờ cực dịu, nav gạch chân mềm.
+  - **#3 `Apple Glass`:** `Activity Rings` đồng tâm phát sáng nhẹ, thẻ bo `26px` không viền + bóng ambient, Floating Pill nav Liquid Glass.
+  - **#4 `Metro Block`:** khối màu **bo tròn mềm (`22px`)**, chất lỏng mực nước **có ánh bóng & sóng gradient**, nav chữ lớn trong thanh kính mờ.
+  - **#5 `35mm Darkroom`:** ảnh lớn chiếm 60% phía trên bo `24px`, dải thông số Leica bằng kính khói mờ (`smoke glass`), nút màn trập tròn viền kim loại lỏng.
+  - **#6 `Transit Timeline`:** trục tàu dọc 24h, ống thủy tinh lỏng đo calo cạnh trái, trạm dừng kính bóng + vạch `NOW` phát sáng dịu.
+  - **#7 `Thermal Receipt`:** cuộn hóa đơn giấy mềm bo đầu + răng cưa mịn, đặt trên nền kính tối/sáng có bóng giấy nổi 3D chân thực, nút con dấu kính bóng.
 
 ## Lịch sử build
 - `2026-12-28` — **v1.0.0** (Run #2, `4e2b5d1`) — `Lumi-unsigned.ipa` (14.4 MB) build thành công trên `macos-26` + Supabase `lumi-journal`.
@@ -32,4 +60,5 @@
 - `2026-12-28` — **v2.0.0** (Run #5, `0b2f5ff`) — Màn hình `STAT` Tiến độ/Thống kê, TDEE chuẩn (Mifflin-St Jeor + Katch-McArdle), Log tập luyện + tự cộng calo & tính lại macro %, Garmin → Strava sync (Edge Function `strava-sync`), AI đọc ảnh bước chân/buổi tập, fix bug gesture `MomentsScreen` (`Lumi-v2.0.0-unsigned-ipa`, 16.3 MB).
 - `2026-12-29` — **v2.0.1** (Run #6, `d46df45`) — Sửa toàn bộ 11 lỗi QA (dark mode `OLED Night` reactivity toàn app, `FloatingInstantStack` tự ẩn ở `STAT`/`CFG`, lưới 2 cột & thanh dọc `MomentsScreen`, filter `Tập`, nút `TẬP` 1 dòng, `CaptureModal` 430px web, `ÁP DỤNG & LƯU` TDEE, sync `stepsInput`, preload `Ionicons`) (`Lumi-v2.0.1-unsigned-ipa`, 16.3 MB).
 - `2026-12-29` — **v2.1.0** (Run #7, `dddd37b`) — Sửa triệt để UI ngày (`DISPLAY_BLACK`, `lineHeight > fontSize`, `AppState` tự lật ngày qua nửa đêm, `JRN` dải 7 ngày động, bấm tiêu đề nhảy về `HÔM NAY`), sửa lưu ảnh gây ô xám (persist URL `https://` vào `AsyncStorage`, copy vào `Documents/`, upload base64 + retry, `EntryVisual` fallback + spinner), thêm hệ thống **Backup DB & Hình ảnh theo từng tài khoản** (`account_backups` + bucket private `lumi-photos-backups` + Edge Function `account-backup` + UI khôi phục/xuất JSON + auto backup mỗi 24h), nới chiều cao `stackStage` ở `MomentsScreen` (`Lumi-v2.1.0-unsigned-ipa`, 16.3 MB).
-- `2026-12-29` — **v2.1.1** — Hotfix `FIELD LOG` bị kéo giãn dọc trên iOS (`thumb` đổi từ `height: '100%'` sang vuông cố định `72×72px`, `logRow` đổi sang `alignItems: 'center'`, `EntryVisual` `<Image>` dùng `position: 'absolute'`).
+- `2026-12-29` — **v2.1.1** (Run #8, `83136a5`) — Hotfix `FIELD LOG` bị kéo giãn dọc trên iOS (`thumb` đổi từ `height: '100%'` sang vuông cố định `72×72px`, `logRow` đổi sang `alignItems: 'center'`, `EntryVisual` `<Image>` dùng `position: 'absolute'`) (`Lumi-v2.1.1-unsigned-ipa`, 16.3 MB).
+- `2026-12-30` — **v2.2.0** (Run #9, `buildNumber: 7`) — Đổi tên hiển thị thành **`Vault`** + bộ icon 1024px Liquid Glass / titanium dial / 6-blade hexagonal aperture mới (giữ nguyên `bundleIdentifier: com.lumi.journal` bảo toàn dữ liệu iPhone); ra mắt **7 kiến trúc UI Soft Rounded × Liquid Glass (`#1`–`#7`)**; **Strength Log (`JRN → TẬP TẠ`)** với AI text + **`expo-audio` Voice `.m4a`**, **Exercise Catalog (48 bài chuẩn + alias tự học)**, **Weekly Split T2–CN + AI generator**, **OLED Rest Timer (`60s/90s/120s`)**, **Epley `1RM` / `[NEW PR!]`**, đồng bộ 2 chiều `GYM`; **Edit Entry (`FIELD LOG`)**; **Morning Weight Trend & `Adaptive TDEE`**; **AI Weekly Coach**; **Cloud Sync Status Dot**; **`account-backup` v2 + Auto-Prune giữ tối đa 7 bản**.

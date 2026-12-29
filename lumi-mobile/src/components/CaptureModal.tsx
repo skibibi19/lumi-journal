@@ -35,6 +35,7 @@ import { animateLayout } from './AppleMotion';
 interface CaptureModalProps {
   visible: boolean;
   initialType: EntryType;
+  editingEntry?: LogEntry | null;
   dateKey: string;
   apiKey: string;
   onClose: () => void;
@@ -64,6 +65,7 @@ function persistPhotoToDocuments(tempUri: string, entryId: string): string {
 export const CaptureModal: React.FC<CaptureModalProps> = ({
   visible,
   initialType,
+  editingEntry,
   dateKey,
   apiKey,
   onClose,
@@ -99,34 +101,64 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
-    if (visible) {
-      setType(initialType);
-      setTitle('');
-      setPortionDescription('');
-      setNote('');
-      setLocation('');
-      setMood('happy');
-      const h = new Date().getHours();
-      setMealCategory(h < 10 ? 'breakfast' : h < 14 ? 'lunch' : h < 17 ? 'snack' : 'dinner');
-      setCalories('450');
-      setProtein('25');
-      setCarbs('50');
-      setFat('14');
-      setSport('run');
-      setDurationMin('40');
-      setDistanceKm('');
-      setPace('');
-      setAvgHr('');
-      setMaxHr('');
-      setCaloriesBurned('320');
-      setWorkoutSource('manual');
-      setPhotoUri(undefined);
+    if (!visible) return;
+    if (editingEntry) {
+      setType(editingEntry.type);
+      setTitle(editingEntry.title);
+      setPortionDescription(editingEntry.portionDescription ?? '');
+      setNote(editingEntry.note ?? '');
+      setLocation(editingEntry.location ?? '');
+      setMood(editingEntry.mood ?? 'happy');
+      setMealCategory(editingEntry.mealCategory ?? 'lunch');
+      setCalories(String(editingEntry.calories ?? 0));
+      setProtein(String(editingEntry.macros?.protein ?? 0));
+      setCarbs(String(editingEntry.macros?.carbs ?? 0));
+      setFat(String(editingEntry.macros?.fat ?? 0));
+      setSport(editingEntry.workout?.sport ?? 'run');
+      setDurationMin(String(editingEntry.workout?.durationMin ?? 40));
+      setDistanceKm(
+        editingEntry.workout?.distanceKm ? String(editingEntry.workout.distanceKm) : ''
+      );
+      setPace(editingEntry.workout?.pace ?? '');
+      setAvgHr(editingEntry.workout?.avgHr ? String(editingEntry.workout.avgHr) : '');
+      setMaxHr(editingEntry.workout?.maxHr ? String(editingEntry.workout.maxHr) : '');
+      setCaloriesBurned(
+        String(editingEntry.workout?.caloriesBurned ?? editingEntry.calories ?? 300)
+      );
+      setWorkoutSource(editingEntry.workout?.source === 'ai' ? 'ai' : 'manual');
+      setPhotoUri(editingEntry.photoUri);
       setPhotoBase64(undefined);
-      setAiEstimated(false);
+      setAiEstimated(Boolean(editingEntry.aiEstimated));
       setTitleFromAI(false);
-      setNotice('');
+      setNotice('Đang ở chế độ chỉnh sửa — lưu sẽ giữ nguyên ngày & giờ gốc.');
+      return;
     }
-  }, [visible, initialType]);
+    setType(initialType);
+    setTitle('');
+    setPortionDescription('');
+    setNote('');
+    setLocation('');
+    setMood('happy');
+    const h = new Date().getHours();
+    setMealCategory(h < 10 ? 'breakfast' : h < 14 ? 'lunch' : h < 17 ? 'snack' : 'dinner');
+    setCalories('450');
+    setProtein('25');
+    setCarbs('50');
+    setFat('14');
+    setSport('run');
+    setDurationMin('40');
+    setDistanceKm('');
+    setPace('');
+    setAvgHr('');
+    setMaxHr('');
+    setCaloriesBurned('320');
+    setWorkoutSource('manual');
+    setPhotoUri(undefined);
+    setPhotoBase64(undefined);
+    setAiEstimated(false);
+    setTitleFromAI(false);
+    setNotice('');
+  }, [visible, initialType, editingEntry]);
 
   const pickPhoto = async (fromCamera: boolean) => {
     Haptics.selectionAsync();
@@ -273,15 +305,21 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
           ? SPORT_META[sport].label
           : 'Khoảnh khắc hôm nay');
 
-    const entryId = `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const permanentLocalUri = photoUri ? persistPhotoToDocuments(photoUri, entryId) : undefined;
+    const entryId =
+      editingEntry?.id ??
+      `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const permanentLocalUri =
+      photoUri && photoUri !== editingEntry?.photoUri
+        ? persistPhotoToDocuments(photoUri, entryId)
+        : photoUri;
 
     onSave(
       {
+        ...(editingEntry ?? {}),
         id: entryId,
         type,
-        date: dateKey,
-        createdAt: new Date().toISOString(),
+        date: editingEntry?.date ?? dateKey,
+        createdAt: editingEntry?.createdAt ?? new Date().toISOString(),
         title: cleanTitle,
         portionDescription:
           type === 'meal' ? portionDescription.trim() || undefined : undefined,
@@ -289,6 +327,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
         photoUri: permanentLocalUri,
         mood,
         location: location.trim() || undefined,
+        isFavorite: editingEntry?.isFavorite,
         ...(type === 'workout'
           ? {
               accentEmoji: SPORT_META[sport].icon,
@@ -825,11 +864,13 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
             >
               <Ionicons name="checkmark" size={19} color={tc.onSignal} />
               <Text style={[styles.saveBtnText, { color: tc.onSignal }]}>
-                {type === 'meal'
-                  ? 'Lưu bữa ăn'
-                  : type === 'workout'
-                    ? 'Lưu buổi tập (+Calo ngày)'
-                    : 'Lưu khoảnh khắc'}
+                {editingEntry
+                  ? 'Cập nhật thay đổi'
+                  : type === 'meal'
+                    ? 'Lưu bữa ăn'
+                    : type === 'workout'
+                      ? 'Lưu buổi tập (+Calo ngày)'
+                      : 'Lưu khoảnh khắc'}
               </Text>
             </Pressable>
           </ScrollView>

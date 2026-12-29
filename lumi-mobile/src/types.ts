@@ -12,6 +12,15 @@ export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'very' | 'extra
 
 export type GoalType = 'cut' | 'maintain' | 'bulk';
 
+export type LayoutMode =
+  | 'field'
+  | 'kinfolk'
+  | 'apple'
+  | 'metro'
+  | 'darkroom'
+  | 'transit'
+  | 'receipt';
+
 export interface MacroInfo {
   protein: number;
   carbs: number;
@@ -38,10 +47,10 @@ export interface Biometrics {
 export interface WorkoutMetrics {
   sport: SportType;
   durationMin?: number;
-  distanceKm?: number; // km for run/cycle, or km (0.5 = 500m) for swim
-  pace?: string; // e.g. "5:25 /km" or "1:55 /100m"
-  avgHr?: number; // bpm
-  maxHr?: number; // bpm
+  distanceKm?: number;
+  pace?: string;
+  avgHr?: number;
+  maxHr?: number;
   caloriesBurned: number;
   stravaActivityId?: string;
   source?: 'manual' | 'ai' | 'strava';
@@ -53,22 +62,19 @@ export interface LogEntry {
   date: string; // YYYY-MM-DD
   createdAt: string; // ISO string
   title: string;
-  portionDescription?: string; // e.g. "300g cơm trắng và 350g thịt bò kho"
+  portionDescription?: string;
   note?: string;
-  photoUri?: string; // local file URI or data URI
+  photoUri?: string;
   location?: string;
   mood?: MoodType;
   isFavorite?: boolean;
-  // Seed placeholder visual when no camera photo yet
   accentBg1?: string;
   accentBg2?: string;
   accentEmoji?: string;
-  // Meal fields
   calories?: number;
   mealCategory?: MealCategory;
   macros?: MacroInfo;
   aiEstimated?: boolean;
-  // Workout fields
   workout?: WorkoutMetrics;
 }
 
@@ -92,6 +98,66 @@ export interface ChatMessage {
   sources?: Array<{ title: string; uri: string }>;
 }
 
+// ===== STRENGTH LOG, EXERCISE CATALOG & WEEKLY SPLIT =====
+export type MuscleGroup = 'chest' | 'back' | 'legs' | 'shoulders' | 'arms' | 'core' | 'cardio' | 'other';
+export type EquipmentType = 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'other';
+
+export interface ExerciseDef {
+  id: string;
+  canonicalName: string;
+  muscleGroup: MuscleGroup;
+  equipment: EquipmentType;
+  aliases: string[];
+  isCustom?: boolean;
+}
+
+export interface StrengthSet {
+  id: string;
+  weightKg: number;
+  reps: number;
+  rpe?: number;
+  completed?: boolean;
+  isPR?: boolean;
+}
+
+export interface StrengthExercise {
+  exerciseId: string;
+  name: string; // canonicalName at time of log
+  rawInput?: string; // original user input for alias learning
+  sets: StrengthSet[];
+  note?: string;
+}
+
+export interface StrengthSession {
+  id: string;
+  date: string; // YYYY-MM-DD
+  title: string;
+  splitDay?: string;
+  exercises: StrengthExercise[];
+  totalVolume: number; // sum(weightKg * reps)
+  estimatedCalories: number;
+  durationMin: number;
+  linkedEntryId?: string;
+  updatedAt: string;
+}
+
+export type WeekdayKey = '1' | '2' | '3' | '4' | '5' | '6' | '0'; // JS getDay(): 1=T2 ... 0=CN
+
+export interface DaySplitPlan {
+  label: string; // e.g. "Push Day", "Chạy bộ 5km", "Nghỉ"
+  type: 'strength' | 'run' | 'swim' | 'cycle' | 'rest';
+  exerciseIds: string[];
+  targetNote?: string;
+}
+
+export interface WeeklyWorkoutPlan {
+  schedule: Record<WeekdayKey, DaySplitPlan>;
+  reminderTime: string; // "17:30"
+}
+
+export type DailyStepsMap = Record<string, number>;
+export type DailyWeightMap = Record<string, number>;
+
 import type { ThemeId } from './lib/themePresets';
 
 export interface UserSettings {
@@ -104,9 +170,9 @@ export interface UserSettings {
   biometrics?: Biometrics;
   geminiApiKey: string;
   themeId?: ThemeId;
+  layoutMode?: LayoutMode;
+  appDisplayName?: string; // optional custom name picked by user
 }
-
-export type DailyStepsMap = Record<string, number>;
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';
 
@@ -114,36 +180,11 @@ export const MOOD_META: Record<
   MoodType,
   { label: string; emoji: string; color: string; bg: string }
 > = {
-  happy: {
-    label: 'Vui vẻ',
-    emoji: '☀️',
-    color: '#D97706',
-    bg: 'rgba(245, 158, 11, 0.14)',
-  },
-  calm: {
-    label: 'Thư thả',
-    emoji: '🍃',
-    color: '#16A34A',
-    bg: 'rgba(34, 197, 94, 0.14)',
-  },
-  focused: {
-    label: 'Tập trung',
-    emoji: '✨',
-    color: '#2563EB',
-    bg: 'rgba(37, 99, 235, 0.14)',
-  },
-  grateful: {
-    label: 'Biết ơn',
-    emoji: '🧡',
-    color: '#EA580C',
-    bg: 'rgba(234, 88, 12, 0.14)',
-  },
-  tired: {
-    label: 'Hơi mệt',
-    emoji: '🌙',
-    color: '#5E5CE6',
-    bg: 'rgba(94, 92, 230, 0.14)',
-  },
+  happy: { label: 'Vui vẻ', emoji: '☀️', color: '#D97706', bg: 'rgba(245, 158, 11, 0.14)' },
+  calm: { label: 'Thư thả', emoji: '🍃', color: '#16A34A', bg: 'rgba(34, 197, 94, 0.14)' },
+  focused: { label: 'Tập trung', emoji: '✨', color: '#2563EB', bg: 'rgba(37, 99, 235, 0.14)' },
+  grateful: { label: 'Biết ơn', emoji: '🧡', color: '#EA580C', bg: 'rgba(234, 88, 12, 0.14)' },
+  tired: { label: 'Hơi mệt', emoji: '🌙', color: '#5E5CE6', bg: 'rgba(94, 92, 230, 0.14)' },
 };
 
 export const MEAL_META: Record<MealCategory, { label: string; short: string; icon: string }> = {
@@ -157,41 +198,32 @@ export const SPORT_META: Record<
   SportType,
   { label: string; short: string; icon: string; paceHint: string; distUnit: string }
 > = {
-  run: {
-    label: 'Chạy bộ',
-    short: 'RUN',
-    icon: '🏃',
-    paceHint: '5:25 /km',
-    distUnit: 'km',
-  },
-  swim: {
-    label: 'Bơi lội',
-    short: 'SWIM',
-    icon: '🏊',
-    paceHint: '1:55 /100m',
-    distUnit: 'km',
-  },
-  cycle: {
-    label: 'Đạp xe',
-    short: 'RIDE',
-    icon: '🚴',
-    paceHint: '28.5 km/h',
-    distUnit: 'km',
-  },
-  gym: {
-    label: 'Gym / Tạ',
-    short: 'GYM',
-    icon: '🏋️',
-    paceHint: 'RPE / hiệp',
-    distUnit: 'km',
-  },
-  other: {
-    label: 'Hoạt động khác',
-    short: 'MOVE',
-    icon: '⚡',
-    paceHint: 'Nhịp độ',
-    distUnit: 'km',
-  },
+  run: { label: 'Chạy bộ', short: 'RUN', icon: '🏃', paceHint: '5:25 /km', distUnit: 'km' },
+  swim: { label: 'Bơi lội', short: 'SWIM', icon: '🏊', paceHint: '1:55 /100m', distUnit: 'km' },
+  cycle: { label: 'Đạp xe', short: 'RIDE', icon: '🚴', paceHint: '28.5 km/h', distUnit: 'km' },
+  gym: { label: 'Gym / Tạ', short: 'GYM', icon: '🏋️', paceHint: 'Volume', distUnit: 'km' },
+  other: { label: 'Hoạt động khác', short: 'MOVE', icon: '⚡', paceHint: 'Nhịp độ', distUnit: 'km' },
 };
+
+export const MUSCLE_META: Record<MuscleGroup, { label: string; color: string }> = {
+  chest: { label: 'Ngực', color: '#FF4D4F' },
+  back: { label: 'Lưng', color: '#2563EB' },
+  legs: { label: 'Chân', color: '#16A34A' },
+  shoulders: { label: 'Vai', color: '#F59E0B' },
+  arms: { label: 'Tay', color: '#8B5CF6' },
+  core: { label: 'Bụng / Core', color: '#EC4899' },
+  cardio: { label: 'Cardio', color: '#06B6D4' },
+  other: { label: 'Khác', color: '#6B7280' },
+};
+
+export const WEEKDAY_ORDER: Array<{ key: WeekdayKey; short: string; full: string }> = [
+  { key: '1', short: 'T2', full: 'Thứ hai' },
+  { key: '2', short: 'T3', full: 'Thứ ba' },
+  { key: '3', short: 'T4', full: 'Thứ tư' },
+  { key: '4', short: 'T5', full: 'Thứ năm' },
+  { key: '5', short: 'T6', full: 'Thứ sáu' },
+  { key: '6', short: 'T7', full: 'Thứ bảy' },
+  { key: '0', short: 'CN', full: 'Chủ nhật' },
+];
 
 export const DIARY_TAGS = ['Hằng ngày', 'Du lịch', 'Sức khỏe', 'Công việc', 'Gia đình'];
