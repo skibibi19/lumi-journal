@@ -67,7 +67,7 @@ export const EntryVisual: React.FC<EntryVisualProps> = ({
     return (
       <View style={[styles.base as ViewStyle, { backgroundColor: tc.surfaceAlt }, style as StyleProp<ViewStyle>]}>
         <Image
-          source={{ uri: resolvedUri, ...(isHttp ? { cache: 'default' } : {}) }}
+          source={{ uri: resolvedUri }}
           style={styles.fill}
           resizeMode="cover"
           onLoadStart={() => setLoading(true)}
@@ -114,8 +114,11 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   fill: {
-    width: '100%',
-    height: '100%',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   overlay: {
     position: 'absolute',

@@ -375,7 +375,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
 
                   <EntryVisual
                     entry={entry}
-                    style={[styles.thumb, { borderRightColor: tc.line }]}
+                    style={[styles.thumb, { borderColor: tc.line }]}
                     emojiSize={28}
                   />
 
@@ -624,10 +624,12 @@ const styles = StyleSheet.create({
     borderColor: COLORS.ink,
     borderRadius: 4,
     overflow: 'hidden',
-    alignItems: 'stretch',
+    alignItems: 'center',
+    minHeight: 84,
   },
   indexRail: {
     width: 44,
+    alignSelf: 'stretch',
     backgroundColor: COLORS.surfaceAlt,
     borderRightWidth: 1.5,
     borderRightColor: COLORS.ink,
@@ -659,11 +661,14 @@ const styles = StyleSheet.create({
   },
   favDotTxt: { fontSize: 9, color: COLORS.ink },
   thumb: {
-    width: 68,
-    height: '100%',
-    minHeight: 78,
-    borderRightWidth: 1.5,
-    borderRightColor: COLORS.ink,
+    width: 72,
+    height: 72,
+    flexShrink: 0,
+    borderRadius: 6,
+    marginLeft: 8,
+    marginVertical: 6,
+    borderWidth: 1.2,
+    borderColor: COLORS.ink,
   },
   logBody: { flex: 1, padding: 10, gap: 3, justifyContent: 'center' },
   logTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
