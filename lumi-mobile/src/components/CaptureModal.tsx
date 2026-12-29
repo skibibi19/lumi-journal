@@ -458,7 +458,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
             <View style={styles.photoArea}>
               <Pressable
                 onPress={() => pickPhoto(true)}
-                style={styles.squareFrame}
+                style={[styles.squareFrame, { backgroundColor: lp.oledBg, borderColor: lp.border, borderRadius: lp.cardRadius }]}
               >
                 {photoUri ? (
                   <>
@@ -481,8 +481,8 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                   </>
                 ) : (
                   <View style={styles.emptyFrame}>
-                    <View style={styles.camIconBox}>
-                      <Ionicons name="camera" size={26} color={COLORS.ink} />
+                    <View style={[styles.camIconBox, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.innerRadius }]}>
+                      <Ionicons name="camera" size={26} color={lp.onAccent2} />
                     </View>
                     <Text style={styles.frameHint}>
                       {type === 'meal'

@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -22,11 +23,18 @@ interface EntryVisualProps {
 }
 
 /**
- * Resilient photo renderer:
- * - Shows theme-matched loading spinner while remote images stream in.
- * - Automatically retries once with a cache-buster on transient network hiccup.
- * - Never leaves a blank #F2F2F7 gray rectangle: falls back cleanly to the entry's
- *   accent visual + subtle broken-image indicator if an old/offline URI fails.
+ * Global in-memory cache of URIs that have already decoded cleanly in this session.
+ * Prevents iOS RCTImage from showing stuck loading spinners when switching between
+ * the 7 UI layouts (where old <EntryVisual> unmounts and new <EntryVisual> mounts).
+ */
+const loadedUriCache = new Set<string>();
+
+/**
+ * Ultra-resilient photo renderer:
+ * - Instant 0ms display when URI is already in loadedUriCache (layout switches never reload/blank!).
+ * - Never blocks the image behind an opaque stuck spinner (3.5s safety watchdog + non-blocking indicator).
+ * - Automatically retries once with cache-buster on transient network hiccup.
+ * - Cleanly falls back to accent gradient + offline badge if offline/expired.
  */
 export const EntryVisual: React.FC<EntryVisualProps> = ({
   entry,
@@ -35,18 +43,52 @@ export const EntryVisual: React.FC<EntryVisualProps> = ({
 }) => {
   const { theme } = useTheme();
   const tc = theme.colors;
-  const [loading, setLoading] = useState(Boolean(entry.photoUri));
+
+  const baseUri = entry.photoUri;
+  const isHttp = Boolean(baseUri && /^https?:\/\//i.test(baseUri));
+
   const [retryCount, setRetryCount] = useState(0);
   const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    setLoading(Boolean(entry.photoUri));
-    setRetryCount(0);
-    setFailed(false);
-  }, [entry.photoUri]);
+  const resolvedUri =
+    baseUri && isHttp && retryCount > 0
+      ? `${baseUri}${baseUri.includes('?') ? '&' : '?'}r=${retryCount}`
+      : baseUri;
 
-  const c1 = entry.accentBg1 ?? (entry.type === 'meal' ? '#FFF4EE' : entry.type === 'workout' ? '#EBF3FF' : '#EBF3FF');
-  const c2 = entry.accentBg2 ?? (entry.type === 'meal' ? '#FFE2CE' : entry.type === 'workout' ? '#D9E8FF' : '#D9E8FF');
+  const alreadyLoaded = Boolean(resolvedUri && loadedUriCache.has(resolvedUri));
+  const [loading, setLoading] = useState(Boolean(resolvedUri && !alreadyLoaded));
+  const prevUriRef = useRef<string | undefined>(baseUri);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (prevUriRef.current !== baseUri) {
+      prevUriRef.current = baseUri;
+      setRetryCount(0);
+      setFailed(false);
+      setLoading(Boolean(baseUri && !loadedUriCache.has(baseUri)));
+    } else if (resolvedUri && loadedUriCache.has(resolvedUri)) {
+      setLoading(false);
+    }
+  }, [baseUri, resolvedUri]);
+
+  // Safety watchdog: never let a spinner obscure a cached/loaded photo forever on iOS!
+  useEffect(() => {
+    if (!loading || !resolvedUri || failed) return;
+    const timer = setTimeout(() => {
+      if (mountedRef.current) setLoading(false);
+    }, 3200);
+    return () => clearTimeout(timer);
+  }, [loading, resolvedUri, failed]);
+
+  const c1 = entry.accentBg1 ?? (entry.type === 'meal' ? '#FFF0E6' : '#E6F0FF');
+  const c2 = entry.accentBg2 ?? (entry.type === 'meal' ? '#FFD7BE' : '#CBE0FF');
   const emoji =
     entry.accentEmoji ??
     (entry.type === 'meal'
@@ -57,33 +99,55 @@ export const EntryVisual: React.FC<EntryVisualProps> = ({
           ? MOOD_META[entry.mood].emoji
           : '📷');
 
-  if (entry.photoUri && !failed) {
-    const isHttp = /^https?:\/\//i.test(entry.photoUri);
-    const resolvedUri =
-      isHttp && retryCount > 0
-        ? `${entry.photoUri}${entry.photoUri.includes('?') ? '&' : '?'}r=${retryCount}`
-        : entry.photoUri;
-
+  if (resolvedUri && !failed) {
     return (
-      <View style={[styles.base as ViewStyle, { backgroundColor: tc.surfaceAlt }, style as StyleProp<ViewStyle>]}>
+      <View
+        style={[
+          styles.base as ViewStyle,
+          { backgroundColor: tc.surfaceAlt },
+          style as StyleProp<ViewStyle>,
+        ]}
+      >
         <Image
-          source={{ uri: resolvedUri }}
+          key={resolvedUri}
+          source={
+            Platform.OS === 'ios' && isHttp
+              ? { uri: resolvedUri, cache: 'force-cache' }
+              : { uri: resolvedUri }
+          }
           style={styles.fill}
           resizeMode="cover"
-          onLoadStart={() => setLoading(true)}
-          onLoadEnd={() => setLoading(false)}
+          fadeDuration={0}
+          onLoad={() => {
+            loadedUriCache.add(resolvedUri);
+            if (baseUri) loadedUriCache.add(baseUri);
+            if (mountedRef.current) {
+              setLoading(false);
+              setFailed(false);
+            }
+          }}
+          onLoadEnd={() => {
+            if (mountedRef.current) setLoading(false);
+          }}
           onError={() => {
             if (isHttp && retryCount < 1) {
-              setRetryCount(1);
+              if (mountedRef.current) {
+                setRetryCount(1);
+                setLoading(true);
+              }
             } else {
-              setLoading(false);
-              setFailed(true);
+              if (mountedRef.current) {
+                setLoading(false);
+                setFailed(true);
+              }
             }
           }}
         />
         {loading && (
-          <View style={[styles.overlay, { backgroundColor: tc.surfaceAlt }]}>
-            <ActivityIndicator size="small" color={tc.inkSecondary} />
+          <View pointerEvents="none" style={styles.spinnerCorner}>
+            <View style={styles.spinnerPill}>
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            </View>
           </View>
         )}
       </View>
@@ -119,13 +183,23 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+    width: '100%',
+    height: '100%',
   },
-  overlay: {
+  spinnerCorner: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spinnerPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(15,17,22,0.55)',
     alignItems: 'center',
     justifyContent: 'center',
   },

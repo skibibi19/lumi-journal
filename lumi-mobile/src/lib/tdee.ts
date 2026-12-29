@@ -252,7 +252,7 @@ export function computeAdaptiveTDEE(
   const weeklyDeltaKg = Math.round(clampedSlope * 7 * 100) / 100;
   const spanDays = points[n - 1].x - points[0].x;
   const confidence: AdaptiveTDEEResult['confidence'] =
-    n >= 14 && spanDays >= 14 ? 'high' : n >= 10 ? 'medium' : 'low';
+    n >= 14 && spanDays >= 13 ? 'high' : n >= 10 ? 'medium' : 'low';
 
   return {
     ready: true,

@@ -4,6 +4,7 @@ import {
   Alert,
   Animated,
   AppState,
+  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -198,6 +199,18 @@ function LumiApp() {
     });
     return () => sub.remove();
   }, [userId]);
+
+  // Warm native RCTImage cache whenever any entry's HTTPS photo URL appears or updates
+  const remotePhotoKey = entries
+    .map((e) => (e.photoUri && /^https?:\/\//i.test(e.photoUri) ? e.photoUri : ''))
+    .filter(Boolean)
+    .join('|');
+  useEffect(() => {
+    if (!remotePhotoKey) return;
+    for (const url of remotePhotoKey.split('|')) {
+      Image.prefetch(url).catch(() => {});
+    }
+  }, [remotePhotoKey]);
 
   const entriesRef = React.useRef<LogEntry[]>(entries);
   useEffect(() => {

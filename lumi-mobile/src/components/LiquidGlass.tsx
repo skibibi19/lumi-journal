@@ -21,9 +21,10 @@ interface GlassCardProps {
 }
 
 /**
- * Soft-Rounded Liquid Glass container:
- * - Native iOS/Android: real `expo-blur` BlurView + specular top rim highlight + layered soft shadow.
- * - Web: real CSS `backdrop-filter: blur(22px) saturate(180%)` + translucent sheen + specular rim.
+ * High-contrast Soft-Rounded Liquid Glass container:
+ * - Light glass: crisp frosted surface + definite inner hairline border (`rgba(15,23,42,0.14)`)
+ *   so cards clearly separate from cream/grey backgrounds while keeping specular glass shine.
+ * - Dark glass: deep obsidian smoke-glass + crisp luminous rim (`rgba(255,255,255,0.24)`).
  */
 export const GlassCard: React.FC<GlassCardProps> = ({
   children,
@@ -38,26 +39,26 @@ export const GlassCard: React.FC<GlassCardProps> = ({
   const isPaper = variant === 'paper';
 
   const bgGradient: [string, string] = isPaper
-    ? ['rgba(255,255,255,0.98)', 'rgba(244,245,240,0.96)']
+    ? ['rgba(255,255,255,0.99)', 'rgba(246,247,242,0.98)']
     : variant === 'pill-dark'
-      ? ['rgba(44,46,52,0.82)', 'rgba(18,19,24,0.72)']
+      ? ['rgba(34,37,46,0.92)', 'rgba(13,15,20,0.88)']
       : variant === 'dark'
-        ? ['rgba(36,38,44,0.78)', 'rgba(15,17,22,0.68)']
+        ? ['rgba(28,31,40,0.90)', 'rgba(14,16,22,0.84)']
         : variant === 'pill-light'
-          ? ['rgba(255,255,255,0.88)', 'rgba(246,247,252,0.68)']
-          : ['rgba(255,255,255,0.78)', 'rgba(255,255,255,0.48)'];
+          ? ['rgba(255,255,255,0.94)', 'rgba(244,246,252,0.84)']
+          : ['rgba(255,255,255,0.92)', 'rgba(250,251,255,0.74)'];
 
   const borderColor = isDark
-    ? 'rgba(255,255,255,0.18)'
+    ? 'rgba(255,255,255,0.24)'
     : isPill
-      ? 'rgba(255,255,255,0.92)'
-      : 'rgba(255,255,255,0.82)';
+      ? 'rgba(15,23,42,0.14)'
+      : 'rgba(15,23,42,0.13)';
 
   const webBlur =
     Platform.OS === 'web' && !isPaper
       ? ({
-          backdropFilter: `blur(${isPill ? 28 : 22}px) saturate(185%)`,
-          WebkitBackdropFilter: `blur(${isPill ? 28 : 22}px) saturate(185%)`,
+          backdropFilter: `blur(${isPill ? 28 : 22}px) saturate(195%)`,
+          WebkitBackdropFilter: `blur(${isPill ? 28 : 22}px) saturate(195%)`,
         } as ViewStyle)
       : undefined;
 
@@ -65,26 +66,20 @@ export const GlassCard: React.FC<GlassCardProps> = ({
     ? {
         shadowColor: '#000000',
         shadowOffset: { width: 0, height: isPill ? 12 : 10 },
-        shadowOpacity: 0.42,
-        shadowRadius: isPill ? 20 : 18,
-        elevation: 10,
+        shadowOpacity: 0.56,
+        shadowRadius: isPill ? 22 : 18,
+        elevation: 12,
       }
     : {
         shadowColor: '#0F172A',
-        shadowOffset: { width: 0, height: isPill ? 10 : 8 },
-        shadowOpacity: isPill ? 0.16 : 0.1,
-        shadowRadius: isPill ? 18 : 16,
-        elevation: 5,
+        shadowOffset: { width: 0, height: isPill ? 10 : 7 },
+        shadowOpacity: isPill ? 0.2 : 0.14,
+        shadowRadius: isPill ? 18 : 14,
+        elevation: 6,
       };
 
   return (
-    <View
-      style={[
-        shadowStyle,
-        { borderRadius: radius },
-        style,
-      ]}
-    >
+    <View style={[shadowStyle, { borderRadius: radius }, style]}>
       <View
         style={[
           styles.clip,
@@ -99,7 +94,7 @@ export const GlassCard: React.FC<GlassCardProps> = ({
         {Platform.OS !== 'web' && !isPaper && (
           <BlurView
             tint={isDark ? 'dark' : 'light'}
-            intensity={intensity ?? (isPill ? 55 : 40)}
+            intensity={intensity ?? (isPill ? 60 : 45)}
             style={StyleSheet.absoluteFill}
           />
         )}
@@ -109,15 +104,14 @@ export const GlassCard: React.FC<GlassCardProps> = ({
           end={{ x: 0.9, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
-        {/* Top specular glass rim highlight */}
         <View
           pointerEvents="none"
           style={[
             styles.specularRim,
             {
               backgroundColor: isDark
-                ? 'rgba(255,255,255,0.22)'
-                : 'rgba(255,255,255,0.92)',
+                ? 'rgba(255,255,255,0.30)'
+                : 'rgba(255,255,255,0.96)',
               borderTopLeftRadius: radius,
               borderTopRightRadius: radius,
             },
@@ -141,61 +135,61 @@ interface MeshDef {
 
 const LAYOUT_MESH: Record<LayoutMode, MeshDef> = {
   field: {
-    base: '#ECECE6',
-    orb1: '#D4FF00',
-    orb1Pos: ['12%', '10%'],
+    base: '#E2E0D6',
+    orb1: '#C8F500',
+    orb1Pos: ['10%', '8%'],
     orb2: '#FF4D00',
-    orb2Pos: ['90%', '20%'],
+    orb2Pos: ['92%', '18%'],
     orb3: '#0038FF',
-    orb3Pos: ['74%', '88%'],
+    orb3Pos: ['76%', '88%'],
   },
   kinfolk: {
-    base: '#FAF9F6',
-    orb1: '#DDD1BA',
+    base: '#EFE9DC',
+    orb1: '#C9B28B',
     orb1Pos: ['88%', '10%'],
-    orb2: '#CBDAC8',
+    orb2: '#A9C2AC',
     orb2Pos: ['12%', '84%'],
   },
   apple: {
-    base: '#EEF1F7',
-    orb1: '#FF5A82',
-    orb1Pos: ['16%', '10%'],
-    orb2: '#50A5FF',
-    orb2Pos: ['86%', '22%'],
-    orb3: '#52D782',
+    base: '#DDE5F2',
+    orb1: '#FF4578',
+    orb1Pos: ['14%', '10%'],
+    orb2: '#2F8CFF',
+    orb2Pos: ['88%', '22%'],
+    orb3: '#26C96E',
     orb3Pos: ['50%', '88%'],
   },
   metro: {
-    base: '#0B0C10',
-    orb1: '#0073FF',
+    base: '#06070C',
+    orb1: '#0066FF',
     orb1Pos: ['82%', '12%'],
     orb2: '#FF5400',
     orb2Pos: ['14%', '78%'],
   },
   darkroom: {
-    base: '#09090B',
-    orb1: '#E63946',
-    orb1Pos: ['50%', '24%'],
-    orb2: '#FFB45A',
-    orb2Pos: ['82%', '82%'],
+    base: '#050507',
+    orb1: '#FF2D43',
+    orb1Pos: ['50%', '22%'],
+    orb2: '#FFB340',
+    orb2Pos: ['84%', '82%'],
   },
   transit: {
-    base: '#EEF2F0',
-    orb1: '#22C55E',
-    orb1Pos: ['86%', '18%'],
-    orb2: '#0057FF',
-    orb2Pos: ['18%', '80%'],
+    base: '#DCE5E0',
+    orb1: '#16A34A',
+    orb1Pos: ['86%', '16%'],
+    orb2: '#0052F5',
+    orb2Pos: ['16%', '80%'],
   },
   receipt: {
-    base: '#161C19',
-    orb1: '#FFD6AA',
+    base: '#0F1412',
+    orb1: '#FFCB90',
     orb1Pos: ['20%', '14%'],
-    orb2: '#78AFA0',
+    orb2: '#55A894',
     orb2Pos: ['82%', '80%'],
   },
 };
 
-/** Ambient chromatic mesh behind frosted Liquid Glass cards. */
+/** Vivid ambient chromatic mesh behind frosted Liquid Glass cards for crisp refraction depth. */
 export const LayoutMeshBackdrop: React.FC<{
   layoutMode: LayoutMode;
   overrideBg?: string;
@@ -205,8 +199,8 @@ export const LayoutMeshBackdrop: React.FC<{
   const baseColor = useThemeBg && overrideBg ? overrideBg : m.base;
   const isDark =
     layoutMode === 'metro' || layoutMode === 'darkroom' || layoutMode === 'receipt';
-  const alpha1 = isDark ? 0.28 : 0.22;
-  const alpha2 = isDark ? 0.22 : 0.18;
+  const alpha1 = isDark ? 0.36 : 0.30;
+  const alpha2 = isDark ? 0.30 : 0.24;
 
   return (
     <View
@@ -215,17 +209,17 @@ export const LayoutMeshBackdrop: React.FC<{
     >
       <Svg width="100%" height="100%">
         <Defs>
-          <RadialGradient id="lgOrb1" cx={m.orb1Pos[0]} cy={m.orb1Pos[1]} r="48%">
+          <RadialGradient id="lgOrb1" cx={m.orb1Pos[0]} cy={m.orb1Pos[1]} r="50%">
             <Stop offset="0%" stopColor={m.orb1} stopOpacity={alpha1} />
             <Stop offset="100%" stopColor={m.orb1} stopOpacity={0} />
           </RadialGradient>
-          <RadialGradient id="lgOrb2" cx={m.orb2Pos[0]} cy={m.orb2Pos[1]} r="50%">
+          <RadialGradient id="lgOrb2" cx={m.orb2Pos[0]} cy={m.orb2Pos[1]} r="52%">
             <Stop offset="0%" stopColor={m.orb2} stopOpacity={alpha2} />
             <Stop offset="100%" stopColor={m.orb2} stopOpacity={0} />
           </RadialGradient>
           {m.orb3 && m.orb3Pos && (
-            <RadialGradient id="lgOrb3" cx={m.orb3Pos[0]} cy={m.orb3Pos[1]} r="48%">
-              <Stop offset="0%" stopColor={m.orb3} stopOpacity={0.16} />
+            <RadialGradient id="lgOrb3" cx={m.orb3Pos[0]} cy={m.orb3Pos[1]} r="50%">
+              <Stop offset="0%" stopColor={m.orb3} stopOpacity={0.22} />
               <Stop offset="100%" stopColor={m.orb3} stopOpacity={0} />
             </RadialGradient>
           )}
@@ -246,9 +240,9 @@ const styles = StyleSheet.create({
   specularRim: {
     position: 'absolute',
     top: 0,
-    left: 10,
-    right: 10,
-    height: 1,
-    opacity: 0.9,
+    left: 12,
+    right: 12,
+    height: 1.2,
+    opacity: 0.95,
   },
 });

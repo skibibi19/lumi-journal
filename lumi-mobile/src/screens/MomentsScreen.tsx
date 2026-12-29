@@ -728,16 +728,17 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                   <View style={styles.loupeTop}>
                     <TapeLabel
                       text={`${formatReadableDate(active.date)} · ${formatTime(active.createdAt)}`}
-                      bg={COLORS.volt}
-                      color={COLORS.ink}
+                      bg={lp.accent2}
+                      color={lp.onAccent2}
+                      style={{ borderRadius: lp.chipRadius }}
                     />
                     <Pressable onPress={closeLightbox} style={styles.closeKey}>
-                      <Ionicons name="close" size={18} color={COLORS.bg} />
+                      <Ionicons name="close" size={18} color="#FFFFFF" />
                     </Pressable>
                   </View>
 
                   <View style={styles.loupeMediaRow}>
-                    <View style={{ flex: 1, borderRadius: 18, overflow: 'hidden' }}>
+                    <View style={{ flex: 1, borderRadius: lp.innerRadius + 2, overflow: 'hidden' }}>
                       <EntryVisual
                         entry={active}
                         style={{ width: '100%', aspectRatio: 1 }}
@@ -746,7 +747,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                     </View>
                     {buildMacroStamp(active) && (
                       <View style={styles.loupeVerticalRail}>
-                        <Text style={styles.loupeVerticalTxt} numberOfLines={1}>
+                        <Text style={[styles.loupeVerticalTxt, { fontFamily: lp.monoFont, color: lp.accent2 }]} numberOfLines={1}>
                           {buildMacroStamp(active)}
                         </Text>
                       </View>
@@ -754,9 +755,9 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                   </View>
 
                   <View style={styles.loupeBody}>
-                    <Text style={styles.loupeTitle}>{active.title}</Text>
+                    <Text style={[styles.loupeTitle, { fontFamily: lp.cardTitleFont }]}>{active.title}</Text>
                     {active.portionDescription ? (
-                      <Text style={styles.loupePortion}>
+                      <Text style={[styles.loupePortion, { fontFamily: lp.monoFont, color: lp.accent2 }]}>
                         &gt; {active.portionDescription}
                       </Text>
                     ) : null}
