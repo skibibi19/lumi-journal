@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -37,7 +38,27 @@ interface CaptureModalProps {
   dateKey: string;
   apiKey: string;
   onClose: () => void;
-  onSave: (entry: LogEntry) => void;
+  onSave: (entry: LogEntry, photoBase64?: string) => void;
+}
+
+/** Copy an ephemeral ImagePicker cache file into permanent Documents storage on native devices. */
+function persistPhotoToDocuments(tempUri: string, entryId: string): string {
+  if (Platform.OS === 'web' || !tempUri || /^https?:\/\//i.test(tempUri) || /^data:/i.test(tempUri)) {
+    return tempUri;
+  }
+  try {
+    const dir = new Directory(Paths.document, 'lumi-photos');
+    if (!dir.exists) {
+      dir.create({ intermediates: true });
+    }
+    const src = new File(tempUri);
+    const dst = new File(dir, `${entryId}.jpg`);
+    if (dst.exists) dst.delete();
+    src.copy(dst);
+    return dst.uri;
+  } catch {
+    return tempUri;
+  }
 }
 
 export const CaptureModal: React.FC<CaptureModalProps> = ({
@@ -252,50 +273,56 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
           ? SPORT_META[sport].label
           : 'Khoảnh khắc hôm nay');
 
-    onSave({
-      id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      type,
-      date: dateKey,
-      createdAt: new Date().toISOString(),
-      title: cleanTitle,
-      portionDescription:
-        type === 'meal' ? portionDescription.trim() || undefined : undefined,
-      note: note.trim() || undefined,
-      photoUri,
-      mood,
-      location: location.trim() || undefined,
-      ...(type === 'workout'
-        ? {
-            accentEmoji: SPORT_META[sport].icon,
-            accentBg1: '#EBF3FF',
-            accentBg2: '#D9E8FF',
-            calories: Math.max(0, Math.round(Number(caloriesBurned) || 0)),
-            aiEstimated,
-            workout: {
-              sport,
-              durationMin: Math.max(0, Math.round(Number(durationMin) || 0)) || undefined,
-              distanceKm:
-                Number(distanceKm) > 0 ? Number(Number(distanceKm).toFixed(2)) : undefined,
-              pace: pace.trim() || undefined,
-              avgHr: Number(avgHr) > 0 ? Math.round(Number(avgHr)) : undefined,
-              maxHr: Number(maxHr) > 0 ? Math.round(Number(maxHr)) : undefined,
-              caloriesBurned: Math.max(0, Math.round(Number(caloriesBurned) || 0)),
-              source: workoutSource,
-            },
-          }
-        : type === 'meal'
+    const entryId = `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const permanentLocalUri = photoUri ? persistPhotoToDocuments(photoUri, entryId) : undefined;
+
+    onSave(
+      {
+        id: entryId,
+        type,
+        date: dateKey,
+        createdAt: new Date().toISOString(),
+        title: cleanTitle,
+        portionDescription:
+          type === 'meal' ? portionDescription.trim() || undefined : undefined,
+        note: note.trim() || undefined,
+        photoUri: permanentLocalUri,
+        mood,
+        location: location.trim() || undefined,
+        ...(type === 'workout'
           ? {
-              calories: Math.max(0, Math.round(Number(calories) || 0)),
-              mealCategory,
-              macros: {
-                protein: Math.max(0, Math.round(Number(protein) || 0)),
-                carbs: Math.max(0, Math.round(Number(carbs) || 0)),
-                fat: Math.max(0, Math.round(Number(fat) || 0)),
-              },
+              accentEmoji: SPORT_META[sport].icon,
+              accentBg1: '#EBF3FF',
+              accentBg2: '#D9E8FF',
+              calories: Math.max(0, Math.round(Number(caloriesBurned) || 0)),
               aiEstimated,
+              workout: {
+                sport,
+                durationMin: Math.max(0, Math.round(Number(durationMin) || 0)) || undefined,
+                distanceKm:
+                  Number(distanceKm) > 0 ? Number(Number(distanceKm).toFixed(2)) : undefined,
+                pace: pace.trim() || undefined,
+                avgHr: Number(avgHr) > 0 ? Math.round(Number(avgHr)) : undefined,
+                maxHr: Number(maxHr) > 0 ? Math.round(Number(maxHr)) : undefined,
+                caloriesBurned: Math.max(0, Math.round(Number(caloriesBurned) || 0)),
+                source: workoutSource,
+              },
             }
-          : {}),
-    });
+          : type === 'meal'
+            ? {
+                calories: Math.max(0, Math.round(Number(calories) || 0)),
+                mealCategory,
+                macros: {
+                  protein: Math.max(0, Math.round(Number(protein) || 0)),
+                  carbs: Math.max(0, Math.round(Number(carbs) || 0)),
+                  fat: Math.max(0, Math.round(Number(fat) || 0)),
+                },
+                aiEstimated,
+              }
+            : {}),
+      },
+      photoBase64
+    );
     onClose();
   };
 

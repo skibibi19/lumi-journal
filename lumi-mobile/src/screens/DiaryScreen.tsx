@@ -18,7 +18,6 @@ import {
   type MoodType,
 } from '../types';
 import {
-  formatDateKey,
   formatReadableDate,
   getDayNumber,
   getShortWeekday,
@@ -30,6 +29,7 @@ import { HardwareKey, TapeLabel } from '../components/ArtElements';
 
 interface DiaryScreenProps {
   selectedDate: string;
+  todayKey: string;
   onChangeDate: (date: string) => void;
   diaries: DiaryEntry[];
   entries: LogEntry[];
@@ -39,6 +39,7 @@ interface DiaryScreenProps {
 
 export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   selectedDate,
+  todayKey,
   onChangeDate,
   diaries,
   entries,
@@ -70,9 +71,11 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   }, [selectedDate, diaries]);
 
   const weekDays = useMemo(() => {
-    const todayKey = formatDateKey(new Date());
-    return Array.from({ length: 7 }, (_, i) => shiftDateKey(todayKey, i - 6));
-  }, []);
+    const endKey = selectedDate > todayKey ? selectedDate : todayKey;
+    const baseKey =
+      selectedDate < shiftDateKey(todayKey, -6) ? shiftDateKey(selectedDate, 3) : endKey;
+    return Array.from({ length: 7 }, (_, i) => shiftDateKey(baseKey, i - 6));
+  }, [todayKey, selectedDate]);
 
   const dayCalories = entries
     .filter((e) => e.date === selectedDate && e.type === 'meal')
@@ -371,7 +374,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 162, gap: 13 },
   header: { borderBottomWidth: 1.5, borderBottomColor: COLORS.ink, paddingBottom: 6 },
   sub: { fontFamily: MONO, fontSize: 10, fontWeight: '700', letterSpacing: 1, color: COLORS.inkSecondary },
-  title: { fontFamily: DISPLAY, fontSize: 28, fontWeight: '900', letterSpacing: -0.6, color: COLORS.ink },
+  title: { fontFamily: DISPLAY, fontSize: 28, letterSpacing: -0.6, color: COLORS.ink },
   weekCard: {
     backgroundColor: COLORS.surface,
     borderRadius: 3,
@@ -498,7 +501,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1.5,
     borderTopColor: COLORS.ink,
   },
-  sectionTitle: { fontFamily: DISPLAY, fontSize: 20, fontWeight: '900', color: COLORS.ink },
+  sectionTitle: { fontFamily: DISPLAY, fontSize: 20, color: COLORS.ink },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',

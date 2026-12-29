@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  AppState,
   Platform,
   Pressable,
   StyleSheet,
@@ -37,6 +38,7 @@ import {
 } from './src/types';
 import { DEFAULT_SETTINGS, storage } from './src/lib/storage';
 import { cloudSync } from './src/lib/cloudSync';
+import { backupService } from './src/lib/backupService';
 import { stravaService } from './src/lib/stravaService';
 import { getSupabaseClient } from './src/lib/supabase';
 import { createSeedData } from './src/lib/seedData';
@@ -72,6 +74,7 @@ const TAB_ORDER: Record<ActiveTab, number> = {
 function LumiApp() {
   const [ready, setReady] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('today');
+  const [todayKey, setTodayKey] = useState<string>(() => formatDateKey(new Date()));
   const [selectedDate, setSelectedDate] = useState<string>(() =>
     formatDateKey(new Date())
   );
@@ -102,7 +105,6 @@ function LumiApp() {
     JetBrainsMono_700Bold,
   });
 
-  const todayKey = formatDateKey(new Date());
   const screenAnim = React.useRef(new Animated.Value(1)).current;
   const slideDir = React.useRef(1);
   const keyBounce = React.useRef<Record<ActiveTab, Animated.Value>>({
@@ -140,17 +142,128 @@ function LumiApp() {
         setStepsMap(st);
         setSettings(s);
 
-        // Restore Supabase session if configured
+        // Restore Supabase session if configured & auto-sync pending photos + daily backup
         const user = await cloudSync.getSessionUser().catch(() => null);
         if (user) {
           setUserId(user.id);
           setUserEmail(user.email ?? null);
+          syncPendingAndPull(user.id, e).catch(() => {});
+          maybeAutoDailyBackup();
         }
       } finally {
         setReady(true);
       }
     })();
   }, []);
+
+  // Auto-roll date across midnight & retry pending local photo uploads on resume
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        const freshToday = formatDateKey(new Date());
+        setTodayKey((prev) => {
+          if (prev !== freshToday) {
+            setSelectedDate((sel) => (sel === prev ? freshToday : sel));
+            return freshToday;
+          }
+          return prev;
+        });
+        if (userId) {
+          retryPendingLocalPhotos(userId);
+          maybeAutoDailyBackup();
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [userId]);
+
+  const entriesRef = React.useRef<LogEntry[]>(entries);
+  useEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
+
+  const retryPendingLocalPhotos = async (uid: string) => {
+    const current = entriesRef.current;
+    const pending = current.filter(
+      (e) => e.photoUri && !/^https?:\/\//i.test(e.photoUri)
+    );
+    if (pending.length === 0) return;
+
+    let changed = false;
+    let working = [...current];
+    for (const item of pending) {
+      try {
+        const res = await cloudSync.upsertEntry(uid, item);
+        if (res.entry.photoUri !== item.photoUri) {
+          working = working.map((p) => (p.id === res.entry.id ? res.entry : p));
+          changed = true;
+        }
+      } catch {
+        // retry on next resume
+      }
+    }
+    if (changed) {
+      setEntries(working);
+      await storage.saveEntries(working);
+    }
+  };
+
+  const maybeAutoDailyBackup = async () => {
+    try {
+      const list = await backupService.list();
+      const latest = list[0];
+      const ageMs = latest ? Date.now() - new Date(latest.created_at).getTime() : Infinity;
+      if (ageMs > 24 * 60 * 60 * 1000) {
+        await backupService.create('auto', `Tự động hằng ngày ${formatDateKey(new Date())}`);
+      }
+    } catch {
+      // silent background backup
+    }
+  };
+
+  const syncPendingAndPull = async (uid: string, localEntries: LogEntry[]) => {
+    // 1. Push any local entries whose photo hasn't reached Supabase yet
+    const localMap = new Map(localEntries.map((e) => [e.id, e]));
+    for (const item of localEntries) {
+      if (item.photoUri && !/^https?:\/\//i.test(item.photoUri)) {
+        try {
+          const res = await cloudSync.upsertEntry(uid, item);
+          localMap.set(res.entry.id, res.entry);
+        } catch {
+          // keep local copy safe
+        }
+      }
+    }
+    // 2. Fetch remote truth so expired local file:// URIs get replaced by https://
+    const remote = await cloudSync.fetchAll(uid);
+    if (remote.entries.length > 0) {
+      const mergedMap = new Map<string, LogEntry>();
+      for (const r of remote.entries) mergedMap.set(r.id, r);
+      // Preserve any local-only entry whose upload hasn't completed yet
+      for (const [id, loc] of localMap.entries()) {
+        if (!mergedMap.has(id) && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri)) {
+          mergedMap.set(id, loc);
+        }
+      }
+      const merged = Array.from(mergedMap.values()).sort((a, b) =>
+        b.createdAt.localeCompare(a.createdAt)
+      );
+      setEntries(merged);
+      await storage.saveEntries(merged);
+    }
+    if (remote.diaries.length > 0) {
+      setDiaries(remote.diaries);
+      await storage.saveDiaries(remote.diaries);
+    }
+    if (remote.chats.length > 0) {
+      setChats(remote.chats);
+      await storage.saveChats(remote.chats);
+    }
+    if (remote.steps && Object.keys(remote.steps).length > 0) {
+      setStepsMap(remote.steps);
+      await storage.saveSteps(remote.steps);
+    }
+  };
 
   const switchTab = (tab: ActiveTab) => {
     if (tab !== activeTab) {
@@ -218,7 +331,21 @@ function LumiApp() {
   const pushAllToCloud = async (uid: string) => {
     setSyncing(true);
     try {
-      await cloudSync.pushAllLocal(uid, { entries, diaries, chats, steps: stepsMap, settings });
+      const res = await cloudSync.pushAllLocal(uid, {
+        entries,
+        diaries,
+        chats,
+        steps: stepsMap,
+        settings,
+      });
+      setEntries(res.updatedEntries);
+      await storage.saveEntries(res.updatedEntries);
+      if (res.failedPhotos > 0) {
+        Alert.alert(
+          'Đồng bộ gần hoàn tất',
+          `Đã đồng bộ dữ liệu nhưng còn ${res.failedPhotos} ảnh chưa upload được. Ảnh vẫn nằm an toàn trên máy và sẽ tự thử lại khi mở app.`
+        );
+      }
     } finally {
       setSyncing(false);
     }
@@ -274,21 +401,38 @@ function LumiApp() {
     setUserEmail(null);
   };
 
-  const handleSaveEntry = async (entry: LogEntry) => {
+  const handleSaveEntry = async (entry: LogEntry, photoBase64?: string) => {
     const next = [entry, ...entries.filter((i) => i.id !== entry.id)];
     setEntries(next);
     await storage.saveEntries(next);
     if (userId) {
       cloudSync
-        .upsertEntry(userId, entry)
-        .then((synced) => {
+        .upsertEntry(userId, entry, photoBase64)
+        .then(async ({ entry: synced, photoUploaded }) => {
           if (synced.photoUri !== entry.photoUri) {
-            setEntries((prev) =>
-              prev.map((p) => (p.id === synced.id ? synced : p))
+            // CRITICAL: persist permanent https:// Supabase URL back to AsyncStorage!
+            const updatedList = [
+              synced,
+              ...entriesRef.current.filter((p) => p.id !== synced.id),
+            ].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            setEntries(updatedList);
+            await storage.saveEntries(updatedList);
+          }
+          if (!photoUploaded && entry.photoUri) {
+            Alert.alert(
+              'Ảnh đã lưu trên máy',
+              'Mạng yếu nên chưa tải ảnh lên Cloud được. Lumi sẽ tự động upload lại lần sau khi mở app.'
             );
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (entry.photoUri) {
+            Alert.alert(
+              'Lưu tạm trên máy',
+              'Chưa đồng bộ được bản ghi lên Cloud lúc này — dữ liệu & ảnh vẫn an toàn trong bộ nhớ app.'
+            );
+          }
+        });
     }
   };
 
@@ -310,7 +454,18 @@ function LumiApp() {
     });
     setEntries(next);
     await storage.saveEntries(next);
-    if (userId && updated) cloudSync.upsertEntry(userId, updated).catch(() => {});
+    if (userId && updated) {
+      cloudSync
+        .upsertEntry(userId, updated)
+        .then(async ({ entry: synced }) => {
+          if (synced.photoUri !== updated!.photoUri) {
+            const list = entriesRef.current.map((p) => (p.id === synced.id ? synced : p));
+            setEntries(list);
+            await storage.saveEntries(list);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleQuickAddFavorite = async (template: LogEntry) => {
@@ -551,6 +706,7 @@ function LumiApp() {
         {activeTab === 'diary' && (
           <DiaryScreen
             selectedDate={selectedDate}
+            todayKey={todayKey}
             onChangeDate={setSelectedDate}
             diaries={diaries}
             entries={entries}
@@ -602,6 +758,9 @@ function LumiApp() {
               if (userId) await pushAllToCloud(userId);
             }}
             onPullCloud={async () => {
+              if (userId) await pullFromCloud(userId);
+            }}
+            onRestoredBackup={async () => {
               if (userId) await pullFromCloud(userId);
             }}
           />
@@ -801,10 +960,9 @@ const styles = StyleSheet.create({
   brandText: {
     fontFamily: DISPLAY,
     fontSize: 17,
-    fontWeight: '900',
     letterSpacing: 1.2,
     color: COLORS.ink,
-    lineHeight: 18,
+    lineHeight: 20,
   },
   brandSub: {
     fontFamily: MONO,

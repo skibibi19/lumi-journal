@@ -239,7 +239,52 @@ alter table public.strava_connections enable row level security;
 revoke all on public.strava_connections from anon, authenticated;
 
 
--- 7. STORAGE BUCKET FOR INSTANT & MEAL PHOTOS
+-- 7. PER-ACCOUNT DATABASE & PHOTO BACKUPS
+insert into storage.buckets (id, name, public)
+values ('lumi-photos-backups', 'lumi-photos-backups', false)
+on conflict (id) do nothing;
+
+create table if not exists public.account_backups (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  backup_type text not null default 'manual' check (backup_type in ('manual', 'auto', 'pre_restore')),
+  label text,
+  snapshot jsonb not null,
+  photo_manifest jsonb not null default '[]'::jsonb,
+  entry_count integer not null default 0,
+  diary_count integer not null default 0,
+  chat_count integer not null default 0,
+  step_days_count integer not null default 0,
+  photo_count integer not null default 0,
+  total_photo_bytes bigint not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_account_backups_user_time
+  on public.account_backups (user_id, created_at desc);
+
+alter table public.account_backups enable row level security;
+
+drop policy if exists "backups_select_own" on public.account_backups;
+create policy "backups_select_own" on public.account_backups
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "backups_delete_own" on public.account_backups;
+create policy "backups_delete_own" on public.account_backups
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "lumi_backups_read_own" on storage.objects;
+create policy "lumi_backups_read_own" on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'lumi-photos-backups'
+    and (select auth.uid())::text = (storage.foldername(name))[1]
+  );
+
+
+-- 8. STORAGE BUCKET FOR INSTANT & MEAL PHOTOS
 -- Full SELECT + INSERT + UPDATE + DELETE policies so upsert: true works cleanly
 insert into storage.buckets (id, name, public)
 values ('lumi-photos', 'lumi-photos', true)

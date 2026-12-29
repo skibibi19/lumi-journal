@@ -23,6 +23,7 @@ import {
   resolveMacroSplit,
 } from '../lib/tdee';
 import { stravaService, type StravaStatus } from '../lib/stravaService';
+import { backupService, type AccountBackupMeta } from '../lib/backupService';
 import { storage } from '../lib/storage';
 import { getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
 import { THEME_PRESETS, type ThemeId } from '../lib/themePresets';
@@ -41,6 +42,7 @@ interface SettingsScreenProps {
   onDeleteAccount: () => Promise<void>;
   onPushCloud: () => Promise<void>;
   onPullCloud: () => Promise<void>;
+  onRestoredBackup: () => Promise<void>;
   onSyncStrava: () => Promise<void>;
   syncingStrava: boolean;
 }
@@ -63,6 +65,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onDeleteAccount,
   onPushCloud,
   onPullCloud,
+  onRestoredBackup,
   onSyncStrava,
   syncingStrava,
 }) => {
@@ -106,6 +109,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [stravaBusy, setStravaBusy] = useState(false);
   const [stravaMsg, setStravaMsg] = useState('');
 
+  // Cloud backup state
+  const [backups, setBackups] = useState<AccountBackupMeta[]>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState('');
+
   const [proGoal, setProGoal] = useState(String(settings.proteinGoal));
   const [carbGoal, setCarbGoal] = useState(String(settings.carbsGoal));
   const [fatGoal, setFatGoal] = useState(String(settings.fatGoal));
@@ -130,13 +138,87 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   useEffect(() => {
     if (!userEmail) {
       setStravaStatus(null);
+      setBackups([]);
       return;
     }
     stravaService
       .getStatus()
       .then(setStravaStatus)
       .catch(() => setStravaStatus(null));
+    backupService
+      .list()
+      .then(setBackups)
+      .catch(() => setBackups([]));
   }, [userEmail]);
+
+  const handleCreateCloudBackup = async () => {
+    setBackupBusy(true);
+    setBackupMsg('');
+    try {
+      const b = await backupService.create('manual');
+      setBackups((prev) => [b, ...prev]);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const mb = (b.total_photo_bytes / (1024 * 1024)).toFixed(2);
+      setBackupMsg(`Đã sao lưu ${b.entry_count} bản ghi & ${b.photo_count} ảnh (${mb} MB) lên Cloud!`);
+    } catch (err) {
+      setBackupMsg(err instanceof Error ? err.message : 'Không tạo được bản backup.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreCloudBackup = (b: AccountBackupMeta) => {
+    Alert.alert(
+      'Khôi phục bản backup này?',
+      `Hệ thống sẽ tự tạo 1 bản an toàn trước, rồi khôi phục ${b.entry_count} bản ghi và ${b.photo_count} ảnh từ ngày ${b.created_at.slice(0, 10)}.`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Khôi phục',
+          onPress: async () => {
+            setBackupBusy(true);
+            setBackupMsg('');
+            try {
+              const res = await backupService.restore(b.id);
+              await onRestoredBackup();
+              const fresh = await backupService.list().catch(() => []);
+              setBackups(fresh);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              setBackupMsg(`Khôi phục xong ${res.entryCount} bản ghi & ${res.restoredPhotos} ảnh!`);
+            } catch (err) {
+              setBackupMsg(err instanceof Error ? err.message : 'Lỗi khôi phục backup.');
+            } finally {
+              setBackupBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleExportCloudBackup = async (b: AccountBackupMeta) => {
+    setBackupBusy(true);
+    try {
+      const exported = await backupService.exportWithSignedPhotos(b.id);
+      const file = new File(
+        Paths.cache,
+        `lumi-cloud-backup-${b.created_at.slice(0, 10)}.json`
+      );
+      file.write(JSON.stringify(exported, null, 2));
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'application/json',
+          dialogTitle: 'Xuất backup DB + link ảnh (1 giờ)',
+        });
+      } else {
+        Alert.alert('Đã tạo file backup', file.uri);
+      }
+    } catch (err) {
+      setBackupMsg(err instanceof Error ? err.message : 'Lỗi xuất file backup.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
 
   const handleApplyTDEE = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -561,6 +643,116 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </View>
         ) : null}
       </View>
+
+      {/* ============ PER-ACCOUNT CLOUD BACKUP (DB + PHOTOS) ============ */}
+      {userEmail && (
+        <View style={[styles.card, cardStyle]}>
+          <View style={styles.rowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="shield-checkmark-outline" size={19} color={c.cobalt} />
+              <Text style={[styles.cardTitle, { color: c.ink }]}>Backup DB & Ảnh (Cloud)</Text>
+            </View>
+            <TapeLabel
+              text={`${backups.length} BẢN`}
+              bg={c.surfaceAlt}
+              color={c.ink}
+              style={{ borderWidth: 1, borderColor: c.line }}
+            />
+          </View>
+          <Text style={[styles.desc, { color: c.inkSecondary }]}>
+            Sao lưu toàn bộ dữ liệu + ảnh món ăn/khoảnh khắc theo tài khoản riêng vào kho lưu trữ bảo mật. App tự động tạo bản backup mới mỗi 24 giờ khi mở.
+          </Text>
+
+          <HardwareKey
+            shadowOffset={2}
+            shadowColor={c.line}
+            onPress={handleCreateCloudBackup}
+            disabled={backupBusy}
+            style={[styles.secBtn, { backgroundColor: c.cobalt, borderColor: c.line }]}
+          >
+            {backupBusy ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Ionicons name="save-outline" size={15} color="#FFF" />
+            )}
+            <Text style={[styles.secBtnText, { color: '#FFF' }]}>
+              {backupBusy ? 'Đang xử lý...' : 'BACKUP NGAY (DB + ẢNH)'}
+            </Text>
+          </HardwareKey>
+
+          {backupMsg ? (
+            <View style={[styles.msgBox, { backgroundColor: c.volt, borderColor: c.line }]}>
+              <Text style={[styles.msgText, { color: c.onVolt }]}>{backupMsg}</Text>
+            </View>
+          ) : null}
+
+          {backups.length > 0 && (
+            <View style={{ gap: 7, marginTop: 2 }}>
+              {backups.slice(0, 5).map((b) => {
+                const mb = (b.total_photo_bytes / (1024 * 1024)).toFixed(2);
+                const dateLabel = b.created_at.slice(0, 16).replace('T', ' ');
+                const typeTag =
+                  b.backup_type === 'auto'
+                    ? 'AUTO'
+                    : b.backup_type === 'pre_restore'
+                      ? 'SAFE'
+                      : 'MANUAL';
+                return (
+                  <View
+                    key={b.id}
+                    style={{
+                      backgroundColor: c.bg,
+                      borderColor: c.line,
+                      borderWidth: 1,
+                      borderRadius: 8,
+                      padding: 10,
+                      gap: 6,
+                    }}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={{ fontFamily: MONO, fontSize: 10.5, color: c.ink }}>
+                        {dateLabel}
+                      </Text>
+                      <Text style={{ fontFamily: MONO, fontSize: 9, color: c.cobalt }}>
+                        {typeTag}
+                      </Text>
+                    </View>
+                    <Text style={{ fontFamily: MONO, fontSize: 10, color: c.inkSecondary }}>
+                      {b.entry_count} mục · {b.diary_count} nhật ký · {b.photo_count} ảnh ({mb} MB)
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      <Pressable
+                        onPress={() => handleRestoreCloudBackup(b)}
+                        disabled={backupBusy}
+                        style={[
+                          styles.secBtn,
+                          { paddingVertical: 7, backgroundColor: c.volt, borderColor: c.line },
+                        ]}
+                      >
+                        <Text style={[styles.secBtnText, { fontSize: 10.5, color: c.onVolt }]}>
+                          Khôi phục
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleExportCloudBackup(b)}
+                        disabled={backupBusy}
+                        style={[
+                          styles.secBtn,
+                          { paddingVertical: 7, backgroundColor: c.surface, borderColor: c.line },
+                        ]}
+                      >
+                        <Text style={[styles.secBtnText, { fontSize: 10.5, color: c.ink }]}>
+                          Xuất JSON
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      )}
 
       {/* ============ GARMIN / STRAVA SYNC (OPTION B) ============ */}
       <View style={[styles.card, cardStyle]}>

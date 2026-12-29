@@ -18,9 +18,9 @@ import {
   type LogEntry,
   type UserSettings,
 } from '../types';
-import { formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
+import { formatDateKey, formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
 import { computeDailyTargets } from '../lib/tdee';
-import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
+import { COLORS, DISPLAY, DISPLAY_BLACK, MONO, useTheme } from '../theme';
 import { CalorieRing } from '../components/CalorieRing';
 import { EntryVisual } from '../components/EntryVisual';
 import {
@@ -106,21 +106,46 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Brutalist Asymmetric Date Ticker */}
+      {/* Brutalist Asymmetric Date Ticker (iOS-safe static font metrics + tap-to-today) */}
       <View style={[styles.dateHero, { borderBottomColor: tc.line }]}>
-        <View style={styles.dateLeft}>
-          <Text style={[styles.giantDay, { color: tc.ink }]}>{dayNum}</Text>
+        <Pressable
+          style={styles.dateLeft}
+          onPress={() => {
+            const today = formatDateKey(new Date());
+            if (selectedDate !== today) {
+              Haptics.selectionAsync();
+              animateLayout();
+              onChangeDate(today);
+            }
+          }}
+        >
+          <Text
+            style={[styles.giantDay, { color: tc.ink }]}
+            numberOfLines={1}
+            allowFontScaling={false}
+          >
+            {dayNum}
+          </Text>
           <View style={styles.dateMeta}>
-            <TapeLabel
-              text={formatReadableDate(selectedDate).toUpperCase()}
-              bg={tc.darkPlate}
-              color={tc.volt}
-            />
-            <Text style={[styles.dateMono, { color: tc.inkSecondary }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TapeLabel
+                text={formatReadableDate(selectedDate).toUpperCase()}
+                bg={tc.darkPlate}
+                color={tc.volt}
+              />
+              {selectedDate !== formatDateKey(new Date()) && (
+                <Text style={[styles.jumpTodayTxt, { color: tc.signal }]}>↺ HÔM NAY</Text>
+              )}
+            </View>
+            <Text
+              style={[styles.dateMono, { color: tc.inkSecondary }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
               {monthNum}.{yearNum} // {formatFullDate(selectedDate).split(',')[0].toUpperCase()}
             </Text>
           </View>
-        </View>
+        </Pressable>
 
         <View style={styles.dateNav}>
           <Pressable
@@ -435,29 +460,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingBottom: 6,
+    gap: 8,
+    paddingBottom: 8,
     borderBottomWidth: 1.5,
     borderBottomColor: COLORS.ink,
   },
-  dateLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  dateLeft: {
+    flex: 1,
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
   giantDay: {
-    fontFamily: DISPLAY,
-    fontSize: 56,
-    fontWeight: '900',
-    lineHeight: 54,
-    letterSpacing: -3,
+    fontFamily: DISPLAY_BLACK,
+    fontSize: 52,
+    lineHeight: 60,
+    letterSpacing: -1.8,
+    includeFontPadding: false,
     color: COLORS.ink,
     fontVariant: ['tabular-nums'],
+    minWidth: 58,
   },
-  dateMeta: { gap: 4 },
+  dateMeta: { flexShrink: 1, gap: 4 },
+  jumpTodayTxt: { fontFamily: MONO, fontSize: 9, letterSpacing: 0.4 },
   dateMono: {
     fontFamily: MONO,
     fontSize: 10.5,
-    fontWeight: '700',
     color: COLORS.inkSecondary,
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
-  dateNav: { flexDirection: 'row', gap: 6 },
+  dateNav: { flexDirection: 'row', gap: 6, flexShrink: 0 },
   navKey: {
     width: 36,
     height: 36,

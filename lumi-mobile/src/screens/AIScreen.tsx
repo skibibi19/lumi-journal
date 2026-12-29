@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.ink,
   },
   sub: { fontFamily: MONO, fontSize: 9.5, fontWeight: '700', letterSpacing: 1, color: COLORS.inkSecondary },
-  title: { fontFamily: DISPLAY, fontSize: 26, fontWeight: '900', letterSpacing: -0.5, color: COLORS.ink, lineHeight: 29 },
+  title: { fontFamily: DISPLAY, fontSize: 26, letterSpacing: -0.5, color: COLORS.ink, lineHeight: 30 },
   statusBadge: {
     paddingHorizontal: 9,
     paddingVertical: 5,

@@ -793,7 +793,7 @@ const styles = StyleSheet.create({
   stackSection: { alignItems: 'center', gap: 14, paddingTop: 4 },
   stackStage: {
     width: STACK_WIDTH,
-    height: STACK_WIDTH + 68,
+    height: STACK_WIDTH + 104,
     alignItems: 'center',
     justifyContent: 'flex-start',
   },
@@ -898,7 +898,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    marginTop: 10,
+    marginTop: 6,
   },
   counterCode: { fontFamily: MONO, fontSize: 9.5, color: '#8E8C84', letterSpacing: 1 },
   counterNums: { fontFamily: MONO, fontSize: 13, color: COLORS.volt },

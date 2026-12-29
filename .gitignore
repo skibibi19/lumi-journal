@@ -17,7 +17,8 @@ lumi-mobile/.expo-check-dist/
 lumi-mobile/ios/
 lumi-mobile/android/
 
-# Local environment secrets
+# Local environment secrets & private backups
+backups/
 .env
 .env*.local
 lumi-mobile/.env

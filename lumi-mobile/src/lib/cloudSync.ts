@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import { File } from 'expo-file-system';
 import type {
   Biometrics,
   ChatMessage,
@@ -12,6 +14,54 @@ import { getSupabaseClient } from './supabase';
 
 const PHOTO_BUCKET = 'lumi-photos';
 
+function base64ToUint8Array(b64: string): Uint8Array {
+  const clean = b64.includes(',') ? b64.slice(b64.indexOf(',') + 1) : b64;
+  // Works on Hermes iOS/Android and modern Web
+  const binary =
+    typeof globalThis.atob === 'function'
+      ? globalThis.atob(clean)
+      : '';
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function readLocalPhotoBytes(
+  uri: string,
+  base64Hint?: string
+): Promise<Uint8Array | null> {
+  // 1. Prefer direct base64 from ImagePicker (zero flaky file:// fetch!)
+  if (base64Hint && base64Hint.length > 32) {
+    const arr = base64ToUint8Array(base64Hint);
+    if (arr.byteLength > 0) return arr;
+  }
+
+  // 2. Native iOS/Android: read via expo-file-system File.bytes()
+  if (Platform.OS !== 'web' && !/^data:/i.test(uri)) {
+    try {
+      const f = new File(uri);
+      if (f.exists) {
+        const bytes = await f.bytes();
+        if (bytes && bytes.byteLength > 0) return bytes;
+      }
+    } catch {
+      // fall through to fetch fallback
+    }
+  }
+
+  // 3. Web / data URI fallback
+  try {
+    const res = await fetch(uri);
+    const buffer = await res.arrayBuffer();
+    if (buffer.byteLength > 0) return new Uint8Array(buffer);
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 function toDbEntry(entry: LogEntry, userId: string, photoUrl?: string) {
   return {
     id: entry.id,
@@ -22,7 +72,7 @@ function toDbEntry(entry: LogEntry, userId: string, photoUrl?: string) {
     title: entry.title,
     portion_description: entry.portionDescription ?? null,
     note: entry.note ?? null,
-    photo_url: photoUrl ?? entry.photoUri ?? null,
+    photo_url: photoUrl ?? (entry.photoUri && /^https?:\/\//i.test(entry.photoUri) ? entry.photoUri : null),
     location: entry.location ?? null,
     mood: entry.mood ?? null,
     accent_bg1: entry.accentBg1 ?? null,
@@ -107,31 +157,47 @@ function fromDbChat(row: Record<string, unknown>): ChatMessage {
   };
 }
 
-async function maybeUploadPhoto(
+async function uploadPhotoWithRetry(
   userId: string,
   entryId: string,
-  uri?: string
-): Promise<string | undefined> {
-  if (!uri) return undefined;
-  if (/^https?:\/\//i.test(uri)) return uri;
+  uri?: string,
+  base64Hint?: string
+): Promise<{ url?: string; uploaded: boolean }> {
+  if (!uri) return { url: undefined, uploaded: true };
+  if (/^https?:\/\//i.test(uri)) return { url: uri, uploaded: true };
 
   const supabase = await getSupabaseClient();
-  if (!supabase) return uri;
+  if (!supabase) return { url: undefined, uploaded: false };
 
-  try {
-    const res = await fetch(uri);
-    const buffer = await res.arrayBuffer();
-    const path = `${userId}/${entryId}.jpg`;
-    const { error } = await supabase.storage
-      .from(PHOTO_BUCKET)
-      .upload(path, buffer, { contentType: 'image/jpeg', upsert: true });
-
-    if (error) return uri;
-    const { data } = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path);
-    return data.publicUrl;
-  } catch {
-    return uri;
+  const bytes = await readLocalPhotoBytes(uri, base64Hint);
+  if (!bytes || bytes.byteLength === 0) {
+    return { url: undefined, uploaded: false };
   }
+
+  const path = `${userId}/${entryId}.jpg`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { error } = await supabase.storage
+        .from(PHOTO_BUCKET)
+        .upload(path, bytes, {
+          contentType: 'image/jpeg',
+          cacheControl: '31536000',
+          upsert: true,
+        });
+      if (!error) {
+        const { data } = supabase.storage.from(PHOTO_BUCKET).getPublicUrl(path);
+        if (data?.publicUrl) {
+          return { url: data.publicUrl, uploaded: true };
+        }
+      }
+    } catch {
+      // retry once
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 450));
+    }
+  }
+  return { url: undefined, uploaded: false };
 }
 
 export const cloudSync = {
@@ -200,17 +266,27 @@ export const cloudSync = {
     };
   },
 
-  upsertEntry: async (userId: string, entry: LogEntry): Promise<LogEntry> => {
+  upsertEntry: async (
+    userId: string,
+    entry: LogEntry,
+    photoBase64?: string
+  ): Promise<{ entry: LogEntry; photoUploaded: boolean }> => {
     const supabase = await getSupabaseClient();
-    if (!supabase) return entry;
-    const remotePhoto = await maybeUploadPhoto(userId, entry.id, entry.photoUri);
+    if (!supabase) return { entry, photoUploaded: !entry.photoUri || /^https?:\/\//i.test(entry.photoUri) };
+
+    const upRes = await uploadPhotoWithRetry(userId, entry.id, entry.photoUri, photoBase64);
+    const permanentUrl = upRes.url;
+
+    // Never persist ephemeral file:// paths into Postgres! Only store verified https:// URLs.
     const { error } = await supabase
       .from('log_entries')
-      .upsert(toDbEntry(entry, userId, remotePhoto), { onConflict: 'id' });
+      .upsert(toDbEntry(entry, userId, permanentUrl), { onConflict: 'id' });
     if (error) throw new Error(error.message);
-    return remotePhoto && remotePhoto !== entry.photoUri
-      ? { ...entry, photoUri: remotePhoto }
+
+    const updatedEntry: LogEntry = permanentUrl
+      ? { ...entry, photoUri: permanentUrl }
       : entry;
+    return { entry: updatedEntry, photoUploaded: upRes.uploaded };
   },
 
   deleteEntry: async (userId: string, id: string) => {
@@ -315,10 +391,14 @@ export const cloudSync = {
       steps: DailyStepsMap;
       settings: UserSettings;
     }
-  ) => {
+  ): Promise<{ updatedEntries: LogEntry[]; failedPhotos: number }> => {
     await cloudSync.upsertProfile(userId, payload.settings);
+    const updatedEntries: LogEntry[] = [];
+    let failedPhotos = 0;
     for (const e of payload.entries) {
-      await cloudSync.upsertEntry(userId, e);
+      const res = await cloudSync.upsertEntry(userId, e);
+      updatedEntries.push(res.entry);
+      if (!res.photoUploaded) failedPhotos++;
     }
     for (const d of payload.diaries) {
       await cloudSync.upsertDiary(userId, d);
@@ -329,6 +409,7 @@ export const cloudSync = {
     for (const [date, count] of Object.entries(payload.steps)) {
       await cloudSync.upsertSteps(userId, date, count, 'manual');
     }
+    return { updatedEntries, failedPhotos };
   },
 
   deleteMyAccount: async () => {
