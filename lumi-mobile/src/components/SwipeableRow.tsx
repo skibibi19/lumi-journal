@@ -10,6 +10,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, useTheme } from '../theme';
+import { useLayout } from '../lib/layoutContext';
 
 interface SwipeableRowProps {
   isFavorite?: boolean;
@@ -34,6 +35,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   children,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const translateX = useRef(new Animated.Value(0)).current;
   const openSide = useRef<'none' | 'left' | 'right'>('none');
@@ -100,11 +102,11 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   });
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { borderRadius: lp.innerRadius }]}>
       {/* Background Actions */}
-      <View style={styles.actionsBg}>
+      <View style={[styles.actionsBg, { borderRadius: lp.innerRadius }]}>
         {/* Left side (revealed when swiping RIGHT) -> Favorite */}
-        <Animated.View style={[styles.leftAction, { opacity: leftOpacity, backgroundColor: tc.volt }]}>
+        <Animated.View style={[styles.leftAction, { opacity: leftOpacity, backgroundColor: lp.accent2 }]}>
           <Pressable
             onPress={() => {
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -116,16 +118,16 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
             <Ionicons
               name={isFavorite ? 'star-outline' : 'star'}
               size={22}
-              color={tc.onVolt}
+              color={lp.onAccent2}
             />
-            <Text style={[styles.actionLabel, { color: tc.onVolt }]}>
+            <Text style={[styles.actionLabel, { color: lp.onAccent2 }]}>
               {isFavorite ? 'Bỏ thích' : 'Yêu thích'}
             </Text>
           </Pressable>
         </Animated.View>
 
         {/* Right side (revealed when swiping LEFT) -> Delete */}
-        <Animated.View style={[styles.rightAction, { opacity: rightOpacity }]}>
+        <Animated.View style={[styles.rightAction, { opacity: rightOpacity, backgroundColor: lp.danger }]}>
           <Pressable
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);

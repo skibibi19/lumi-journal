@@ -29,6 +29,8 @@ import { estimateStepsFromImageWithAI, generateWeeklyCoachWithAI } from '../lib/
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { AnimatedBar, animateLayout } from '../components/AppleMotion';
+import { useLayout } from '../lib/layoutContext';
+import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
 interface ProgressScreenProps {
   entries: LogEntry[];
@@ -68,6 +70,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   onGoToSettings,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [period, setPeriod] = useState<PeriodDays>(7);
   const [metric, setMetric] = useState<MetricTab>('calories');
@@ -321,12 +324,31 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
     }
   };
 
-  const cardStyle = {
-    backgroundColor: tc.surface,
-    borderColor: tc.line,
-    borderWidth: theme.borderWidth,
-    borderRadius: Math.min(theme.radius, 16),
-  };
+  const cardStyle = lp.isPaperRoll
+    ? {
+        backgroundColor: '#FAFBF8',
+        borderColor: 'rgba(28,32,28,0.2)',
+        borderWidth: 0,
+        borderBottomWidth: 1,
+        borderStyle: 'dashed' as const,
+        borderRadius: 0,
+        paddingHorizontal: 2,
+      }
+    : lp.id === 'transit'
+      ? {
+          backgroundColor: lp.cardBg,
+          borderColor: lp.border,
+          borderWidth: 1,
+          borderLeftWidth: 4,
+          borderLeftColor: lp.routeAccent ?? '#16A34A',
+          borderRadius: lp.cardRadius,
+        }
+      : {
+          backgroundColor: lp.cardBg,
+          borderColor: lp.border,
+          borderWidth: 1,
+          borderRadius: lp.cardRadius,
+        };
 
   return (
     <ScrollView
@@ -334,45 +356,71 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: tc.line }]}>
-        <View>
-          <Text style={[styles.sub, { color: tc.inkSecondary }]}>TELEMETRY // ANALYTICS v2</Text>
-          <Text style={[styles.title, { color: tc.ink }]}>Tiến độ</Text>
-        </View>
-        <View style={styles.periodWrap}>
-          {([7, 14, 30] as PeriodDays[]).map((p) => {
-            const active = period === p;
-            return (
-              <Pressable
-                key={p}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  animateLayout();
-                  setPeriod(p);
-                }}
-                style={[
-                  styles.periodKey,
-                  {
-                    backgroundColor: active ? tc.volt : tc.surface,
-                    borderColor: tc.line,
-                  },
-                ]}
-              >
-                <Text style={[styles.periodTxt, { color: active ? tc.onVolt : tc.ink }]}>
-                  {p}D
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      <LayoutPaperShell>
+      {/* Architecture-aware Header */}
+      <LayoutScreenHeader
+        eyebrow={lp.id === 'kinfolk' ? 'Tổng quan tiến độ' : 'TELEMETRY // ANALYTICS v2'}
+        title="Tiến độ"
+        accentColor={lp.accent2}
+        right={
+          <View style={styles.periodWrap}>
+            {([7, 14, 30] as PeriodDays[]).map((p) => {
+              const active = period === p;
+              return (
+                <Pressable
+                  key={p}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    animateLayout();
+                    setPeriod(p);
+                  }}
+                  style={[
+                    styles.periodKey,
+                    {
+                      backgroundColor: active
+                        ? lp.id === 'metro' ? '#FFFFFF' : lp.accent2
+                        : lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.surfaceAlt,
+                      borderColor: lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border,
+                      borderRadius: lp.chipRadius,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.periodTxt,
+                      {
+                        fontFamily: lp.monoFont,
+                        color: active
+                          ? lp.id === 'metro' ? '#0030B4' : lp.onAccent2
+                          : lp.id === 'metro' ? '#FFFFFF' : lp.ink,
+                      },
+                    ]}
+                  >
+                    {p}D
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        }
+      />
 
-      {/* Discipline / Kỷ luật OLED Panel */}
-      <View style={[styles.oled, { backgroundColor: tc.darkPlate, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
+      {/* Discipline / Kỷ luật Panel */}
+      <View
+        style={[
+          styles.oled,
+          {
+            backgroundColor: lp.id === 'metro' ? '#FF5400' : lp.oledBg,
+            borderColor: lp.border,
+            borderRadius: lp.cardRadius,
+          },
+        ]}
+      >
         <View style={styles.rowBetween}>
-          <Text style={styles.oledCode}>DISCIPLINE // {period} DAYS</Text>
-          <TapeLabel text={`${disciplinePct}% LOGGED`} bg={tc.volt} color={tc.onVolt} />
+          <Text style={[styles.oledCode, { fontFamily: lp.monoFont, color: lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : '#8E8C84' }]}>
+            DISCIPLINE // {period} DAYS
+          </Text>
+          <TapeLabel text={`${disciplinePct}% LOGGED`} bg={lp.accent2} color={lp.onAccent2} style={{ borderRadius: lp.chipRadius }} />
         </View>
 
         <View style={styles.kpiRow}>
@@ -872,6 +920,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
           </View>
         )}
       </View>
+      </LayoutPaperShell>
     </ScrollView>
   );
 };

@@ -25,6 +25,7 @@ import { SPLIT_PRESETS } from '../lib/exerciseCatalog';
 import { generateWeeklySplitWithAI } from '../lib/aiService';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { GlassCard } from './LiquidGlass';
+import { useLayout } from '../lib/layoutContext';
 
 interface WeeklySplitModalProps {
   visible: boolean;
@@ -52,6 +53,7 @@ export const WeeklySplitModal: React.FC<WeeklySplitModalProps> = ({
   onSave,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [draft, setDraft] = useState<WeeklyWorkoutPlan>(plan);
   const [aiPrompt, setAiPrompt] = useState('');
@@ -113,7 +115,7 @@ export const WeeklySplitModal: React.FC<WeeklySplitModalProps> = ({
           edges={['top', 'bottom']}
           style={[
             styles.root,
-            { backgroundColor: tc.bg },
+            { backgroundColor: lp.modalBg },
             Platform.OS === 'web' && {
               width: '100%',
               maxWidth: 430,
@@ -123,16 +125,16 @@ export const WeeklySplitModal: React.FC<WeeklySplitModalProps> = ({
             },
           ]}
         >
-          <View style={[styles.header, { backgroundColor: tc.surface, borderBottomColor: tc.line }]}>
+          <View style={[styles.header, { backgroundColor: lp.isDark ? 'rgba(20,22,28,0.92)' : lp.modalBg, borderBottomColor: lp.border }]}>
             <View>
-              <Text style={[styles.sub, { color: tc.inkSecondary }]}>WEEKLY SPLIT // T2–CN</Text>
-              <Text style={[styles.title, { color: tc.ink }]}>Lịch tập tuần</Text>
+              <Text style={[styles.sub, { fontFamily: lp.eyebrowFont, color: lp.muted }]}>WEEKLY SPLIT // T2–CN</Text>
+              <Text style={[styles.title, { fontFamily: lp.titleFont, fontStyle: lp.titleItalic ? 'italic' : 'normal', color: lp.ink }]}>Lịch tập tuần</Text>
             </View>
             <Pressable
               onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+              style={[styles.closeBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
             >
-              <Ionicons name="close" size={20} color={tc.ink} />
+              <Ionicons name="close" size={20} color={lp.ink} />
             </Pressable>
           </View>
 

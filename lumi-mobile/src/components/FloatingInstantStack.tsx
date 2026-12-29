@@ -4,6 +4,7 @@ import * as Haptics from 'expo-haptics';
 import type { LogEntry } from '../types';
 import { COLORS, MONO, useTheme } from '../theme';
 import { EntryVisual } from './EntryVisual';
+import { useLayout } from '../lib/layoutContext';
 
 interface FloatingInstantStackProps {
   visible: boolean;
@@ -22,7 +23,11 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
   onPress,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
+  const frameBg = lp.isDark ? '#1A1D24' : '#FFFFFF';
+  const frameBorder = lp.isDark ? 'rgba(255,255,255,0.28)' : lp.id === 'field' ? tc.line : 'rgba(255,255,255,0.92)';
+  const frameRadius = lp.id === 'kinfolk' ? 22 : lp.cardRadius;
   const showAnim = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const pullIn = useRef(new Animated.Value(0)).current;
 
@@ -108,7 +113,7 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
             style={[
               styles.miniCard,
               styles.cardBack2,
-              { backgroundColor: tc.surface, borderColor: tc.line },
+              { backgroundColor: frameBg, borderColor: frameBorder, borderRadius: frameRadius },
             ]}
           >
             <EntryVisual
@@ -125,7 +130,7 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
             style={[
               styles.miniCard,
               styles.cardBack1,
-              { backgroundColor: tc.surface, borderColor: tc.line },
+              { backgroundColor: frameBg, borderColor: frameBorder, borderRadius: frameRadius },
             ]}
           >
             <EntryVisual
@@ -141,7 +146,7 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
           style={[
             styles.miniCard,
             styles.cardFront,
-            { backgroundColor: tc.surface, borderColor: tc.line },
+            { backgroundColor: frameBg, borderColor: frameBorder, borderRadius: frameRadius },
           ]}
         >
           <EntryVisual
@@ -152,10 +157,10 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
           <View
             style={[
               styles.countBadge,
-              { backgroundColor: tc.darkPlate, borderColor: tc.volt },
+              { backgroundColor: lp.accent, borderColor: lp.isDark ? 'rgba(255,255,255,0.3)' : '#FFFFFF' },
             ]}
           >
-            <Text style={[styles.countTxt, { color: tc.volt }]}>
+            <Text style={[styles.countTxt, { color: lp.onAccent }]}>
               {String(photos.length).padStart(2, '0')}
             </Text>
           </View>

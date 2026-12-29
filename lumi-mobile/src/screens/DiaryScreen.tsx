@@ -28,8 +28,10 @@ import {
 } from '../lib/dateUtils';
 import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { animateLayout } from '../components/AppleMotion';
-import { HardwareKey, TapeLabel } from '../components/ArtElements';
+import { TapeLabel } from '../components/ArtElements';
 import { StrengthJournalTab } from '../components/StrengthJournalTab';
+import { useLayout } from '../lib/layoutContext';
+import { LayoutCard, LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
 interface DiaryScreenProps {
   selectedDate: string;
@@ -69,6 +71,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   onSaveWorkoutPlan,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [mode, setMode] = useState<'write' | 'strength'>(initialMode);
   const existing = diaries.find((d) => d.date === selectedDate);
@@ -145,56 +148,79 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.header, { borderBottomColor: tc.line, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }]}>
-        <View>
-          <Text style={[styles.sub, { color: tc.inkSecondary }]}>
-            {mode === 'strength' ? 'GYM // STRENGTH LOG' : 'DOSSIER // ARCHIVE TAPE'}
-          </Text>
-          <Text style={[styles.title, { color: tc.ink }]}>
-            {mode === 'strength' ? 'TẬP TẠ' : 'JOURNAL'}
-          </Text>
-        </View>
-
-        <View style={{ flexDirection: 'row', backgroundColor: tc.surface, borderWidth: 1.2, borderColor: tc.line, borderRadius: 999, padding: 3, gap: 3 }}>
-          <Pressable
-            onPress={() => {
-              Haptics.selectionAsync();
-              animateLayout();
-              setMode('write');
-            }}
+      <LayoutPaperShell>
+      <LayoutScreenHeader
+        eyebrow={
+          mode === 'strength'
+            ? lp.id === 'kinfolk' ? 'Nhật ký rèn luyện' : 'GYM // STRENGTH LOG'
+            : lp.id === 'kinfolk' ? 'Lưu giữ tâm trạng' : 'DOSSIER // ARCHIVE TAPE'
+        }
+        title={mode === 'strength' ? 'Tập tạ' : 'Nhật ký'}
+        accentColor={mode === 'strength' ? lp.accent3 : lp.accent}
+        right={
+          <View
             style={{
-              paddingHorizontal: 12,
-              paddingVertical: 6,
+              flexDirection: 'row',
+              backgroundColor: lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.isPaperRoll ? '#ECEEE8' : lp.cardBg,
+              borderWidth: 1,
+              borderColor: lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border,
               borderRadius: 999,
-              backgroundColor: mode === 'write' ? tc.darkPlate : 'transparent',
+              padding: 3,
+              gap: 3,
             }}
           >
-            <Text style={{ fontFamily: MONO, fontSize: 10.5, color: mode === 'write' ? tc.volt : tc.inkSecondary }}>
-              VIẾT
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              Haptics.selectionAsync();
-              animateLayout();
-              setMode('strength');
-            }}
-            style={{
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 999,
-              backgroundColor: mode === 'strength' ? tc.volt : 'transparent',
-            }}
-          >
-            <Text style={{ fontFamily: MONO, fontSize: 10.5, color: mode === 'strength' ? tc.onVolt : tc.inkSecondary }}>
-              TẬP TẠ
-            </Text>
-          </Pressable>
-        </View>
-      </View>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync();
+                animateLayout();
+                setMode('write');
+              }}
+              style={{
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: mode === 'write' ? (lp.id === 'metro' ? '#FFFFFF' : lp.accent) : 'transparent',
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: lp.monoFont,
+                  fontSize: 10,
+                  color: mode === 'write' ? (lp.id === 'metro' ? '#0030B4' : lp.onAccent) : lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : lp.muted,
+                }}
+              >
+                VIẾT
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync();
+                animateLayout();
+                setMode('strength');
+              }}
+              style={{
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: 999,
+                backgroundColor: mode === 'strength' ? lp.accent2 : 'transparent',
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: lp.monoFont,
+                  fontSize: 10,
+                  color: mode === 'strength' ? lp.onAccent2 : lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : lp.muted,
+                }}
+              >
+                TẬP TẠ
+              </Text>
+            </Pressable>
+          </View>
+        }
+      />
 
-      {/* 7-day ruled index strip */}
-      <View style={[styles.weekCard, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 14) }]}>
+      {/* 7-day index strip styled per architecture */}
+      <LayoutCard contentStyle={styles.weekCardInner} routeColor={lp.accent}>
         {weekDays.map((dk) => {
           const active = dk === selectedDate;
           const hasDiary = diaries.some((d) => d.date === dk);
@@ -209,13 +235,14 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
               }}
               style={[
                 styles.dayCell,
-                active && { backgroundColor: tc.darkPlate },
+                { borderRadius: lp.innerRadius },
+                active && { backgroundColor: lp.accent },
               ]}
             >
-              <Text style={[styles.dayLabel, { color: active ? '#A9A79F' : tc.inkTertiary }]}>
+              <Text style={[styles.dayLabel, { fontFamily: lp.monoFont, color: active ? lp.onAccent : lp.tertiary, opacity: active ? 0.85 : 1 }]}>
                 {getShortWeekday(dk)}
               </Text>
-              <Text style={[styles.dayNum, { color: active ? '#FFFFFF' : tc.ink }]}>
+              <Text style={[styles.dayNum, { fontFamily: lp.cardTitleFont, color: active ? lp.onAccent : lp.ink }]}>
                 {getDayNumber(dk)}
               </Text>
               <View style={styles.dotRow}>
@@ -223,7 +250,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   <View
                     style={[
                       styles.dot,
-                      { backgroundColor: active ? '#FFF' : tc.ink },
+                      { borderRadius: 99, backgroundColor: active ? lp.onAccent : lp.ink },
                     ]}
                   />
                 )}
@@ -231,7 +258,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   <View
                     style={[
                       styles.dot,
-                      { backgroundColor: active ? tc.volt : tc.signal },
+                      { borderRadius: 99, backgroundColor: active ? lp.accent2 : lp.accent3 },
                     ]}
                   />
                 )}
@@ -239,7 +266,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
             </Pressable>
           );
         })}
-      </View>
+      </LayoutCard>
 
       {mode === 'strength' ? (
         <StrengthJournalTab
@@ -255,16 +282,17 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         />
       ) : (
         <>
-      {/* Editor Dossier */}
-      <View style={[styles.card, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}>
+      {/* Editor Card */}
+      <LayoutCard contentStyle={styles.cardInner} routeColor={lp.accent}>
         <View style={styles.editorTop}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <TapeLabel
               text={formatReadableDate(selectedDate).toUpperCase()}
-              bg={tc.darkPlate}
-              color={tc.volt}
+              bg={lp.oledBg}
+              color={lp.accent2}
+              style={{ borderRadius: lp.chipRadius }}
             />
-            <Text style={[styles.editorKcal, { color: tc.inkSecondary }]}>
+            <Text style={[styles.editorKcal, { fontFamily: lp.monoFont, color: lp.muted }]}>
               {dayCalories.toLocaleString('vi-VN')} KCAL
             </Text>
           </View>
@@ -278,8 +306,8 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                 }}
                 style={[
                   styles.moodBtn,
-                  { backgroundColor: tc.surfaceAlt, borderColor: tc.line },
-                  mood === m && { opacity: 1, backgroundColor: tc.volt, borderWidth: 1.5, borderColor: tc.line },
+                  { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.chipRadius },
+                  mood === m && { opacity: 1, backgroundColor: lp.accent2, borderWidth: 1.5, borderColor: lp.accent },
                 ]}
               >
                 <Text style={{ fontSize: 15 }}>{MOOD_META[m].emoji}</Text>
@@ -292,8 +320,8 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           value={title}
           onChangeText={setTitle}
           placeholder="Tiêu đề ngắn cho ngày hôm nay..."
-          placeholderTextColor={tc.inkTertiary}
-          style={[styles.titleInput, { color: tc.ink, borderBottomColor: tc.line }]}
+          placeholderTextColor={lp.tertiary}
+          style={[styles.titleInput, { fontFamily: lp.cardTitleFont, color: lp.ink, borderBottomColor: lp.border }]}
         />
 
         <TextInput
@@ -301,18 +329,18 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           onChangeText={setContent}
           multiline
           placeholder="Hôm nay của bạn thế nào? Có điều gì đáng nhớ hay khiến bạn thấy bình yên?"
-          placeholderTextColor={tc.inkTertiary}
-          style={[styles.bodyInput, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
+          placeholderTextColor={lp.tertiary}
+          style={[styles.bodyInput, { fontFamily: lp.bodyFont, backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.inputRadius, color: lp.ink }]}
         />
 
-        <View style={[styles.highlightBox, { backgroundColor: tc.surfaceAlt, borderColor: tc.line }]}>
-          <Ionicons name="sparkles" size={15} color={tc.signal} />
+        <View style={[styles.highlightBox, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.inputRadius }]}>
+          <Ionicons name="sparkles" size={15} color={lp.accent} />
           <TextInput
             value={highlight}
             onChangeText={setHighlight}
             placeholder="Điểm nhấn nhỏ hôm nay..."
-            placeholderTextColor={tc.inkTertiary}
-            style={[styles.highlightInput, { color: tc.ink }]}
+            placeholderTextColor={lp.tertiary}
+            style={[styles.highlightInput, { fontFamily: lp.bodyFont, color: lp.ink }]}
           />
         </View>
 
@@ -328,38 +356,39 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                 }}
                 style={[
                   styles.tagPill,
-                  { backgroundColor: active ? tc.darkPlate : tc.surface, borderColor: tc.line },
+                  { backgroundColor: active ? lp.accent : lp.surfaceAlt, borderColor: active ? lp.accent : lp.border, borderRadius: lp.chipRadius },
                 ]}
               >
-                <Text style={[styles.tagText, { color: active ? tc.volt : tc.ink }]}>{t}</Text>
+                <Text style={[styles.tagText, { fontFamily: lp.monoFont, color: active ? lp.onAccent : lp.ink }]}>{t}</Text>
               </Pressable>
             );
           })}
         </View>
 
-        <HardwareKey
-          shadowColor={tc.line}
+        <Pressable
           onPress={handleSave}
-          style={[styles.saveBtn, { backgroundColor: tc.volt, borderColor: tc.line }]}
+          style={[styles.saveBtn, { backgroundColor: lp.accent2, borderColor: lp.border, borderRadius: lp.buttonRadius }]}
         >
-          <Ionicons name="checkmark" size={18} color={tc.onVolt} />
-          <Text style={[styles.saveBtnText, { color: tc.onVolt }]}>
-            {savedFlag ? 'SAVED ✓' : 'COMMIT ENTRY'}
+          <Ionicons name="checkmark" size={18} color={lp.onAccent2} />
+          <Text style={[styles.saveBtnText, { fontFamily: lp.monoFont, color: lp.onAccent2 }]}>
+            {savedFlag ? 'SAVED ✓' : lp.id === 'kinfolk' ? 'Lưu trang nhật ký' : 'COMMIT ENTRY'}
           </Text>
-        </HardwareKey>
-      </View>
+        </Pressable>
+      </LayoutCard>
 
       {/* Archive */}
-      <View style={[styles.archiveHead, { borderTopColor: tc.line }]}>
-        <Text style={[styles.sectionTitle, { color: tc.ink }]}>ARCHIVE</Text>
-        <View style={[styles.searchBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
-          <Ionicons name="search" size={14} color={tc.inkTertiary} />
+      <View style={[styles.archiveHead, { borderTopColor: lp.border }]}>
+        <Text style={[styles.sectionTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
+          {lp.id === 'kinfolk' ? 'Lưu trữ' : 'ARCHIVE'}
+        </Text>
+        <View style={[styles.searchBox, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
+          <Ionicons name="search" size={14} color={lp.tertiary} />
           <TextInput
             value={query}
             onChangeText={setQuery}
             placeholder="Tìm..."
-            placeholderTextColor={tc.inkTertiary}
-            style={[styles.searchInput, { color: tc.ink }]}
+            placeholderTextColor={lp.tertiary}
+            style={[styles.searchInput, { fontFamily: lp.bodyFont, color: lp.ink }]}
           />
         </View>
       </View>
@@ -381,10 +410,10 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
               }}
               style={[
                 styles.filterPill,
-                { backgroundColor: active ? tc.darkPlate : tc.surface, borderColor: tc.line },
+                { backgroundColor: active ? lp.accent : lp.surfaceAlt, borderColor: active ? lp.accent : lp.border, borderRadius: lp.chipRadius },
               ]}
             >
-              <Text style={[styles.filterText, { color: active ? tc.volt : tc.ink }]}>{t}</Text>
+              <Text style={[styles.filterText, { fontFamily: lp.monoFont, color: active ? lp.onAccent : lp.ink }]}>{t}</Text>
             </Pressable>
           );
         })}
@@ -392,21 +421,11 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
 
       <View style={{ gap: 10 }}>
         {filteredDiaries.length === 0 ? (
-          <View
-            style={[
-              styles.card,
-              {
-                alignItems: 'center',
-                paddingVertical: 24,
-                backgroundColor: tc.surface,
-                borderColor: tc.line,
-              },
-            ]}
-          >
-            <Text style={{ color: tc.inkSecondary, fontSize: 13.5 }}>
+          <LayoutCard contentStyle={{ alignItems: 'center', paddingVertical: 22 }}>
+            <Text style={{ fontFamily: lp.bodyFont, color: lp.muted, fontSize: 13.5 }}>
               Chưa có bài nhật ký nào khớp bộ lọc.
             </Text>
-          </View>
+          </LayoutCard>
         ) : (
           filteredDiaries.map((d) => (
             <Pressable
@@ -425,32 +444,34 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                   },
                 ]);
               }}
-              style={[styles.card, { gap: 6, backgroundColor: tc.surface, borderColor: tc.line }]}
             >
-              <View style={styles.archiveTop}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={[styles.archiveDate, { color: tc.inkSecondary }]}>
-                    {formatReadableDate(d.date)} ({d.date})
-                  </Text>
-                  <View style={[styles.archiveTag, { backgroundColor: tc.volt, borderColor: tc.line }]}>
-                    <Text style={[styles.archiveTagText, { color: tc.onVolt }]}>{d.tag}</Text>
+              <LayoutCard contentStyle={{ padding: 14, gap: 6 }} routeColor={lp.accent3}>
+                <View style={styles.archiveTop}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={[styles.archiveDate, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                      {formatReadableDate(d.date)}
+                    </Text>
+                    <View style={[styles.archiveTag, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.chipRadius }]}>
+                      <Text style={[styles.archiveTagText, { fontFamily: lp.monoFont, color: lp.onAccent2 }]}>{d.tag}</Text>
+                    </View>
+                    <Text style={{ fontSize: 14 }}>{MOOD_META[d.mood].emoji}</Text>
                   </View>
-                  <Text style={{ fontSize: 14 }}>{MOOD_META[d.mood].emoji}</Text>
                 </View>
-              </View>
-              <Text style={[styles.archiveTitle, { color: tc.ink }]}>{d.title}</Text>
-              <Text style={[styles.archiveBody, { color: tc.inkSecondary }]} numberOfLines={3}>
-                {d.content}
-              </Text>
-              {d.highlight ? (
-                <Text style={[styles.archiveHighlight, { color: tc.cobalt }]}>✦ {d.highlight}</Text>
-              ) : null}
+                <Text style={[styles.archiveTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>{d.title}</Text>
+                <Text style={[styles.archiveBody, { fontFamily: lp.bodyFont, color: lp.muted }]} numberOfLines={3}>
+                  {d.content}
+                </Text>
+                {d.highlight ? (
+                  <Text style={[styles.archiveHighlight, { fontFamily: lp.monoFont, color: lp.accent3 }]}>✦ {d.highlight}</Text>
+                ) : null}
+              </LayoutCard>
             </Pressable>
           ))
         )}
       </View>
         </>
       )}
+      </LayoutPaperShell>
     </ScrollView>
   );
 };
@@ -461,6 +482,15 @@ const styles = StyleSheet.create({
   header: { borderBottomWidth: 1.5, borderBottomColor: COLORS.ink, paddingBottom: 6 },
   sub: { fontFamily: MONO, fontSize: 10, fontWeight: '700', letterSpacing: 1, color: COLORS.inkSecondary },
   title: { fontFamily: DISPLAY, fontSize: 28, letterSpacing: -0.6, color: COLORS.ink },
+  weekCardInner: {
+    padding: 6,
+    flexDirection: 'row',
+    gap: 4,
+  },
+  cardInner: {
+    padding: 14,
+    gap: 11,
+  },
   weekCard: {
     backgroundColor: COLORS.surface,
     borderRadius: 3,

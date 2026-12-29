@@ -28,6 +28,8 @@ import { storage } from '../lib/storage';
 import { getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
 import { THEME_PRESETS, type ThemeId } from '../lib/themePresets';
 import { LAYOUT_PRESETS, getLayoutPreset } from '../lib/layoutPresets';
+import { useLayout } from '../lib/layoutContext';
+import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { Linking } from 'react-native';
@@ -71,6 +73,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   syncingStrava,
 }) => {
   const { theme, setThemeId } = useTheme();
+  const lp = useLayout();
   const c = theme.colors;
 
   const [name, setName] = useState(settings.name);
@@ -431,18 +434,37 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     }
   };
 
-  const cardStyle = {
-    backgroundColor: c.surface,
-    borderColor: c.line,
-    borderWidth: theme.borderWidth,
-    borderRadius: theme.radius,
-  };
+  const cardStyle = lp.isPaperRoll
+    ? {
+        backgroundColor: '#FAFBF8',
+        borderColor: 'rgba(28,32,28,0.2)',
+        borderWidth: 0,
+        borderBottomWidth: 1,
+        borderStyle: 'dashed' as const,
+        borderRadius: 0,
+        paddingHorizontal: 2,
+      }
+    : lp.id === 'transit'
+      ? {
+          backgroundColor: lp.cardBg,
+          borderColor: lp.border,
+          borderWidth: 1,
+          borderLeftWidth: 4,
+          borderLeftColor: lp.routeAccent ?? '#16A34A',
+          borderRadius: lp.cardRadius,
+        }
+      : {
+          backgroundColor: lp.cardBg,
+          borderColor: lp.border,
+          borderWidth: 1,
+          borderRadius: lp.cardRadius,
+        };
   const inputStyle = {
-    backgroundColor: c.bg,
-    borderColor: c.line,
+    backgroundColor: lp.surfaceAlt,
+    borderColor: lp.border,
     borderWidth: 1,
-    borderRadius: Math.min(theme.radius, 10),
-    color: c.ink,
+    borderRadius: lp.inputRadius,
+    color: lp.ink,
   };
 
   return (
@@ -452,46 +474,49 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      <View style={[styles.header, { borderBottomColor: c.line }]}>
-        <Text style={[styles.sub, { color: c.inkSecondary }]}>SYSTEM // CONFIG</Text>
-        <Text style={[styles.title, { color: c.ink }]}>Cài đặt</Text>
-      </View>
+      <LayoutPaperShell>
+      <LayoutScreenHeader
+        eyebrow={lp.id === 'kinfolk' ? 'Tùy chỉnh hệ thống' : 'SYSTEM // CONFIG'}
+        title="Cài đặt"
+        accentColor={lp.accent}
+      />
 
-      {/* ============ 7 LIQUID GLASS UI ARCHITECTURES (#1 -> #7) ============ */}
+      {/* Soft-Rounded Glass Mode Picker on #1 Field */}
       <View style={[styles.card, cardStyle]}>
         <View style={styles.rowBetween}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Ionicons name="layers-outline" size={18} color={c.ink} />
-            <Text style={[styles.cardTitle, { color: c.ink }]}>Kiến trúc giao diện (7 kiểu)</Text>
+            <Ionicons name="layers-outline" size={18} color={lp.ink} />
+            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>Kiến trúc giao diện (7 kiểu)</Text>
           </View>
           <TapeLabel
             text={activeLayout.index}
-            bg={c.cobalt}
-            color="#FFFFFF"
+            bg={lp.accent}
+            color={lp.onAccent}
+            style={{ borderRadius: lp.chipRadius }}
           />
         </View>
-        <Text style={[styles.desc, { color: c.inkSecondary }]}>
-          Soft Rounded × Liquid Glass — thay đổi hoàn toàn bố cục, đồng hồ đo & thanh điều hướng (độc lập với 5 bảng màu bên dưới):
+        <Text style={[styles.desc, { fontFamily: lp.bodyFont, color: lp.muted }]}>
+          Soft Rounded × Liquid Glass — thay đổi hoàn toàn bố cục, chữ, đồng hồ đo, modal & thanh điều hướng trên TOÀN BỘ app:
         </Text>
         <View style={{ gap: 8 }}>
-          {LAYOUT_PRESETS.map((lp) => {
-            const active = lp.id === activeLayout.id;
+          {LAYOUT_PRESETS.map((item) => {
+            const active = item.id === activeLayout.id;
             return (
               <Pressable
-                key={lp.id}
-                onPress={() => handlePickLayout(lp.id)}
+                key={item.id}
+                onPress={() => handlePickLayout(item.id)}
                 style={[
                   styles.themeRow,
                   {
-                    backgroundColor: active ? c.surfaceAlt : c.bg,
-                    borderColor: active ? c.cobalt : c.line,
+                    backgroundColor: active ? (lp.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.05)') : lp.surfaceAlt,
+                    borderColor: active ? lp.accent : lp.border,
                     borderWidth: active ? 2 : 1,
-                    borderRadius: 16,
+                    borderRadius: lp.innerRadius,
                   },
                 ]}
               >
                 <View style={styles.swatches}>
-                  {lp.swatches.map((hex, i) => (
+                  {item.swatches.map((hex, i) => (
                     <View
                       key={i}
                       style={[styles.swatch, { backgroundColor: hex, borderColor: 'rgba(0,0,0,0.25)' }]}
@@ -500,14 +525,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 </View>
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={{ fontFamily: MONO, fontSize: 10, color: c.cobalt }}>{lp.index}</Text>
-                    <Text style={[styles.themeName, { color: c.ink }]}>{lp.name}</Text>
+                    <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.accent3 }}>{item.index}</Text>
+                    <Text style={[styles.themeName, { fontFamily: lp.boldFont, color: lp.ink }]}>{item.name}</Text>
                   </View>
-                  <Text style={[styles.themeDesc, { color: c.inkSecondary }]} numberOfLines={1}>
-                    {lp.subtitle}
+                  <Text style={[styles.themeDesc, { fontFamily: lp.bodyFont, color: lp.muted }]} numberOfLines={1}>
+                    {item.subtitle}
                   </Text>
                 </View>
-                {active && <Ionicons name="checkmark-circle" size={20} color={c.cobalt} />}
+                {active && <Ionicons name="checkmark-circle" size={20} color={lp.accent} />}
               </Pressable>
             );
           })}
@@ -1337,6 +1362,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </Pressable>
         </View>
       </View>
+      </LayoutPaperShell>
     </ScrollView>
   );
 };

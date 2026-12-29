@@ -49,6 +49,7 @@ import { getSupabaseClient } from './src/lib/supabase';
 import { createSeedData } from './src/lib/seedData';
 import { DEFAULT_EXERCISES, DEFAULT_WEEKLY_PLAN, mergeExerciseCatalog } from './src/lib/exerciseCatalog';
 import { getLayoutPreset } from './src/lib/layoutPresets';
+import { LayoutContext, getLayoutSpec } from './src/lib/layoutContext';
 import { formatDateKey } from './src/lib/dateUtils';
 import { COLORS, DISPLAY, MONO, ThemeContext, applyThemeToColors } from './src/theme';
 import { getThemePreset, type ThemeId } from './src/lib/themePresets';
@@ -710,13 +711,31 @@ function LumiApp() {
 
   const baseTheme = getThemePreset(settings.themeId);
   const activeLayout = getLayoutPreset(settings.layoutMode);
-  // Guarantee 100% crisp readable contrast across ALL secondary tabs (STAT, CFG, JRN, CAM, AI)
-  // whenever a dark-canvas layout (#4 Metro, #5 Darkroom, #7 Receipt) is active with a light theme.
+  const layoutSpec = getLayoutSpec(activeLayout.id);
+  // Guarantee 100% crisp readable contrast across ALL secondary tabs (STAT, CFG, JRN, CAM, AI):
+  // - #4 Metro & #5 Darkroom use dark smoked-glass cards -> pair with dark `obsidian` theme tokens.
+  // - #7 Thermal Receipt renders an elevated LIGHT paper roll (#FAFBF8) over a dark table canvas ->
+  //   pair inner card/text theme tokens with a crisp light preset (`minimal`) so text is ALWAYS dark on paper!
+  const isDarkCards = activeLayout.id === 'metro' || activeLayout.id === 'darkroom';
   const activeTheme =
-    activeLayout.isDarkDefault && !baseTheme.isDark
+    isDarkCards && !baseTheme.isDark
       ? getThemePreset('obsidian')
-      : baseTheme;
+      : activeLayout.id === 'receipt' && baseTheme.isDark
+        ? getThemePreset('minimal')
+        : baseTheme;
   applyThemeToColors(activeTheme);
+  // Sync live COLORS helper for any nested child using static defaults
+  COLORS.bg = layoutSpec.isPaperRoll ? '#FAFBF8' : layoutSpec.canvasBg;
+  COLORS.ink = layoutSpec.ink;
+  COLORS.inkSecondary = layoutSpec.muted;
+  COLORS.inkTertiary = layoutSpec.tertiary;
+  COLORS.surface = layoutSpec.isPaperRoll ? '#FAFBF8' : layoutSpec.cardBg;
+  COLORS.surfaceAlt = layoutSpec.surfaceAlt;
+  COLORS.darkPlate = layoutSpec.oledBg;
+  COLORS.signal = layoutSpec.accent;
+  COLORS.volt = layoutSpec.accent2;
+  COLORS.cobalt = layoutSpec.accent3;
+  COLORS.line = layoutSpec.border;
   const tc = activeTheme.colors;
   const isDarkLayout = activeLayout.isDarkDefault || activeTheme.isDark;
   const pendingPhotoCount = entries.filter(
@@ -738,6 +757,7 @@ function LumiApp() {
   const todayDiary = diaries.find((d) => d.date === selectedDate);
 
   return (
+    <LayoutContext.Provider value={layoutSpec}>
     <ThemeContext.Provider value={{ theme: activeTheme, setThemeId: handleSetThemeId }}>
     <SafeAreaView style={[styles.safeRoot, { backgroundColor: activeLayout.canvasBg }]} edges={['top']}>
       <StatusBar style={isDarkLayout ? 'light' : 'dark'} />
@@ -1059,6 +1079,7 @@ function LumiApp() {
       />
     </SafeAreaView>
     </ThemeContext.Provider>
+    </LayoutContext.Provider>
   );
 }
 

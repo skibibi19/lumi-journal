@@ -21,6 +21,8 @@ import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { RichText } from '../components/RichText';
 import { FadeSlideIn, animateLayout } from '../components/AppleMotion';
 import { BreathingOrb } from '../components/ArtElements';
+import { useLayout } from '../lib/layoutContext';
+import { LayoutCard, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
 interface AIScreenProps {
   chats: ChatMessage[];
@@ -51,6 +53,7 @@ export const AIScreen: React.FC<AIScreenProps> = ({
   onGoToSettings,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<'standard' | 'thinking' | 'research'>('thinking');
@@ -117,52 +120,51 @@ export const AIScreen: React.FC<AIScreenProps> = ({
       keyboardVerticalOffset={Platform.OS === 'ios' ? 48 : 0}
     >
       <View style={styles.inner}>
-        {/* Header with living breathing AI orb */}
-        <View style={[styles.header, { borderBottomColor: tc.line }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11 }}>
-            <BreathingOrb active={loading} size={40} />
-            <View>
-              <Text style={[styles.sub, { color: tc.inkSecondary }]}>ORACLE // TERMINAL v2</Text>
-              <Text style={[styles.title, { color: tc.ink }]}>LUMI AI</Text>
-            </View>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Pressable
-              onPress={onGoToSettings}
-              style={[
-                styles.statusBadge,
-                {
-                  backgroundColor: hasLiveKey ? tc.volt : tc.surfaceAlt,
-                  borderColor: tc.line,
-                },
-              ]}
-            >
-              <Text
+        {/* Architecture-aware Header */}
+        <LayoutScreenHeader
+          eyebrow={lp.id === 'kinfolk' ? 'Trợ lý cá nhân' : 'ORACLE // TERMINAL v2'}
+          title={lp.id === 'kinfolk' ? 'Trò chuyện' : 'VAULT AI'}
+          accentColor={lp.accent3}
+          right={
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+              <Pressable
+                onPress={onGoToSettings}
                 style={[
-                  styles.statusText,
-                  { color: hasLiveKey ? tc.onVolt : tc.ink },
+                  styles.statusBadge,
+                  {
+                    backgroundColor: hasLiveKey ? lp.accent2 : lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.surfaceAlt,
+                    borderColor: lp.border,
+                    borderRadius: lp.chipRadius,
+                  },
                 ]}
               >
-                {hasLiveKey ? '● LINKED' : '○ OFFLINE'}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                Alert.alert('Làm mới trò chuyện?', 'Lịch sử chat hiện tại sẽ được xóa.', [
-                  { text: 'Hủy', style: 'cancel' },
-                  { text: 'Xóa', style: 'destructive', onPress: onClearChats },
-                ]);
-              }}
-              style={[styles.clearBtn, { backgroundColor: tc.surface, borderColor: tc.line }]}
-            >
-              <Ionicons name="trash-outline" size={16} color={tc.inkSecondary} />
-            </Pressable>
-          </View>
-        </View>
+                <Text
+                  style={[
+                    styles.statusText,
+                    { fontFamily: lp.monoFont, color: hasLiveKey ? lp.onAccent2 : lp.id === 'metro' ? '#FFFFFF' : lp.ink },
+                  ]}
+                >
+                  {hasLiveKey ? '● LINKED' : '○ KEY'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  Alert.alert('Làm mới trò chuyện?', 'Lịch sử chat hiện tại sẽ được xóa.', [
+                    { text: 'Hủy', style: 'cancel' },
+                    { text: 'Xóa', style: 'destructive', onPress: onClearChats },
+                  ]);
+                }}
+                style={[styles.clearBtn, { backgroundColor: lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.cardBg, borderColor: lp.border, borderRadius: 999 }]}
+              >
+                <Ionicons name="trash-outline" size={16} color={lp.id === 'metro' ? '#FFFFFF' : lp.muted} />
+              </Pressable>
+            </View>
+          }
+        />
 
         {/* Mode selector + context switch */}
         <View style={styles.controlsRow}>
-          <View style={[styles.modeBar, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+          <View style={[styles.modeBar, { backgroundColor: lp.cardBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
             {(
               [
                 { key: 'standard', label: 'Nhanh', icon: 'sparkles-outline' },
@@ -179,17 +181,17 @@ export const AIScreen: React.FC<AIScreenProps> = ({
                     animateLayout();
                     setMode(m.key);
                   }}
-                  style={[styles.modePill, active && { backgroundColor: tc.volt }]}
+                  style={[styles.modePill, { borderRadius: lp.chipRadius }, active && { backgroundColor: lp.accent2 }]}
                 >
                   <Ionicons
                     name={m.icon}
                     size={14}
-                    color={active ? tc.onVolt : tc.inkSecondary}
+                    color={active ? lp.onAccent2 : lp.muted}
                   />
                   <Text
                     style={[
                       styles.modeText,
-                      { color: active ? tc.onVolt : tc.inkSecondary },
+                      { fontFamily: lp.monoFont, color: active ? lp.onAccent2 : lp.muted },
                     ]}
                   >
                     {m.label}
@@ -200,11 +202,11 @@ export const AIScreen: React.FC<AIScreenProps> = ({
           </View>
 
           <View style={styles.ctxSwitch}>
-            <Text style={[styles.ctxLabel, { color: tc.inkSecondary }]}>Đọc dữ liệu</Text>
+            <Text style={[styles.ctxLabel, { fontFamily: lp.monoFont, color: lp.canvasMuted }]}>Dữ liệu</Text>
             <Switch
               value={includeContext}
               onValueChange={setIncludeContext}
-              trackColor={{ false: tc.surfaceAlt, true: tc.cobalt }}
+              trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
               style={{ transform: [{ scale: 0.78 }] }}
             />
           </View>
@@ -213,7 +215,15 @@ export const AIScreen: React.FC<AIScreenProps> = ({
         {/* Chat Stream */}
         <ScrollView
           ref={scrollRef}
-          style={[styles.chatBox, { backgroundColor: tc.surface, borderColor: tc.line, borderRadius: Math.min(theme.radius, 16) }]}
+          style={[
+            styles.chatBox,
+            {
+              backgroundColor: lp.isPaperRoll ? '#FAFBF8' : lp.cardBg,
+              borderColor: lp.border,
+              borderRadius: lp.cardRadius,
+              borderWidth: 1,
+            },
+          ]}
           contentContainerStyle={styles.chatContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -229,32 +239,36 @@ export const AIScreen: React.FC<AIScreenProps> = ({
                 <View
                   style={[
                     styles.bubble,
-                    { borderColor: tc.line },
+                    {
+                      borderColor: isUser ? 'transparent' : lp.border,
+                      borderRadius: lp.innerRadius + 2,
+                      borderWidth: 1,
+                    },
                     isUser
-                      ? { backgroundColor: tc.cobalt }
-                      : { backgroundColor: tc.bg },
+                      ? { backgroundColor: lp.accent }
+                      : { backgroundColor: lp.surfaceAlt },
                   ]}
                 >
                   {isUser ? (
-                    <Text style={styles.userText}>{msg.content}</Text>
+                    <Text style={[styles.userText, { fontFamily: lp.bodyFont, color: lp.onAccent }]}>{msg.content}</Text>
                   ) : (
-                    <RichText text={msg.content} color={tc.ink} />
+                    <RichText text={msg.content} color={lp.ink} />
                   )}
 
                   {msg.sources && msg.sources.length > 0 && (
-                    <View style={[styles.sourcesWrap, { borderTopColor: tc.line }]}>
-                      <Text style={[styles.sourcesLabel, { color: tc.inkSecondary }]}>NGUỒN THAM KHẢO</Text>
+                    <View style={[styles.sourcesWrap, { borderTopColor: lp.border }]}>
+                      <Text style={[styles.sourcesLabel, { fontFamily: lp.monoFont, color: lp.muted }]}>NGUỒN THAM KHẢO</Text>
                       <View style={styles.sourcesList}>
                         {msg.sources.slice(0, 4).map((s, idx) => (
                           <Pressable
                             key={idx}
                             onPress={() => Linking.openURL(s.uri)}
-                            style={[styles.sourceChip, { backgroundColor: tc.surface, borderColor: tc.line }]}
+                            style={[styles.sourceChip, { backgroundColor: lp.cardBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}
                           >
-                            <Text style={[styles.sourceText, { color: tc.cobalt }]} numberOfLines={1}>
+                            <Text style={[styles.sourceText, { fontFamily: lp.monoFont, color: lp.accent3 }]} numberOfLines={1}>
                               {s.title}
                             </Text>
-                            <Ionicons name="open-outline" size={11} color={tc.cobalt} />
+                            <Ionicons name="open-outline" size={11} color={lp.accent3} />
                           </Pressable>
                         ))}
                       </View>
@@ -267,9 +281,9 @@ export const AIScreen: React.FC<AIScreenProps> = ({
 
           {loading && (
             <View style={[styles.bubbleRow, { justifyContent: 'flex-start' }]}>
-              <View style={[styles.bubble, styles.aiBubble, styles.loadingRow]}>
-                <ActivityIndicator size="small" color={COLORS.blue} />
-                <Text style={styles.loadingText}>
+              <View style={[styles.bubble, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.innerRadius + 2, flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                <ActivityIndicator size="small" color={lp.onAccent2} />
+                <Text style={[styles.loadingText, { fontFamily: lp.monoFont, color: lp.onAccent2 }]}>
                   {mode === 'research'
                     ? 'Đang tìm kiếm thông tin...'
                     : mode === 'thinking'
@@ -292,21 +306,21 @@ export const AIScreen: React.FC<AIScreenProps> = ({
             <Pressable
               key={s}
               onPress={() => sendPrompt(s)}
-              style={[styles.sugPill, { backgroundColor: tc.surface, borderColor: tc.line }]}
+              style={[styles.sugPill, { backgroundColor: lp.isPaperRoll ? '#FAFBF8' : lp.cardBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}
             >
-              <Text style={[styles.sugText, { color: tc.ink }]}>{s}</Text>
+              <Text style={[styles.sugText, { fontFamily: lp.boldFont, color: lp.ink }]}>{s}</Text>
             </Pressable>
           ))}
         </ScrollView>
 
         {/* Composer */}
-        <View style={[styles.composer, { backgroundColor: tc.darkPlate, borderColor: tc.line }]}>
+        <View style={[styles.composer, { backgroundColor: lp.oledBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder="> ASK LUMI ANYTHING..."
+            placeholder="> Hỏi Vault bất cứ điều gì..."
             placeholderTextColor="#8E8C84"
-            style={styles.composerInput}
+            style={[styles.composerInput, { fontFamily: lp.bodyFont }]}
             returnKeyType="send"
             onSubmitEditing={() => sendPrompt(input)}
           />
@@ -315,11 +329,11 @@ export const AIScreen: React.FC<AIScreenProps> = ({
             disabled={!input.trim() || loading}
             style={[
               styles.sendBtn,
-              { backgroundColor: tc.volt },
+              { backgroundColor: lp.accent2, borderRadius: 999 },
               (!input.trim() || loading) && { opacity: 0.4 },
             ]}
           >
-            <Ionicons name="arrow-up" size={20} color={tc.onVolt} />
+            <Ionicons name="arrow-up" size={20} color={lp.onAccent2} />
           </Pressable>
         </View>
       </View>

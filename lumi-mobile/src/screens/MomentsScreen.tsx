@@ -19,7 +19,9 @@ import { formatReadableDate, formatTime } from '../lib/dateUtils';
 import { COLORS, DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { EntryVisual } from '../components/EntryVisual';
 import { FadeSlideIn, SMOOTH_EASE, animateLayout } from '../components/AppleMotion';
-import { HardwareKey, TapeLabel } from '../components/ArtElements';
+import { TapeLabel } from '../components/ArtElements';
+import { useLayout } from '../lib/layoutContext';
+import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
 interface MomentsScreenProps {
   entries: LogEntry[];
@@ -56,6 +58,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
   onDeleteEntry,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [viewMode, setViewMode] = useState<'stack' | 'grid'>('stack');
   const [filter, setFilter] = useState<'all' | 'moment' | 'meal' | 'workout'>('all');
@@ -240,25 +243,46 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
       showsVerticalScrollIndicator={false}
       scrollEnabled={!stackDragging}
     >
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: tc.line }]}>
-        <View>
-          <Text style={[styles.sub, { color: tc.inkSecondary }]}>INSTANT // LỊCH SỬ ẢNH</Text>
-          <Text style={[styles.title, { color: tc.ink }]}>Khoảnh khắc</Text>
-        </View>
-        <HardwareKey
-          shadowOffset={2}
-          shadowColor={tc.line}
-          onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            onOpenCapture('moment');
-          }}
-          style={[styles.shootBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
-        >
-          <Ionicons name="aperture-outline" size={16} color={tc.onSignal} />
-          <Text style={[styles.shootTxt, { color: tc.onSignal }]}>CHỤP</Text>
-        </HardwareKey>
-      </View>
+      <LayoutPaperShell>
+        {/* Architecture-aware Header */}
+        <LayoutScreenHeader
+          eyebrow={lp.id === 'darkroom' ? '35MM // CONTACT SHEET' : lp.id === 'kinfolk' ? 'Lưu giữ hình ảnh' : 'INSTANT // LỊCH SỬ ẢNH'}
+          title="Khoảnh khắc"
+          accentColor={lp.accent3}
+          right={
+            <Pressable
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                onOpenCapture('moment');
+              }}
+              style={[
+                styles.shootBtn,
+                {
+                  backgroundColor: lp.id === 'metro' ? '#FFFFFF' : lp.accent,
+                  borderColor: lp.id === 'metro' ? 'transparent' : lp.border,
+                  borderRadius: lp.buttonRadius,
+                },
+              ]}
+            >
+              <Ionicons
+                name="aperture-outline"
+                size={15}
+                color={lp.id === 'metro' ? '#0030B4' : lp.onAccent}
+              />
+              <Text
+                style={[
+                  styles.shootTxt,
+                  {
+                    fontFamily: lp.monoFont,
+                    color: lp.id === 'metro' ? '#0030B4' : lp.onAccent,
+                  },
+                ]}
+              >
+                {lp.id === 'kinfolk' ? 'Chụp' : 'CHỤP'}
+              </Text>
+            </Pressable>
+          }
+        />
 
       {/* Filter + View mode switch */}
       <View style={styles.toolbar}>
@@ -283,15 +307,16 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                 style={[
                   styles.filterKey,
                   {
-                    backgroundColor: selected ? tc.darkPlate : tc.surface,
-                    borderColor: tc.line,
+                    backgroundColor: selected ? lp.accent : lp.isPaperRoll ? '#ECEEE8' : lp.cardBg,
+                    borderColor: selected ? lp.accent : lp.border,
+                    borderRadius: lp.chipRadius,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.filterTxt,
-                    { color: selected ? tc.volt : tc.ink },
+                    { fontFamily: lp.boldFont, color: selected ? lp.onAccent : lp.ink },
                   ]}
                 >
                   {tab.label}
@@ -301,7 +326,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
           })}
         </View>
 
-        <View style={[styles.modeSwitch, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+        <View style={[styles.modeSwitch, { backgroundColor: lp.isPaperRoll ? '#ECEEE8' : lp.cardBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
           <Pressable
             onPress={() => {
               Haptics.selectionAsync();
@@ -310,13 +335,14 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
             }}
             style={[
               styles.modeBtn,
-              viewMode === 'stack' && { backgroundColor: tc.darkPlate },
+              { borderRadius: lp.chipRadius },
+              viewMode === 'stack' && { backgroundColor: lp.accent },
             ]}
           >
             <Ionicons
               name="layers-outline"
               size={15}
-              color={viewMode === 'stack' ? tc.volt : tc.ink}
+              color={viewMode === 'stack' ? lp.onAccent : lp.ink}
             />
           </Pressable>
           <Pressable
@@ -327,22 +353,23 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
             }}
             style={[
               styles.modeBtn,
-              viewMode === 'grid' && { backgroundColor: tc.darkPlate },
+              { borderRadius: lp.chipRadius },
+              viewMode === 'grid' && { backgroundColor: lp.accent },
             ]}
           >
             <Ionicons
               name="grid-outline"
               size={14}
-              color={viewMode === 'grid' ? tc.volt : tc.ink}
+              color={viewMode === 'grid' ? lp.onAccent : lp.ink}
             />
           </Pressable>
         </View>
       </View>
 
       {items.length === 0 ? (
-        <View style={[styles.emptyBox, { backgroundColor: tc.surface, borderColor: tc.line }]}>
-          <Text style={[styles.emptyCode, { color: tc.ink }]}>[ CHƯA CÓ ẢNH ]</Text>
-          <Text style={[styles.emptySub, { color: tc.inkSecondary }]}>Bấm CHỤP để tạo tấm Instant đầu tiên.</Text>
+        <View style={[styles.emptyBox, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.cardRadius }]}>
+          <Text style={[styles.emptyCode, { fontFamily: lp.monoFont, color: lp.ink }]}>[ CHƯA CÓ ẢNH ]</Text>
+          <Text style={[styles.emptySub, { fontFamily: lp.bodyFont, color: lp.muted }]}>Bấm CHỤP để tạo tấm Instant đầu tiên.</Text>
         </View>
       ) : viewMode === 'stack' ? (
         <View style={styles.stackSection}>
@@ -415,13 +442,22 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                 <Animated.View
                   key={entry.id}
                   {...(isTop ? panResponder.panHandlers : {})}
-                  style={[styles.stackCard, cardStyle, { backgroundColor: tc.surface, borderColor: tc.line }]}
+                  style={[
+                    styles.stackCard,
+                    cardStyle,
+                    {
+                      backgroundColor: lp.isPaperRoll ? '#FFFFFF' : lp.isDark ? '#1A1C23' : '#FFFFFF',
+                      borderColor: lp.border,
+                      borderRadius: lp.cardRadius,
+                      borderWidth: 1,
+                    },
+                  ]}
                 >
                   <Pressable
                     onPress={() => isTop && openLightbox(entry)}
                     style={styles.instantFrameRow}
                   >
-                    <View style={styles.squareImgBox}>
+                    <View style={[styles.squareImgBox, { borderColor: lp.border, borderRadius: lp.innerRadius + 2 }]}>
                       <EntryVisual
                         entry={entry}
                         style={styles.squareImg}
@@ -429,7 +465,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                       />
 
                       <View style={styles.expStamp}>
-                        <Text style={styles.expStampTxt}>
+                        <Text style={[styles.expStampTxt, { fontFamily: lp.monoFont, color: lp.accent2 }]}>
                           {String(displayNumber).padStart(2, '0')} / {String(items.length).padStart(2, '0')}
                         </Text>
                       </View>
@@ -442,9 +478,9 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                     </View>
 
                     {macroStamp && (
-                      <View style={[styles.verticalMacroRail, { backgroundColor: tc.darkPlate }]}>
+                      <View style={[styles.verticalMacroRail, { backgroundColor: lp.oledBg }]}>
                         <View style={styles.verticalLabelAnchor}>
-                          <Text style={[styles.verticalMacroTxt, { color: tc.volt }]} numberOfLines={1}>
+                          <Text style={[styles.verticalMacroTxt, { fontFamily: lp.monoFont, color: lp.accent2 }]} numberOfLines={1}>
                             {macroStamp}
                           </Text>
                         </View>
@@ -454,10 +490,10 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
 
                   <View style={styles.instantCaption}>
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.instantTitle, { color: tc.ink }]} numberOfLines={1}>
+                      <Text style={[styles.instantTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]} numberOfLines={1}>
                         {entry.title}
                       </Text>
-                      <Text style={[styles.instantMeta, { color: tc.inkSecondary }]} numberOfLines={1}>
+                      <Text style={[styles.instantMeta, { fontFamily: lp.bodyFont, color: lp.muted }]} numberOfLines={1}>
                         {formatReadableDate(entry.date)} · {formatTime(entry.createdAt)}
                         {entry.location ? ` · ${entry.location}` : ''}
                       </Text>
@@ -468,17 +504,27 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                         {
                           backgroundColor:
                             entry.type === 'meal'
-                              ? COLORS.signal
+                              ? lp.accent
                               : entry.type === 'workout'
-                                ? COLORS.cobalt
-                                : COLORS.volt,
+                                ? lp.accent3
+                                : lp.accent2,
+                          borderColor: 'transparent',
+                          borderRadius: lp.chipRadius,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.instantBadgeTxt,
-                          entry.type === 'workout' && { color: '#FFFFFF' },
+                          {
+                            fontFamily: lp.monoFont,
+                            color:
+                              entry.type === 'meal'
+                                ? lp.onAccent
+                                : entry.type === 'workout'
+                                  ? '#FFFFFF'
+                                  : lp.onAccent2,
+                          },
                         ]}
                       >
                         {entry.type === 'meal'
@@ -494,12 +540,12 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
             })}
           </View>
 
-          {/* Counter OLED pill */}
-          <View style={styles.counterBar}>
-            <Text style={styles.counterCode}>FRAME</Text>
-            <Text style={styles.counterNums}>
+          {/* Counter bar */}
+          <View style={[styles.counterBar, { backgroundColor: lp.oledBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
+            <Text style={[styles.counterCode, { fontFamily: lp.monoFont }]}>FRAME</Text>
+            <Text style={[styles.counterNums, { fontFamily: lp.monoFont, color: lp.accent2 }]}>
               {String(safeIdx + 1).padStart(2, '0')}
-              <Text style={{ color: '#6E6C64' }}>
+              <Text style={{ color: '#8A8D94' }}>
                 {' '}
                 / {String(items.length).padStart(2, '0')}
               </Text>
@@ -508,52 +554,65 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
               <View
                 style={[
                   styles.progressFill,
-                  { width: `${((safeIdx + 1) / Math.max(1, items.length)) * 100}%` },
+                  {
+                    backgroundColor: lp.accent,
+                    width: `${((safeIdx + 1) / Math.max(1, items.length)) * 100}%`,
+                  },
                 ]}
               />
             </View>
           </View>
 
-          {/* Oversized Sculptural PREV / NEXT Hardware Controls */}
+          {/* Oversized Architecture-Styled PREV / NEXT Controls */}
           <View style={styles.bigControls}>
-            <View style={{ flex: 1 }}>
-              <HardwareKey
-                shadowOffset={4}
-                shadowColor={tc.line}
-                onPress={advancePrev}
-                style={[styles.bigPrevBtn, { backgroundColor: tc.surface, borderColor: tc.line }]}
-              >
-                <View style={[styles.iconCircleDark, { backgroundColor: tc.darkPlate }]}>
-                  <Ionicons name="arrow-back" size={20} color={tc.volt} />
-                </View>
-                <View>
-                  <Text style={[styles.bigBtnSub, { color: tc.inkSecondary }]}>PREV</Text>
-                  <Text style={[styles.bigBtnTitle, { color: tc.ink }]}>TRƯỚC</Text>
-                </View>
-              </HardwareKey>
-            </View>
+            <Pressable
+              onPress={advancePrev}
+              style={[
+                styles.bigPrevBtn,
+                {
+                  flex: 1,
+                  backgroundColor: lp.isPaperRoll ? '#ECEEE8' : lp.cardBg,
+                  borderColor: lp.border,
+                  borderRadius: lp.buttonRadius,
+                  borderWidth: 1,
+                },
+              ]}
+            >
+              <View style={[styles.iconCircleDark, { backgroundColor: lp.oledBg, borderRadius: lp.chipRadius }]}>
+                <Ionicons name="arrow-back" size={19} color={lp.accent2} />
+              </View>
+              <View>
+                <Text style={[styles.bigBtnSub, { fontFamily: lp.monoFont, color: lp.muted }]}>PREV</Text>
+                <Text style={[styles.bigBtnTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>Trước</Text>
+              </View>
+            </Pressable>
 
-            <View style={{ flex: 1 }}>
-              <HardwareKey
-                shadowOffset={4}
-                shadowColor={tc.line}
-                onPress={() => advanceNext(-1)}
-                style={[styles.bigNextBtn, { backgroundColor: tc.volt, borderColor: tc.line }]}
-              >
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.bigBtnSub, { color: tc.onVolt, opacity: 0.72 }]}>
-                    NEXT
-                  </Text>
-                  <Text style={[styles.bigBtnTitle, { color: tc.onVolt }]}>TIẾP</Text>
-                </View>
-                <View style={[styles.iconCircleOrange, { backgroundColor: tc.signal, borderColor: tc.line }]}>
-                  <Ionicons name="arrow-forward" size={20} color={tc.onSignal} />
-                </View>
-              </HardwareKey>
-            </View>
+            <Pressable
+              onPress={() => advanceNext(-1)}
+              style={[
+                styles.bigNextBtn,
+                {
+                  flex: 1,
+                  backgroundColor: lp.accent2,
+                  borderColor: lp.border,
+                  borderRadius: lp.buttonRadius,
+                  borderWidth: 1,
+                },
+              ]}
+            >
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={[styles.bigBtnSub, { fontFamily: lp.monoFont, color: lp.onAccent2, opacity: 0.72 }]}>
+                  NEXT
+                </Text>
+                <Text style={[styles.bigBtnTitle, { fontFamily: lp.cardTitleFont, color: lp.onAccent2 }]}>Tiếp</Text>
+              </View>
+              <View style={[styles.iconCircleOrange, { backgroundColor: lp.accent, borderColor: 'transparent', borderRadius: lp.chipRadius }]}>
+                <Ionicons name="arrow-forward" size={19} color={lp.onAccent} />
+              </View>
+            </Pressable>
           </View>
 
-          <Text style={styles.stackHint}>
+          <Text style={[styles.stackHint, { fontFamily: lp.bodyFont, color: lp.muted }]}>
             Kéo trái / phải hoặc bấm phím lớn để lật ngăn xếp · Chạm ảnh để phóng to
           </Text>
         </View>
@@ -570,24 +629,32 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
               >
                 <Pressable
                   onPress={() => openLightbox(item)}
-                  style={[styles.gridCard, { backgroundColor: tc.surface, borderColor: tc.line }]}
+                  style={[
+                    styles.gridCard,
+                    {
+                      backgroundColor: lp.isPaperRoll ? '#FFFFFF' : lp.isDark ? '#1A1C23' : '#FFFFFF',
+                      borderColor: lp.border,
+                      borderRadius: lp.cardRadius - 4,
+                      borderWidth: 1,
+                    },
+                  ]}
                 >
                   <View style={styles.gridMediaRow}>
-                    <View style={[styles.gridImgWrap, { borderColor: tc.line }]}>
+                    <View style={[styles.gridImgWrap, { borderColor: lp.border, borderRadius: lp.innerRadius }]}>
                       <EntryVisual
                         entry={item}
                         style={{
                           width: '100%',
                           aspectRatio: 1,
-                          borderRadius: 14,
+                          borderRadius: lp.innerRadius,
                         }}
                         emojiSize={42}
                       />
                     </View>
                     {macroStamp && (
-                      <View style={[styles.gridVerticalRail, { backgroundColor: tc.darkPlate }]}>
+                      <View style={[styles.gridVerticalRail, { backgroundColor: lp.oledBg }]}>
                         <View style={styles.gridLabelAnchor}>
-                          <Text style={[styles.gridVerticalTxt, { color: tc.volt }]} numberOfLines={1}>
+                          <Text style={[styles.gridVerticalTxt, { fontFamily: lp.monoFont, color: lp.accent2 }]} numberOfLines={1}>
                             {item.type === 'workout'
                               ? `+${item.workout?.caloriesBurned ?? item.calories ?? 0} KCAL`
                               : `${item.calories ?? 0} KCAL`}
@@ -598,10 +665,10 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
                   </View>
 
                   <View style={styles.gridCaption}>
-                    <Text style={[styles.gridTitle, { color: tc.ink }]} numberOfLines={1}>
+                    <Text style={[styles.gridTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]} numberOfLines={1}>
                       {item.title}
                     </Text>
-                    <Text style={[styles.gridMeta, { color: tc.inkSecondary }]} numberOfLines={1}>
+                    <Text style={[styles.gridMeta, { fontFamily: lp.bodyFont, color: lp.muted }]} numberOfLines={1}>
                       {formatReadableDate(item.date)}
                       {item.type === 'meal' && item.macros
                         ? ` · P${item.macros.protein} C${item.macros.carbs}`
@@ -616,6 +683,7 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
           })}
         </View>
       )}
+      </LayoutPaperShell>
 
       {/* Smooth animated Instant Lightbox */}
       <Modal

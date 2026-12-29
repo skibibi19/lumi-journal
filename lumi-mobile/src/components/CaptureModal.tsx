@@ -31,6 +31,7 @@ import {
 import { estimateMealWithAI, estimateWorkoutWithAI } from '../lib/aiService';
 import { COLORS, useTheme } from '../theme';
 import { animateLayout } from './AppleMotion';
+import { useLayout } from '../lib/layoutContext';
 
 interface CaptureModalProps {
   visible: boolean;
@@ -72,6 +73,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   onSave,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [type, setType] = useState<EntryType>(initialType);
   const [title, setTitle] = useState('');
@@ -382,7 +384,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       <SafeAreaView
         style={[
           styles.root,
-          { backgroundColor: tc.bg },
+          { backgroundColor: lp.modalBg },
           Platform.OS === 'web' && {
             width: '100%',
             maxWidth: 430,
@@ -398,17 +400,17 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           {/* Sheet Header */}
-          <View style={[styles.header, { backgroundColor: tc.surface, borderBottomColor: tc.line }]}>
-            <View style={[styles.segment, { backgroundColor: tc.bg, borderColor: tc.line }]}>
+          <View style={[styles.header, { backgroundColor: lp.isDark ? 'rgba(20,22,28,0.92)' : lp.modalBg, borderBottomColor: lp.border }]}>
+            <View style={[styles.segment, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
               <Pressable
                 onPress={() => {
                   Haptics.selectionAsync();
                   animateLayout();
                   setType('meal');
                 }}
-                style={[styles.segBtn, type === 'meal' && { backgroundColor: tc.volt }]}
+                style={[styles.segBtn, { borderRadius: lp.chipRadius }, type === 'meal' && { backgroundColor: lp.accent2 }]}
               >
-                <Text style={[styles.segText, { color: type === 'meal' ? tc.onVolt : tc.inkSecondary }]}>
+                <Text style={[styles.segText, { fontFamily: lp.boldFont, color: type === 'meal' ? lp.onAccent2 : lp.muted }]}>
                   Món ăn
                 </Text>
               </Pressable>
@@ -418,9 +420,9 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                   animateLayout();
                   setType('workout');
                 }}
-                style={[styles.segBtn, type === 'workout' && { backgroundColor: tc.volt }]}
+                style={[styles.segBtn, { borderRadius: lp.chipRadius }, type === 'workout' && { backgroundColor: lp.accent2 }]}
               >
-                <Text style={[styles.segText, { color: type === 'workout' ? tc.onVolt : tc.inkSecondary }]}>
+                <Text style={[styles.segText, { fontFamily: lp.boldFont, color: type === 'workout' ? lp.onAccent2 : lp.muted }]}>
                   Tập luyện
                 </Text>
               </Pressable>
@@ -430,19 +432,19 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                   animateLayout();
                   setType('moment');
                 }}
-                style={[styles.segBtn, type === 'moment' && { backgroundColor: tc.volt }]}
+                style={[styles.segBtn, { borderRadius: lp.chipRadius }, type === 'moment' && { backgroundColor: lp.accent2 }]}
               >
-                <Text style={[styles.segText, { color: type === 'moment' ? tc.onVolt : tc.inkSecondary }]}>
+                <Text style={[styles.segText, { fontFamily: lp.boldFont, color: type === 'moment' ? lp.onAccent2 : lp.muted }]}>
                   Khoảnh khắc
                 </Text>
               </Pressable>
             </View>
             <Pressable
               onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+              style={[styles.closeBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: 999 }]}
               hitSlop={8}
             >
-              <Ionicons name="close" size={20} color={tc.ink} />
+              <Ionicons name="close" size={20} color={lp.ink} />
             </Pressable>
           </View>
 
@@ -860,10 +862,10 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
 
             <Pressable
               onPress={handleSave}
-              style={[styles.saveBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
+              style={[styles.saveBtn, { backgroundColor: lp.accent, borderColor: 'transparent', borderRadius: lp.buttonRadius }]}
             >
-              <Ionicons name="checkmark" size={19} color={tc.onSignal} />
-              <Text style={[styles.saveBtnText, { color: tc.onSignal }]}>
+              <Ionicons name="checkmark" size={19} color={lp.onAccent} />
+              <Text style={[styles.saveBtnText, { fontFamily: lp.monoFont, color: lp.onAccent }]}>
                 {editingEntry
                   ? 'Cập nhật thay đổi'
                   : type === 'meal'

@@ -20,6 +20,7 @@ import {
 } from '../types';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { GlassCard } from './LiquidGlass';
+import { useLayout } from '../lib/layoutContext';
 
 interface CandidateOption {
   id: string;
@@ -67,6 +68,7 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
   onCreateCustom,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [search, setSearch] = useState(rawQuery);
   const [filterMuscle, setFilterMuscle] = useState<MuscleGroup | 'all'>('all');
@@ -139,7 +141,7 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
           edges={['top', 'bottom']}
           style={[
             styles.root,
-            { backgroundColor: tc.bg },
+            { backgroundColor: lp.modalBg },
             Platform.OS === 'web' && {
               width: '100%',
               maxWidth: 430,
@@ -149,20 +151,20 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
             },
           ]}
         >
-          <View style={[styles.header, { backgroundColor: tc.surface, borderBottomColor: tc.line }]}>
+          <View style={[styles.header, { backgroundColor: lp.isDark ? 'rgba(20,22,28,0.92)' : lp.modalBg, borderBottomColor: lp.border }]}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.sub, { color: tc.inkSecondary }]}>
+              <Text style={[styles.sub, { fontFamily: lp.eyebrowFont, color: lp.muted }]}>
                 {rawQuery ? `KHỚP TÊN BÀI // "${rawQuery}"` : 'EXERCISE CATALOG'}
               </Text>
-              <Text style={[styles.title, { color: tc.ink }]}>
+              <Text style={[styles.title, { fontFamily: lp.titleFont, fontStyle: lp.titleItalic ? 'italic' : 'normal', color: lp.ink }]}>
                 {rawQuery ? 'Xác nhận bài tập chuẩn' : 'Chọn bài tập'}
               </Text>
             </View>
             <Pressable
               onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+              style={[styles.closeBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
             >
-              <Ionicons name="close" size={20} color={tc.ink} />
+              <Ionicons name="close" size={20} color={lp.ink} />
             </Pressable>
           </View>
 

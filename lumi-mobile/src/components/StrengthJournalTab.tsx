@@ -38,6 +38,8 @@ import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { GlassCard } from './LiquidGlass';
 import { ExercisePickerModal } from './ExercisePickerModal';
 import { WeeklySplitModal } from './WeeklySplitModal';
+import { useLayout } from '../lib/layoutContext';
+import { LayoutCard } from './LayoutPrimitives';
 
 interface StrengthJournalTabProps {
   selectedDate: string;
@@ -76,6 +78,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   onSavePlan,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
 
   const existing = useMemo(
@@ -459,41 +462,41 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   return (
     <View style={{ gap: 12 }}>
       {/* Today Split Banner + Quick Load */}
-      <GlassCard variant={theme.isDark ? 'dark' : 'light'} radius={22} contentStyle={{ padding: 13, gap: 9 }}>
+      <LayoutCard contentStyle={{ padding: 13, gap: 9 }} routeColor={lp.accent3}>
         <View style={styles.rowBetween}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.microLbl, { color: tc.cobalt }]}>
+            <Text style={[styles.microLbl, { fontFamily: lp.monoFont, color: lp.accent3 }]}>
               LỊCH HÔM NAY · {todayPlan?.type === 'rest' ? 'NGHỈ PHỤC HỒI' : todayPlan?.type.toUpperCase()}
             </Text>
-            <Text style={[styles.planTitle, { color: tc.ink }]} numberOfLines={1}>
+            <Text style={[styles.planTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]} numberOfLines={1}>
               {todayPlan?.label || 'Chưa đặt lịch tập'}
             </Text>
           </View>
           <Pressable
             onPress={() => setSplitOpen(true)}
-            style={[styles.planEditBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+            style={[styles.planEditBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
           >
-            <Ionicons name="calendar-outline" size={14} color={tc.ink} />
-            <Text style={{ fontFamily: MONO, fontSize: 10, color: tc.ink }}>LỊCH TUẦN</Text>
+            <Ionicons name="calendar-outline" size={14} color={lp.ink} />
+            <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.ink }}>LỊCH TUẦN</Text>
           </Pressable>
         </View>
         {todayPlan?.type === 'strength' && todayPlan.exerciseIds.length > 0 && (
           <Pressable
             onPress={loadTodaySplit}
-            style={[styles.loadSplitBtn, { backgroundColor: tc.volt, borderColor: tc.line }]}
+            style={[styles.loadSplitBtn, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.buttonRadius }]}
           >
-            <Ionicons name="flash-outline" size={15} color={tc.onVolt} />
-            <Text style={{ fontFamily: MONO, fontSize: 11, color: tc.onVolt }}>
+            <Ionicons name="flash-outline" size={15} color={lp.onAccent2} />
+            <Text style={{ fontFamily: lp.monoFont, fontSize: 11, color: lp.onAccent2 }}>
               NẠP {todayPlan.exerciseIds.length} BÀI TỪ LỊCH HÔM NAY
             </Text>
           </Pressable>
         )}
-      </GlassCard>
+      </LayoutCard>
 
       {/* AI Text + Native Voice Input */}
-      <GlassCard variant={theme.isDark ? 'dark' : 'light'} radius={22} contentStyle={{ padding: 13, gap: 9 }}>
+      <LayoutCard contentStyle={{ padding: 13, gap: 9 }} routeColor={lp.accent}>
         <View style={styles.rowBetween}>
-          <Text style={[styles.microLbl, { color: tc.inkSecondary }]}>
+          <Text style={[styles.microLbl, { fontFamily: lp.monoFont, color: lp.muted }]}>
             NHẬP NHANH AI (CHỮ HOẶC GIỌNG NÓI)
           </Text>
           {recording && (
@@ -510,10 +513,10 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           onChangeText={setAiInput}
           multiline
           placeholder={'VD: "Đẩy ngực ngang 60kg 8x3, bay vai 10kg 12x3, kéo xô 50kg 10x3"'}
-          placeholderTextColor={tc.inkTertiary}
+          placeholderTextColor={lp.tertiary}
           style={[
             styles.aiTextBox,
-            { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
+            { fontFamily: lp.bodyFont, backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.inputRadius, color: lp.ink },
           ]}
         />
 
@@ -524,38 +527,39 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
             style={[
               styles.voiceBtn,
               {
-                backgroundColor: recording ? '#E63946' : tc.darkPlate,
-                borderColor: tc.line,
+                backgroundColor: recording ? '#E63946' : lp.oledBg,
+                borderColor: 'transparent',
+                borderRadius: lp.buttonRadius,
               },
             ]}
           >
-            <Ionicons name={recording ? 'stop' : 'mic'} size={16} color={recording ? '#FFF' : tc.volt} />
-            <Text style={{ fontFamily: MONO, fontSize: 10.5, color: recording ? '#FFF' : tc.volt }}>
+            <Ionicons name={recording ? 'stop' : 'mic'} size={16} color={recording ? '#FFF' : lp.accent2} />
+            <Text style={{ fontFamily: lp.monoFont, fontSize: 10.5, color: recording ? '#FFF' : lp.accent2 }}>
               {recording ? 'DỪNG & DỊCH' : 'REC VOICE'}
             </Text>
           </Pressable>
           <Pressable
             onPress={handleParseText}
             disabled={parsing}
-            style={[styles.parseBtn, { backgroundColor: tc.cobalt }]}
+            style={[styles.parseBtn, { backgroundColor: lp.accent, borderRadius: lp.buttonRadius }]}
           >
             {parsing ? (
-              <ActivityIndicator size="small" color="#FFF" />
+              <ActivityIndicator size="small" color={lp.onAccent} />
             ) : (
               <>
-                <Ionicons name="sparkles" size={15} color="#FFF" />
-                <Text style={{ fontFamily: MONO, fontSize: 11, color: '#FFF' }}>PHÂN TÍCH AI</Text>
+                <Ionicons name="sparkles" size={15} color={lp.onAccent} />
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 11, color: lp.onAccent }}>PHÂN TÍCH AI</Text>
               </>
             )}
           </Pressable>
         </View>
 
         {notice ? (
-          <Text style={[styles.noticeTxt, { color: tc.ink, backgroundColor: tc.bg, borderColor: tc.cobalt }]}>
+          <Text style={[styles.noticeTxt, { fontFamily: lp.bodyFont, color: lp.ink, backgroundColor: lp.surfaceAlt, borderColor: lp.accent3 }]}>
             {notice}
           </Text>
         ) : null}
-      </GlassCard>
+      </LayoutCard>
 
       {/* Session Title + Live KPIs */}
       <GlassCard variant="dark" radius={22} contentStyle={{ padding: 13, gap: 10 }}>
@@ -653,11 +657,10 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         const hasPR = maxRm > 0 && hist.best1RM > 0 && maxRm > hist.best1RM;
 
         return (
-          <GlassCard
+          <LayoutCard
             key={`${ex.exerciseId}-${exIdx}`}
-            variant={theme.isDark ? 'dark' : 'light'}
-            radius={22}
             contentStyle={{ padding: 13, gap: 9 }}
+            routeColor={muscle.color}
           >
             <View style={styles.rowBetween}>
               <Pressable
@@ -814,7 +817,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                 </Pressable>
               )}
             </View>
-          </GlassCard>
+          </LayoutCard>
         );
       })}
 
@@ -826,20 +829,20 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           setPickerCandidates([]);
           setPickerOpen(true);
         }}
-        style={[styles.addExBtn, { backgroundColor: tc.surface, borderColor: tc.line }]}
+        style={[styles.addExBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.buttonRadius }]}
       >
-        <Ionicons name="add" size={18} color={tc.ink} />
-        <Text style={{ fontFamily: MONO, fontSize: 11.5, color: tc.ink }}>
+        <Ionicons name="add" size={18} color={lp.ink} />
+        <Text style={{ fontFamily: lp.monoFont, fontSize: 11.5, color: lp.ink }}>
           THÊM BÀI TẬP TỪ DANH MỤC ({catalog.length})
         </Text>
       </Pressable>
 
       <Pressable
         onPress={handleSaveSession}
-        style={[styles.saveBtn, { backgroundColor: tc.signal, borderColor: tc.line }]}
+        style={[styles.saveBtn, { backgroundColor: lp.accent, borderColor: 'transparent', borderRadius: lp.buttonRadius }]}
       >
-        <Ionicons name="checkmark-circle" size={18} color={tc.onSignal} />
-        <Text style={{ fontFamily: MONO, fontSize: 12.5, color: tc.onSignal }}>
+        <Ionicons name="checkmark-circle" size={18} color={lp.onAccent} />
+        <Text style={{ fontFamily: lp.monoFont, fontSize: 12.5, color: lp.onAccent }}>
           {savedFlag
             ? 'ĐÃ LƯU & ĐỒNG BỘ +CALO ✓'
             : `LƯU BUỔI TẬP (+${estimatedCals} KCAL VÀO NGÀY)`}

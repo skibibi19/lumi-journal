@@ -14,7 +14,8 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { getSupabaseClient } from '../lib/supabase';
 import { COLORS, DISPLAY, MONO, SANS, useTheme } from '../theme';
-import { HardwareKey, TapeLabel } from './ArtElements';
+import { TapeLabel } from './ArtElements';
+import { useLayout } from '../lib/layoutContext';
 
 interface AuthModalProps {
   visible: boolean;
@@ -28,6 +29,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAuthed,
 }) => {
   const { theme } = useTheme();
+  const lp = useLayout();
   const tc = theme.colors;
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [name, setName] = useState('');
@@ -116,63 +118,63 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         style={styles.backdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={[styles.sheet, { backgroundColor: tc.surface, borderColor: tc.line }]}>
+        <View style={[styles.sheet, { backgroundColor: lp.modalBg, borderColor: lp.border, borderRadius: lp.cardRadius + 4 }]}>
           <View style={styles.top}>
-            <TapeLabel text="ACCESS // AUTH" bg={tc.volt} color={tc.onVolt} />
+            <TapeLabel text="ACCESS // AUTH" bg={lp.accent2} color={lp.onAccent2} style={{ borderRadius: lp.chipRadius }} />
             <Pressable
               onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
+              style={[styles.closeBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: 999 }]}
             >
-              <Ionicons name="close" size={18} color={tc.ink} />
+              <Ionicons name="close" size={18} color={lp.ink} />
             </Pressable>
           </View>
 
           {signupSuccess ? (
-            <View style={styles.successCard}>
+            <View style={[styles.successCard, { backgroundColor: lp.accent2, borderColor: lp.border, borderRadius: lp.cardRadius }]}>
               <View style={styles.successIcon}>
-                <Ionicons name="checkmark-circle" size={44} color={COLORS.ink} />
+                <Ionicons name="checkmark-circle" size={44} color={lp.onAccent2} />
               </View>
-              <Text style={styles.successTitle}>Tạo tài khoản thành công!</Text>
-              <Text style={styles.successEmail}>{signupSuccess.email}</Text>
-              <Text style={styles.successSub}>
+              <Text style={[styles.successTitle, { fontFamily: lp.titleFont, color: lp.onAccent2 }]}>Tạo tài khoản thành công!</Text>
+              <Text style={[styles.successEmail, { fontFamily: lp.monoFont, color: lp.ink, backgroundColor: lp.modalBg, borderColor: lp.border }]}>{signupSuccess.email}</Text>
+              <Text style={[styles.successSub, { fontFamily: lp.bodyFont, color: lp.onAccent2 }]}>
                 {signupSuccess.needsVerify
                   ? 'Hãy kiểm tra hộp thư email (cả mục Spam) để bấm xác nhận, sau đó quay lại đăng nhập nhé!'
                   : 'Đang đăng nhập và đồng bộ dữ liệu Cloud của bạn...'}
               </Text>
               {signupSuccess.needsVerify && (
-                <HardwareKey
+                <Pressable
                   onPress={() => {
                     setSignupSuccess(null);
                     setMode('login');
                     setMsg(null);
                   }}
-                  style={[styles.submitBtn, { width: '100%', backgroundColor: COLORS.surface }]}
+                  style={[styles.submitBtn, { width: '100%', backgroundColor: lp.accent, borderColor: 'transparent', borderRadius: lp.buttonRadius }]}
                 >
-                  <Text style={styles.submitTxt}>ĐI TỚI ĐĂNG NHẬP</Text>
-                </HardwareKey>
+                  <Text style={[styles.submitTxt, { fontFamily: lp.monoFont, color: lp.onAccent }]}>ĐI TỚI ĐĂNG NHẬP</Text>
+                </Pressable>
               )}
             </View>
           ) : (
             <>
-              <Text style={[styles.title, { color: tc.ink }]}>
+              <Text style={[styles.title, { fontFamily: lp.titleFont, fontStyle: lp.titleItalic ? 'italic' : 'normal', color: lp.ink }]}>
                 {mode === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản mới'}
               </Text>
-              <Text style={[styles.sub, { color: tc.inkSecondary }]}>
+              <Text style={[styles.sub, { fontFamily: lp.bodyFont, color: lp.muted }]}>
                 Đồng bộ ảnh Instant, calo và nhật ký giữa iPhone & máy tính.
               </Text>
 
-              <View style={[styles.switchRow, { backgroundColor: tc.bg, borderColor: tc.line }]}>
+              <View style={[styles.switchRow, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
                 <Pressable
                   onPress={() => {
                     setMode('login');
                     setMsg(null);
                   }}
-                  style={[styles.switchBtn, mode === 'login' && { backgroundColor: tc.darkPlate }]}
+                  style={[styles.switchBtn, { borderRadius: lp.chipRadius }, mode === 'login' && { backgroundColor: lp.accent }]}
                 >
                   <Text
                     style={[
                       styles.switchTxt,
-                      { color: mode === 'login' ? tc.volt : tc.ink },
+                      { fontFamily: lp.monoFont, color: mode === 'login' ? lp.onAccent : lp.ink },
                     ]}
                   >
                     ĐĂNG NHẬP
@@ -183,12 +185,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     setMode('signup');
                     setMsg(null);
                   }}
-                  style={[styles.switchBtn, mode === 'signup' && { backgroundColor: tc.darkPlate }]}
+                  style={[styles.switchBtn, { borderRadius: lp.chipRadius }, mode === 'signup' && { backgroundColor: lp.accent }]}
                 >
                   <Text
                     style={[
                       styles.switchTxt,
-                      { color: mode === 'signup' ? tc.volt : tc.ink },
+                      { fontFamily: lp.monoFont, color: mode === 'signup' ? lp.onAccent : lp.ink },
                     ]}
                   >
                     ĐĂNG KÝ
@@ -201,8 +203,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={name}
                   onChangeText={setName}
                   placeholder="Tên hiển thị"
-                  placeholderTextColor={tc.inkTertiary}
-                  style={[styles.input, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
+                  placeholderTextColor={lp.tertiary}
+                  style={[styles.input, { fontFamily: lp.bodyFont, backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.inputRadius, color: lp.ink }]}
                 />
               )}
 
@@ -210,20 +212,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={email}
                 onChangeText={setEmail}
                 placeholder="Email"
-                placeholderTextColor={tc.inkTertiary}
+                placeholderTextColor={lp.tertiary}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                style={[styles.input, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
+                style={[styles.input, { fontFamily: lp.bodyFont, backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.inputRadius, color: lp.ink }]}
               />
 
               <TextInput
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Mật khẩu (tối thiểu 6 ký tự)"
-                placeholderTextColor={tc.inkTertiary}
+                placeholderTextColor={lp.tertiary}
                 secureTextEntry
-                style={[styles.input, { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink }]}
+                style={[styles.input, { fontFamily: lp.bodyFont, backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.inputRadius, color: lp.ink }]}
               />
 
               {msg && (
@@ -231,27 +233,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   style={[
                     styles.msgBox,
                     {
-                      backgroundColor: msg.ok ? COLORS.volt : COLORS.crimsonSoft,
+                      backgroundColor: msg.ok ? lp.accent2 : COLORS.crimsonSoft,
+                      borderColor: lp.border,
+                      borderRadius: lp.innerRadius,
                     },
                   ]}
                 >
-                  <Text style={styles.msgTxt}>{msg.text}</Text>
+                  <Text style={[styles.msgTxt, { color: msg.ok ? lp.onAccent2 : lp.ink }]}>{msg.text}</Text>
                 </View>
               )}
 
-              <HardwareKey
+              <Pressable
                 onPress={handleSubmit}
                 disabled={loading}
-                style={styles.submitBtn}
+                style={[styles.submitBtn, { backgroundColor: lp.accent, borderColor: 'transparent', borderRadius: lp.buttonRadius }]}
               >
                 {loading ? (
-                  <ActivityIndicator color={COLORS.ink} />
+                  <ActivityIndicator color={lp.onAccent} />
                 ) : (
-                  <Text style={styles.submitTxt}>
+                  <Text style={[styles.submitTxt, { fontFamily: lp.monoFont, color: lp.onAccent }]}>
                     {mode === 'login' ? 'ĐĂNG NHẬP NGAY' : 'TẠO TÀI KHOẢN'}
                   </Text>
                 )}
-              </HardwareKey>
+              </Pressable>
             </>
           )}
         </View>
