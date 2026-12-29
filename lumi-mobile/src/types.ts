@@ -120,11 +120,22 @@ export interface StrengthSet {
   isPR?: boolean;
 }
 
+export interface CardioMetrics {
+  durationMin?: number;
+  distanceKm?: number;
+  pace?: string;
+  avgHr?: number;
+  maxHr?: number;
+  caloriesBurned?: number;
+  completed?: boolean;
+}
+
 export interface StrengthExercise {
   exerciseId: string;
   name: string; // canonicalName at time of log
   rawInput?: string; // original user input for alias learning
   sets: StrengthSet[];
+  cardio?: CardioMetrics; // populated for muscleGroup === 'cardio' items (instead of sets/reps)
   note?: string;
 }
 

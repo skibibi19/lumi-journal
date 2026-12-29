@@ -20,6 +20,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import {
   MUSCLE_META,
+  type CardioMetrics,
   type ExerciseDef,
   type StrengthExercise,
   type StrengthSession,
@@ -29,9 +30,14 @@ import {
 } from '../types';
 import {
   computeExerciseVolume,
+  defaultCardioMetrics,
   estimate1RM,
-  estimateStrengthCalories,
+  estimateCardioCalories,
+  estimateSessionCalories,
+  formatCardioSummary,
+  getCardioPaceHint,
   getExerciseHistory,
+  isCardioExercise,
 } from '../lib/exerciseCatalog';
 import { parseStrengthWithAI, type ParsedStrengthExerciseItem } from '../lib/aiService';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
@@ -65,6 +71,61 @@ const makeSet = (weightKg = 0, reps = 10): StrengthSet => ({
   completed: false,
   isPR: false,
 });
+
+/** Small numeric input keeping raw decimal string while focused so typing "5.2" never drops the dot. */
+const DecimalDraftInput: React.FC<{
+  value?: number;
+  placeholder?: string;
+  placeholderTextColor: string;
+  integer?: boolean;
+  onChangeNumber: (next: number | undefined) => void;
+  style: object | object[];
+}> = ({ value, placeholder = '-', placeholderTextColor, integer, onChangeNumber, style }) => {
+  const [text, setText] = useState(value && value > 0 ? String(value) : '');
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) {
+      setText(value && value > 0 ? String(value) : '');
+    }
+  }, [value]);
+
+  return (
+    <TextInput
+      value={text}
+      placeholder={placeholder}
+      placeholderTextColor={placeholderTextColor}
+      keyboardType={integer ? 'number-pad' : 'decimal-pad'}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onBlur={() => {
+        focusedRef.current = false;
+        const parsed = Number(text.replace(',', '.'));
+        if (!text.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+          setText('');
+          onChangeNumber(undefined);
+        } else {
+          const finalVal = integer ? Math.round(parsed) : Number(parsed.toFixed(2));
+          setText(String(finalVal));
+          onChangeNumber(finalVal);
+        }
+      }}
+      onChangeText={(raw) => {
+        setText(raw);
+        if (!raw.trim()) {
+          onChangeNumber(undefined);
+          return;
+        }
+        const parsed = Number(raw.replace(',', '.'));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          onChangeNumber(integer ? Math.round(parsed) : parsed);
+        }
+      }}
+      style={style}
+    />
+  );
+};
 
 export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   selectedDate,
@@ -133,6 +194,14 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           .filter((x): x is ExerciseDef => Boolean(x))
           .map((def) => {
             const hist = getExerciseHistory(def.id, sessions);
+            if (def.muscleGroup === 'cardio') {
+              return {
+                exerciseId: def.id,
+                name: def.canonicalName,
+                sets: [],
+                cardio: defaultCardioMetrics(hist.lastCardio),
+              };
+            }
             const seedSets =
               hist.lastSets.length > 0
                 ? hist.lastSets.slice(0, 3).map((s) => makeSet(s.weightKg, s.reps))
@@ -173,19 +242,51 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     };
   }, []);
 
+  const strengthCount = useMemo(
+    () => exercises.filter((ex) => !isCardioExercise(ex, catalog)).length,
+    [exercises, catalog]
+  );
+
+  const cardioStats = useMemo(() => {
+    let count = 0;
+    let totalKm = 0;
+    let totalMin = 0;
+    let totalKcal = 0;
+    for (const ex of exercises) {
+      if (!isCardioExercise(ex, catalog)) continue;
+      count++;
+      totalKm += ex.cardio?.distanceKm ?? 0;
+      totalMin += ex.cardio?.durationMin ?? 0;
+      totalKcal += estimateCardioCalories(ex.exerciseId, ex.cardio);
+    }
+    return {
+      count,
+      totalKm: Number(totalKm.toFixed(2)),
+      totalMin: Math.round(totalMin),
+      totalKcal,
+    };
+  }, [exercises, catalog]);
+
+  const isPureCardio = strengthCount === 0 && cardioStats.count > 0;
+
   const totalVolume = useMemo(
-    () => exercises.reduce((sum, ex) => sum + computeExerciseVolume(ex.sets), 0),
-    [exercises]
+    () =>
+      exercises.reduce(
+        (sum, ex) => (isCardioExercise(ex, catalog) ? sum : sum + computeExerciseVolume(ex.sets)),
+        0
+      ),
+    [exercises, catalog]
   );
 
   const estimatedCals = useMemo(
-    () => estimateStrengthCalories(Number(durationMin) || 50, totalVolume),
-    [durationMin, totalVolume]
+    () => estimateSessionCalories(exercises, catalog, Number(durationMin) || 50, totalVolume),
+    [exercises, catalog, durationMin, totalVolume]
   );
 
   const prCount = useMemo(() => {
     let count = 0;
     for (const ex of exercises) {
+      if (isCardioExercise(ex, catalog)) continue;
       const hist = getExerciseHistory(ex.exerciseId, sessions, existing?.id);
       for (const st of ex.sets) {
         const rm = estimate1RM(st.weightKg, st.reps);
@@ -193,7 +294,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       }
     }
     return count;
-  }, [exercises, sessions, existing?.id]);
+  }, [exercises, catalog, sessions, existing?.id]);
 
   const loadTodaySplit = () => {
     if (!todayPlan || todayPlan.exerciseIds.length === 0) {
@@ -207,6 +308,14 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       .filter((x): x is ExerciseDef => Boolean(x))
       .map((def) => {
         const hist = getExerciseHistory(def.id, sessions);
+        if (def.muscleGroup === 'cardio') {
+          return {
+            exerciseId: def.id,
+            name: def.canonicalName,
+            sets: [],
+            cardio: defaultCardioMetrics(hist.lastCardio),
+          };
+        }
         return {
           exerciseId: def.id,
           name: def.canonicalName,
@@ -225,11 +334,13 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       const matched = item.exerciseId
         ? catalog.find((c) => c.id === item.exerciseId)
         : undefined;
+      const asCardio = matched?.muscleGroup === 'cardio' || Boolean(item.isCardio) || Boolean(item.cardio);
       return {
         exerciseId: matched?.id ?? `unmatched_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         name: matched?.canonicalName ?? item.canonicalName ?? item.rawName,
         rawInput: item.rawName,
-        sets: item.sets.map((s) => ({ ...makeSet(s.weightKg, s.reps), rpe: s.rpe })),
+        sets: asCardio ? [] : item.sets.map((s) => ({ ...makeSet(s.weightKg, s.reps), rpe: s.rpe })),
+        cardio: asCardio ? defaultCardioMetrics(item.cardio) : undefined,
         note: item.note,
         needsConfirmation: item.needsConfirmation,
         candidates: item.candidates,
@@ -359,6 +470,24 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     }
   };
 
+  const updateCardio = (exIdx: number, patch: Partial<CardioMetrics>) => {
+    setExercises((prev) =>
+      prev.map((ex, i) => {
+        if (i !== exIdx) return ex;
+        return {
+          ...ex,
+          cardio: { ...(ex.cardio ?? defaultCardioMetrics()), ...patch },
+        };
+      })
+    );
+  };
+
+  const toggleCheckCardio = (exIdx: number) => {
+    const cur = exercises[exIdx]?.cardio?.completed;
+    updateCardio(exIdx, { completed: !cur });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
   const handleConfirmExercise = (def: ExerciseDef, learnedAlias?: string) => {
     // Save learned alias permanently to catalog
     if (learnedAlias && learnedAlias.trim()) {
@@ -372,23 +501,53 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       }
     }
 
+    const hist = getExerciseHistory(def.id, sessions);
+    const nextIsCardio = def.muscleGroup === 'cardio';
+
     if (pickerTargetIdx !== null) {
       setExercises((prev) =>
-        prev.map((ex, i) =>
-          i === pickerTargetIdx
-            ? {
-                ...ex,
-                exerciseId: def.id,
-                name: def.canonicalName,
-                needsConfirmation: false,
-                candidates: undefined,
-              }
-            : ex
-        )
+        prev.map((ex, i) => {
+          if (i !== pickerTargetIdx) return ex;
+          if (nextIsCardio) {
+            return {
+              ...ex,
+              exerciseId: def.id,
+              name: def.canonicalName,
+              sets: [],
+              cardio: ex.cardio ?? defaultCardioMetrics(hist.lastCardio),
+              needsConfirmation: false,
+              candidates: undefined,
+            };
+          }
+          const seedSets =
+            ex.sets.length > 0
+              ? ex.sets
+              : hist.lastSets.length > 0
+              ? hist.lastSets.slice(0, 3).map((s) => makeSet(s.weightKg, s.reps))
+              : [makeSet(0, 10), makeSet(0, 10), makeSet(0, 10)];
+          return {
+            ...ex,
+            exerciseId: def.id,
+            name: def.canonicalName,
+            cardio: undefined,
+            sets: seedSets,
+            needsConfirmation: false,
+            candidates: undefined,
+          };
+        })
       );
       setNotice(`Đã chuẩn hóa & học alias → "${def.canonicalName}".`);
+    } else if (nextIsCardio) {
+      setExercises((prev) => [
+        ...prev,
+        {
+          exerciseId: def.id,
+          name: def.canonicalName,
+          sets: [],
+          cardio: defaultCardioMetrics(hist.lastCardio),
+        },
+      ]);
     } else {
-      const hist = getExerciseHistory(def.id, sessions);
       setExercises((prev) => [
         ...prev,
         {
@@ -417,6 +576,26 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
 
     const sessionId = existing?.id ?? `str-${selectedDate}`;
     const cleanedExercises: StrengthExercise[] = exercises.map((ex) => {
+      if (isCardioExercise(ex, catalog)) {
+        const c = ex.cardio ?? defaultCardioMetrics();
+        return {
+          exerciseId: ex.exerciseId,
+          name: ex.name,
+          rawInput: ex.rawInput,
+          note: ex.note,
+          sets: [],
+          cardio: {
+            durationMin: c.durationMin && c.durationMin > 0 ? Math.round(c.durationMin) : undefined,
+            distanceKm: c.distanceKm && c.distanceKm > 0 ? Number(c.distanceKm.toFixed(2)) : undefined,
+            pace: c.pace?.trim() || undefined,
+            avgHr: c.avgHr && c.avgHr > 0 ? Math.round(c.avgHr) : undefined,
+            maxHr: c.maxHr && c.maxHr > 0 ? Math.round(c.maxHr) : undefined,
+            caloriesBurned:
+              c.caloriesBurned && c.caloriesBurned > 0 ? Math.round(c.caloriesBurned) : undefined,
+            completed: Boolean(c.completed),
+          },
+        };
+      }
       const hist = getExerciseHistory(ex.exerciseId, sessions, sessionId);
       const sets: StrengthSet[] = ex.sets.map((st) => {
         const rm = estimate1RM(st.weightKg, st.reps);
@@ -434,15 +613,19 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       };
     });
 
+    const finalDuration = isPureCardio && cardioStats.totalMin > 0
+      ? cardioStats.totalMin
+      : Math.max(10, Math.round(Number(durationMin) || 50));
+
     const session: StrengthSession = {
       id: sessionId,
       date: selectedDate,
-      title: sessionTitle.trim() || 'Buổi tập tạ',
+      title: sessionTitle.trim() || (isPureCardio ? 'Buổi tập cardio' : 'Buổi tập tạ'),
       splitDay: todayPlan?.label,
       exercises: cleanedExercises,
       totalVolume,
       estimatedCalories: estimatedCals,
-      durationMin: Math.max(10, Math.round(Number(durationMin) || 50)),
+      durationMin: finalDuration,
       linkedEntryId: existing?.linkedEntryId ?? `entry-gym-${selectedDate}`,
       updatedAt: new Date().toISOString(),
     };
@@ -512,7 +695,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           value={aiInput}
           onChangeText={setAiInput}
           multiline
-          placeholder={'VD: "Đẩy ngực ngang 60kg 8x3, bay vai 10kg 12x3, kéo xô 50kg 10x3"'}
+          placeholder={'VD: "Đẩy ngực ngang 60kg 8x3, chạy bộ 30 phút 5km pace 5:30"'}
           placeholderTextColor={lp.tertiary}
           style={[
             styles.aiTextBox,
@@ -582,20 +765,44 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           </View>
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <View>
-            <Text style={styles.kpiLbl}>VOLUME</Text>
-            <Text style={styles.kpiVal}>{totalVolume.toLocaleString('vi-VN')} kg</Text>
-          </View>
-          <View>
-            <Text style={styles.kpiLbl}>ĐỐT DỰ KIẾN</Text>
-            <Text style={[styles.kpiVal, { color: '#D4FF00' }]}>+{estimatedCals} kcal</Text>
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={styles.kpiLbl}>KỶ LỤC MỚI</Text>
-            <Text style={[styles.kpiVal, { color: prCount > 0 ? '#FF6B5B' : '#A2A29B' }]}>
-              {prCount} PR
-            </Text>
-          </View>
+          {isPureCardio ? (
+            <>
+              <View>
+                <Text style={styles.kpiLbl}>THỜI GIAN CARDIO</Text>
+                <Text style={styles.kpiVal}>{cardioStats.totalMin} phút</Text>
+              </View>
+              <View>
+                <Text style={styles.kpiLbl}>CỰ LY</Text>
+                <Text style={styles.kpiVal}>{cardioStats.totalKm} km</Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.kpiLbl}>ĐỐT DỰ KIẾN</Text>
+                <Text style={[styles.kpiVal, { color: '#D4FF00' }]}>+{estimatedCals} kcal</Text>
+              </View>
+            </>
+          ) : (
+            <>
+              <View>
+                <Text style={styles.kpiLbl}>VOLUME</Text>
+                <Text style={styles.kpiVal}>
+                  {totalVolume.toLocaleString('vi-VN')} kg
+                  {cardioStats.count > 0 && cardioStats.totalKm > 0
+                    ? ` · ${cardioStats.totalKm}km`
+                    : ''}
+                </Text>
+              </View>
+              <View>
+                <Text style={styles.kpiLbl}>ĐỐT DỰ KIẾN</Text>
+                <Text style={[styles.kpiVal, { color: '#D4FF00' }]}>+{estimatedCals} kcal</Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text style={styles.kpiLbl}>KỶ LỤC MỚI</Text>
+                <Text style={[styles.kpiVal, { color: prCount > 0 ? '#FF6B5B' : '#A2A29B' }]}>
+                  {prCount} PR
+                </Text>
+              </View>
+            </>
+          )}
         </View>
       </GlassCard>
 
@@ -650,11 +857,24 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       {/* Exercise Cards */}
       {exercises.map((ex, exIdx) => {
         const def = catalog.find((c) => c.id === ex.exerciseId);
-        const muscle = def ? MUSCLE_META[def.muscleGroup] : MUSCLE_META.other;
+        const cardioMode = isCardioExercise(ex, catalog);
+        const muscle = def
+          ? MUSCLE_META[def.muscleGroup]
+          : cardioMode
+          ? MUSCLE_META.cardio
+          : MUSCLE_META.other;
         const hist = getExerciseHistory(ex.exerciseId, sessions, existing?.id);
-        const exVol = computeExerciseVolume(ex.sets);
-        const maxRm = Math.max(0, ...ex.sets.map((s) => estimate1RM(s.weightKg, s.reps)));
-        const hasPR = maxRm > 0 && hist.best1RM > 0 && maxRm > hist.best1RM;
+        const exVol = cardioMode ? 0 : computeExerciseVolume(ex.sets);
+        const maxRm = cardioMode
+          ? 0
+          : Math.max(0, ...ex.sets.map((s) => estimate1RM(s.weightKg, s.reps)));
+        const hasPR = !cardioMode && maxRm > 0 && hist.best1RM > 0 && maxRm > hist.best1RM;
+        const cardio = ex.cardio ?? defaultCardioMetrics();
+        const autoCardioKcal = estimateCardioCalories(ex.exerciseId, {
+          ...cardio,
+          caloriesBurned: undefined,
+        });
+        const paceHint = getCardioPaceHint(ex.exerciseId);
 
         return (
           <LayoutCard
@@ -675,17 +895,24 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                 <View style={[styles.muscleBar, { backgroundColor: muscle.color }]} />
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <Text style={[styles.exTitle, { color: tc.ink }]} numberOfLines={1}>
+                    <Text style={[styles.exTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]} numberOfLines={1}>
                       {ex.name}
                     </Text>
+                    {cardioMode && (
+                      <View style={[styles.cardioPill, { backgroundColor: lp.surfaceAlt, borderColor: muscle.color }]}>
+                        <Text style={{ fontFamily: lp.monoFont, fontSize: 8.5, color: lp.ink }}>CARDIO</Text>
+                      </View>
+                    )}
                     {hasPR && (
                       <View style={styles.prBadge}>
                         <Text style={{ fontFamily: MONO, fontSize: 8.5, color: '#111111' }}>NEW PR!</Text>
                       </View>
                     )}
                   </View>
-                  <Text style={[styles.exSub, { color: tc.inkSecondary }]}>
-                    {muscle.label} · Vol {exVol.toLocaleString('vi-VN')}kg · 1RM ~{maxRm}kg
+                  <Text style={[styles.exSub, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                    {cardioMode
+                      ? formatCardioSummary(ex.exerciseId, cardio)
+                      : `${muscle.label} · Vol ${exVol.toLocaleString('vi-VN')}kg · 1RM ~${maxRm}kg`}
                   </Text>
                 </View>
               </Pressable>
@@ -693,7 +920,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                 onPress={() => setExercises((prev) => prev.filter((_, i) => i !== exIdx))}
                 hitSlop={8}
               >
-                <Ionicons name="trash-outline" size={17} color={tc.inkTertiary} />
+                <Ionicons name="trash-outline" size={17} color={lp.tertiary} />
               </Pressable>
             </View>
 
@@ -706,117 +933,251 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                   setPickerCandidates(ex.candidates ?? []);
                   setPickerOpen(true);
                 }}
-                style={styles.confirmBanner}
+                style={[styles.confirmBanner, { borderColor: '#D97706' }]}
               >
-                <Ionicons name="help-circle-outline" size={15} color="#B45309" />
-                <Text style={{ fontFamily: MONO, fontSize: 9.5, color: '#92400E', flex: 1 }}>
+                <Ionicons name="help-circle-outline" size={15} color="#D97706" />
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink, flex: 1 }}>
                   "{ex.rawInput}" — chạm để xác nhận bài chuẩn & nhớ alias
                 </Text>
               </Pressable>
             )}
 
-            {/* Progressive overload hint */}
-            {hist.lastSets.length > 0 && (
-              <Text style={{ fontFamily: MONO, fontSize: 9.5, color: tc.cobalt }}>
+            {/* Progressive overload / previous cardio hint */}
+            {cardioMode && hist.lastCardio && (
+              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.accent3 }}>
+                ↗ Lần trước ({hist.lastDate?.slice(5)}): {hist.lastCardio.durationMin ?? 0}p
+                {hist.lastCardio.distanceKm ? ` · ${hist.lastCardio.distanceKm} km` : ''}
+                {hist.lastCardio.pace ? ` · ${hist.lastCardio.pace}` : ''}
+                {hist.lastCardio.avgHr ? ` · ${hist.lastCardio.avgHr} bpm` : ''}
+              </Text>
+            )}
+            {!cardioMode && hist.lastSets.length > 0 && (
+              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.accent3 }}>
                 ↗ Lần trước ({hist.lastDate?.slice(5)}): {hist.lastSets[0].weightKg}kg × {hist.lastSets[0].reps} · Best 1RM {hist.best1RM}kg
               </Text>
             )}
 
-            {/* Sets Header */}
-            <View style={styles.setHeaderRow}>
-              <Text style={[styles.setColLbl, { width: 28, color: tc.inkTertiary }]}>SET</Text>
-              <Text style={[styles.setColLbl, { flex: 1, color: tc.inkTertiary }]}>KG</Text>
-              <Text style={[styles.setColLbl, { flex: 1, color: tc.inkTertiary }]}>REPS</Text>
-              <Text style={[styles.setColLbl, { width: 46, color: tc.inkTertiary }]}>RPE</Text>
-              <Text style={[styles.setColLbl, { width: 34, textAlign: 'center', color: tc.inkTertiary }]}>✓</Text>
-            </View>
+            {cardioMode ? (
+              <View style={{ gap: 8 }}>
+                {/* Row 1: Duration | Distance | Pace */}
+                <View style={styles.cardioRow}>
+                  <View style={styles.cardioField}>
+                    <Text style={[styles.cardioLbl, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                      THỜI GIAN (P)
+                    </Text>
+                    <DecimalDraftInput
+                      integer
+                      value={cardio.durationMin}
+                      placeholder="30"
+                      placeholderTextColor={lp.tertiary}
+                      onChangeNumber={(v) => updateCardio(exIdx, { durationMin: v })}
+                      style={[
+                        styles.setInput,
+                        styles.cardioInput,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.cardioField}>
+                    <Text style={[styles.cardioLbl, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                      CỰ LY (KM)
+                    </Text>
+                    <DecimalDraftInput
+                      value={cardio.distanceKm}
+                      placeholder="5.0"
+                      placeholderTextColor={lp.tertiary}
+                      onChangeNumber={(v) => updateCardio(exIdx, { distanceKm: v })}
+                      style={[
+                        styles.setInput,
+                        styles.cardioInput,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                  </View>
+                  <View style={[styles.cardioField, { flex: 1.2 }]}>
+                    <Text style={[styles.cardioLbl, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                      PACE
+                    </Text>
+                    <TextInput
+                      value={cardio.pace ?? ''}
+                      placeholder={paceHint}
+                      placeholderTextColor={lp.tertiary}
+                      onChangeText={(v) => updateCardio(exIdx, { pace: v })}
+                      style={[
+                        styles.setInput,
+                        styles.cardioInput,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                  </View>
+                </View>
 
-            {ex.sets.map((st, setIdx) => (
-              <View key={st.id} style={styles.setRow}>
-                <Text style={[styles.setIdxTxt, { color: tc.inkSecondary }]}>{setIdx + 1}</Text>
-                <TextInput
-                  value={st.weightKg > 0 ? String(st.weightKg) : ''}
-                  placeholder="0"
-                  placeholderTextColor={tc.inkTertiary}
-                  keyboardType="decimal-pad"
-                  onChangeText={(v) =>
-                    updateSet(exIdx, setIdx, { weightKg: Math.max(0, Number(v.replace(',', '.')) || 0) })
-                  }
-                  style={[
-                    styles.setInput,
-                    { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
-                  ]}
-                />
-                <TextInput
-                  value={String(st.reps)}
-                  keyboardType="number-pad"
-                  onChangeText={(v) =>
-                    updateSet(exIdx, setIdx, { reps: Math.max(0, Number(v) || 0) })
-                  }
-                  style={[
-                    styles.setInput,
-                    { backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
-                  ]}
-                />
-                <TextInput
-                  value={st.rpe ? String(st.rpe) : ''}
-                  placeholder="-"
-                  placeholderTextColor={tc.inkTertiary}
-                  keyboardType="decimal-pad"
-                  onChangeText={(v) =>
-                    updateSet(exIdx, setIdx, { rpe: Number(v) > 0 ? Math.min(10, Number(v)) : undefined })
-                  }
-                  style={[
-                    styles.setInput,
-                    { flex: 0, width: 46, backgroundColor: tc.bg, borderColor: tc.line, color: tc.ink },
-                  ]}
-                />
-                <Pressable
-                  onPress={() => toggleCheckSet(exIdx, setIdx)}
-                  style={[
-                    styles.checkBtn,
-                    {
-                      backgroundColor: st.completed ? tc.volt : tc.bg,
-                      borderColor: tc.line,
-                    },
-                  ]}
-                >
-                  <Ionicons name="checkmark" size={16} color={st.completed ? tc.onVolt : tc.inkTertiary} />
-                </Pressable>
+                {/* Row 2: Avg HR | Calories | Done Toggle */}
+                <View style={[styles.cardioRow, { alignItems: 'flex-end' }]}>
+                  <View style={styles.cardioField}>
+                    <Text style={[styles.cardioLbl, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                      HR TB (BPM)
+                    </Text>
+                    <DecimalDraftInput
+                      integer
+                      value={cardio.avgHr}
+                      placeholder="148"
+                      placeholderTextColor={lp.tertiary}
+                      onChangeNumber={(v) =>
+                        updateCardio(exIdx, { avgHr: v ? Math.min(230, v) : undefined })
+                      }
+                      style={[
+                        styles.setInput,
+                        styles.cardioInput,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.cardioField}>
+                    <Text style={[styles.cardioLbl, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                      CALO (KCAL)
+                    </Text>
+                    <DecimalDraftInput
+                      integer
+                      value={cardio.caloriesBurned}
+                      placeholder={autoCardioKcal > 0 ? `~${autoCardioKcal}` : '0'}
+                      placeholderTextColor={lp.tertiary}
+                      onChangeNumber={(v) => updateCardio(exIdx, { caloriesBurned: v })}
+                      style={[
+                        styles.setInput,
+                        styles.cardioInput,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                  </View>
+                  <Pressable
+                    onPress={() => toggleCheckCardio(exIdx)}
+                    style={[
+                      styles.cardioDoneBtn,
+                      {
+                        backgroundColor: cardio.completed ? lp.accent2 : lp.surfaceAlt,
+                        borderColor: cardio.completed ? 'transparent' : lp.border,
+                        borderRadius: lp.inputRadius,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="checkmark"
+                      size={16}
+                      color={cardio.completed ? lp.onAccent2 : lp.ink}
+                    />
+                    <Text
+                      style={{
+                        fontFamily: lp.monoFont,
+                        fontSize: 10,
+                        color: cardio.completed ? lp.onAccent2 : lp.ink,
+                      }}
+                    >
+                      {cardio.completed ? 'XONG' : 'ĐÁNH DẤU'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
+                  Bỏ trống ô Calo để Vault tự ước tính (~{autoCardioKcal} kcal) theo môn & thời gian/cự ly.
+                </Text>
               </View>
-            ))}
+            ) : (
+              <>
+                {/* Sets Header */}
+                <View style={styles.setHeaderRow}>
+                  <Text style={[styles.setColLbl, { width: 28, color: lp.tertiary, fontFamily: lp.monoFont }]}>SET</Text>
+                  <Text style={[styles.setColLbl, { flex: 1, color: lp.tertiary, fontFamily: lp.monoFont }]}>KG</Text>
+                  <Text style={[styles.setColLbl, { flex: 1, color: lp.tertiary, fontFamily: lp.monoFont }]}>REPS</Text>
+                  <Text style={[styles.setColLbl, { width: 46, color: lp.tertiary, fontFamily: lp.monoFont }]}>RPE</Text>
+                  <Text style={[styles.setColLbl, { width: 34, textAlign: 'center', color: lp.tertiary, fontFamily: lp.monoFont }]}>✓</Text>
+                </View>
 
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Pressable
-                onPress={() => {
-                  const last = ex.sets[ex.sets.length - 1];
-                  setExercises((prev) =>
-                    prev.map((it, i) =>
-                      i === exIdx
-                        ? { ...it, sets: [...it.sets, makeSet(last?.weightKg ?? 0, last?.reps ?? 10)] }
-                        : it
-                    )
-                  );
-                }}
-                style={[styles.miniActBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
-              >
-                <Text style={{ fontFamily: MONO, fontSize: 10, color: tc.ink }}>+ THÊM HIỆP</Text>
-              </Pressable>
-              {ex.sets.length > 1 && (
-                <Pressable
-                  onPress={() =>
-                    setExercises((prev) =>
-                      prev.map((it, i) =>
-                        i === exIdx ? { ...it, sets: it.sets.slice(0, -1) } : it
-                      )
-                    )
-                  }
-                  style={[styles.miniActBtn, { backgroundColor: tc.bg, borderColor: tc.line }]}
-                >
-                  <Text style={{ fontFamily: MONO, fontSize: 10, color: tc.inkSecondary }}>− BỚT</Text>
-                </Pressable>
-              )}
-            </View>
+                {ex.sets.map((st, setIdx) => (
+                  <View key={st.id} style={styles.setRow}>
+                    <Text style={[styles.setIdxTxt, { color: lp.muted, fontFamily: lp.monoFont }]}>{setIdx + 1}</Text>
+                    <DecimalDraftInput
+                      value={st.weightKg > 0 ? st.weightKg : undefined}
+                      placeholder="0"
+                      placeholderTextColor={lp.tertiary}
+                      onChangeNumber={(v) => updateSet(exIdx, setIdx, { weightKg: v ?? 0 })}
+                      style={[
+                        styles.setInput,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                    <TextInput
+                      value={String(st.reps)}
+                      keyboardType="number-pad"
+                      onChangeText={(v) =>
+                        updateSet(exIdx, setIdx, { reps: Math.max(0, Number(v) || 0) })
+                      }
+                      style={[
+                        styles.setInput,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                    <TextInput
+                      value={st.rpe ? String(st.rpe) : ''}
+                      placeholder="-"
+                      placeholderTextColor={lp.tertiary}
+                      keyboardType="decimal-pad"
+                      onChangeText={(v) =>
+                        updateSet(exIdx, setIdx, { rpe: Number(v) > 0 ? Math.min(10, Number(v)) : undefined })
+                      }
+                      style={[
+                        styles.setInput,
+                        { flex: 0, width: 46, backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                      ]}
+                    />
+                    <Pressable
+                      onPress={() => toggleCheckSet(exIdx, setIdx)}
+                      style={[
+                        styles.checkBtn,
+                        {
+                          backgroundColor: st.completed ? lp.accent2 : lp.surfaceAlt,
+                          borderColor: st.completed ? 'transparent' : lp.border,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="checkmark" size={16} color={st.completed ? lp.onAccent2 : lp.tertiary} />
+                    </Pressable>
+                  </View>
+                ))}
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    onPress={() => {
+                      const last = ex.sets[ex.sets.length - 1];
+                      setExercises((prev) =>
+                        prev.map((it, i) =>
+                          i === exIdx
+                            ? { ...it, sets: [...it.sets, makeSet(last?.weightKg ?? 0, last?.reps ?? 10)] }
+                            : it
+                        )
+                      );
+                    }}
+                    style={[styles.miniActBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
+                  >
+                    <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.ink }}>+ THÊM HIỆP</Text>
+                  </Pressable>
+                  {ex.sets.length > 1 && (
+                    <Pressable
+                      onPress={() =>
+                        setExercises((prev) =>
+                          prev.map((it, i) =>
+                            i === exIdx ? { ...it, sets: it.sets.slice(0, -1) } : it
+                          )
+                        )
+                      }
+                      style={[styles.miniActBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
+                    >
+                      <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.muted }}>− BỚT</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </>
+            )}
           </LayoutCard>
         );
       })}
@@ -939,14 +1300,30 @@ const styles = StyleSheet.create({
   exTitle: { fontFamily: SANS_BOLD, fontSize: 14.5 },
   exSub: { fontFamily: MONO, fontSize: 9.5, marginTop: 1 },
   prBadge: { backgroundColor: '#D4FF00', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
+  cardioPill: { borderWidth: 1, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 999 },
   confirmBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(245,158,11,0.16)',
+    borderWidth: 1,
+    backgroundColor: 'rgba(245,158,11,0.14)',
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 7,
+  },
+  cardioRow: { flexDirection: 'row', gap: 7 },
+  cardioField: { flex: 1, gap: 4 },
+  cardioLbl: { fontFamily: MONO, fontSize: 8.5, letterSpacing: 0.4 },
+  cardioInput: { flex: 0, width: '100%' as const, paddingHorizontal: 8, paddingVertical: 8 },
+  cardioDoneBtn: {
+    flex: 1.05,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1.2,
+    paddingVertical: 9,
+    minHeight: 37,
   },
   setHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 },
   setColLbl: { fontFamily: MONO, fontSize: 9 },

@@ -1,4 +1,5 @@
 import type {
+  CardioMetrics,
   DailyWeightMap,
   DaySplitPlan,
   DiaryEntry,
@@ -651,6 +652,8 @@ export interface ParsedStrengthExerciseItem {
   needsConfirmation: boolean;
   candidates: Array<{ id: string; name: string; confidence: number }>;
   sets: Array<{ weightKg: number; reps: number; rpe?: number }>;
+  isCardio?: boolean;
+  cardio?: CardioMetrics;
   note?: string;
 }
 
@@ -661,7 +664,75 @@ export interface ParsedStrengthResult {
   usedLiveAI: boolean;
 }
 
-/** Deterministic local fallback parser for Vietnamese/English strength logs like "Bench press 60kg 8x3, bay vai 10kg 12x3". */
+const CARDIO_HINT_RE =
+  /(chạy\s*bộ|chạy\s*máy|chay\s*bo|treadmill|\brun\b|running|bơi|\bswim|đạp\s*xe|dap\s*xe|\bbike\b|cycling|cardio|hiit|đi\s*bộ|di\s*bo|\bwalk\b|nhảy\s*dây|rowing|chèo\s*thuyền|elliptical)/i;
+
+function parseCardioMetricsFromText(chunk: string): { cardio: CardioMetrics; cleaned: string } {
+  let working = chunk;
+  let pace: string | undefined;
+  const paceMatch = working.match(/pace\s*([0-9]+:[0-9]{2}(?:\s*\/(?:km|100m))?)/i);
+  if (paceMatch) {
+    pace = paceMatch[1].trim();
+    working = working.replace(paceMatch[0], ' ');
+  }
+
+  let avgHr: number | undefined;
+  const hrMatch =
+    working.match(/(?:hr|nhịp\s*tim|nhip\s*tim)\s*(\d{2,3})/i) ??
+    working.match(/(\d{2,3})\s*bpm\b/i);
+  if (hrMatch) {
+    avgHr = Math.min(230, Math.max(40, Math.round(Number(hrMatch[1]))));
+    working = working.replace(hrMatch[0], ' ');
+  }
+
+  let caloriesBurned: number | undefined;
+  const calMatch = working.match(/(\d+(?:[.,]\d+)?)\s*(?:kcal|calo|cal)\b/i);
+  if (calMatch) {
+    caloriesBurned = Math.max(1, Math.round(Number(calMatch[1].replace(',', '.'))));
+    working = working.replace(calMatch[0], ' ');
+  }
+
+  let distanceKm: number | undefined;
+  const kmMatch = working.match(/(\d+(?:[.,]\d+)?)\s*km\b/i);
+  if (kmMatch) {
+    distanceKm = Number(Number(kmMatch[1].replace(',', '.')).toFixed(2));
+    working = working.replace(kmMatch[0], ' ');
+  } else {
+    const mMatch = working.match(/(\d+(?:[.,]\d+)?)\s*m\b/i);
+    if (mMatch) {
+      const meters = Number(mMatch[1].replace(',', '.'));
+      if (meters > 0) distanceKm = Number((meters / 1000).toFixed(2));
+      working = working.replace(mMatch[0], ' ');
+    }
+  }
+
+  let durationMin: number | undefined;
+  const hMatch = working.match(/(\d+)\s*(?:h|giờ|gio)\s*(\d+)?/i);
+  if (hMatch) {
+    durationMin = Number(hMatch[1]) * 60 + (hMatch[2] ? Number(hMatch[2]) : 0);
+    working = working.replace(hMatch[0], ' ');
+  } else {
+    const minMatch = working.match(/(\d+(?:[.,]\d+)?)\s*(?:phút|phut|mins?|p\b|')/i);
+    if (minMatch) {
+      durationMin = Math.max(1, Math.round(Number(minMatch[1].replace(',', '.'))));
+      working = working.replace(minMatch[0], ' ');
+    }
+  }
+
+  return {
+    cardio: {
+      durationMin: durationMin ?? 30,
+      distanceKm,
+      pace: pace ?? '',
+      avgHr,
+      caloriesBurned,
+      completed: false,
+    },
+    cleaned: working.replace(/[-–:]+/g, ' ').replace(/\s+/g, ' ').trim(),
+  };
+}
+
+/** Deterministic local fallback parser for Vietnamese/English strength & cardio logs. */
 function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStrengthExerciseItem[] {
   const chunks = text
     .split(/[\n,;]+/)
@@ -670,6 +741,64 @@ function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStren
 
   const items: ParsedStrengthExerciseItem[] = [];
   for (const chunk of chunks) {
+    const looksCardio = CARDIO_HINT_RE.test(chunk);
+    if (looksCardio) {
+      const { cardio, cleaned } = parseCardioMetricsFromText(chunk);
+      const rawName = cleaned || chunk;
+      const direct = matchExerciseByAlias(rawName, catalog);
+      if (direct && direct.muscleGroup === 'cardio') {
+        items.push({
+          rawName,
+          exerciseId: direct.id,
+          canonicalName: direct.canonicalName,
+          confidence: 0.96,
+          needsConfirmation: false,
+          candidates: [{ id: direct.id, name: direct.canonicalName, confidence: 0.96 }],
+          sets: [],
+          isCardio: true,
+          cardio,
+        });
+        continue;
+      }
+      if (direct) {
+        // Explicit cardio hint didn't point at a non-cardio item; prefer cardio suggestions
+        const cardioCatalog = catalog.filter((c) => c.muscleGroup === 'cardio');
+        const cardioDirect = matchExerciseByAlias(rawName, cardioCatalog);
+        if (cardioDirect) {
+          items.push({
+            rawName,
+            exerciseId: cardioDirect.id,
+            canonicalName: cardioDirect.canonicalName,
+            confidence: 0.92,
+            needsConfirmation: false,
+            candidates: [{ id: cardioDirect.id, name: cardioDirect.canonicalName, confidence: 0.92 }],
+            sets: [],
+            isCardio: true,
+            cardio,
+          });
+          continue;
+        }
+      }
+      const suggested = suggestExercises(rawName, catalog, 3);
+      const cardioFirst = suggested.find((s) => s.muscleGroup === 'cardio') ?? suggested[0];
+      items.push({
+        rawName,
+        exerciseId: cardioFirst?.id,
+        canonicalName: cardioFirst?.canonicalName ?? rawName,
+        confidence: cardioFirst?.muscleGroup === 'cardio' ? 0.65 : 0.35,
+        needsConfirmation: true,
+        candidates: suggested.map((s, idx) => ({
+          id: s.id,
+          name: s.canonicalName,
+          confidence: Math.max(0.35, 0.72 - idx * 0.16),
+        })),
+        sets: [],
+        isCardio: true,
+        cardio,
+      });
+      continue;
+    }
+
     // Match patterns like "60kg 8x3", "60 kg x 8 x 3", "3x10 40kg", "8 reps 60kg"
     const weightMatch = chunk.match(/(\d+(?:[.,]\d+)?)\s*(?:kg|kí|ký|k)/i);
     const pairMatch = chunk.match(/(\d+)\s*[x×*]\s*(\d+)/i);
@@ -707,7 +836,20 @@ function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStren
 
     if (!rawName) continue;
     const direct = matchExerciseByAlias(rawName, catalog);
-    if (direct) {
+    if (direct && direct.muscleGroup === 'cardio') {
+      const { cardio } = parseCardioMetricsFromText(chunk);
+      items.push({
+        rawName,
+        exerciseId: direct.id,
+        canonicalName: direct.canonicalName,
+        confidence: 0.96,
+        needsConfirmation: false,
+        candidates: [{ id: direct.id, name: direct.canonicalName, confidence: 0.96 }],
+        sets: [],
+        isCardio: true,
+        cardio,
+      });
+    } else if (direct) {
       items.push({
         rawName,
         exerciseId: direct.id,
@@ -769,13 +911,13 @@ export async function parseStrengthWithAI(opts: {
 
   const catalogLines = opts.catalog
     .slice(0, 80)
-    .map((e) => `${e.id}: ${e.canonicalName} [${e.aliases.slice(0, 5).join(', ')}]`)
+    .map((e) => `${e.id}: ${e.canonicalName} (${e.muscleGroup}) [${e.aliases.slice(0, 5).join(', ')}]`)
     .join('\n');
 
-  const prompt = `Bạn là trợ lý nhật ký tập tạ (Strength Coach).
-${cleanText ? `Nội dung người dùng nhập:\n"${cleanText}"` : 'Hãy nghe kỹ file ghi âm giọng nói tiếng Việt/Anh đính kèm (người dùng đang đọc tên bài tập, mức tạ kg, số reps và số hiệp).'}
+  const prompt = `Bạn là trợ lý nhật ký tập tạ & cardio (Strength & Conditioning Coach).
+${cleanText ? `Nội dung người dùng nhập:\n"${cleanText}"` : 'Hãy nghe kỹ file ghi âm giọng nói tiếng Việt/Anh đính kèm (người dùng đang đọc tên bài tập tạ hoặc buổi cardio cùng thông số).'}
 
-Dưới đây là DANH MỤC BÀI TẬP CHUẨN (id: tên [alias]):
+Dưới đây là DANH MỤC BÀI TẬP CHUẨN (id: tên (nhóm cơ) [alias]):
 ${catalogLines}
 
 Hãy trả lời DUY NHẤT JSON hợp lệ, không markdown:
@@ -787,15 +929,17 @@ Hãy trả lời DUY NHẤT JSON hợp lệ, không markdown:
       "exerciseId": "id khớp trong danh mục hoặc null nếu bài mới/không chắc",
       "canonicalName": "tên chuẩn",
       "confidence": 0.95,
+      "isCardio": false,
       "candidates": [{"id":"id_trong_danh_muc","name":"tên chuẩn","confidence":0.85}],
       "sets": [{"weightKg":60,"reps":8,"rpe":null}],
+      "cardio": null,
       "note": ""
     }
   ]
 }
 Quy tắc:
-- Nếu câu nói là "8 reps 3 hiệp" hoặc "8x3", tạo ĐỦ 3 phần tử set trong mảng "sets".
-- Nếu là "100kg 5 cái rồi hạ 90kg 8 cái", tạo 2 set riêng đúng mức tạ.
+- Bài tập sức mạnh (chest/back/legs/shoulders/arms/core): "isCardio": false, "cardio": null. Nếu câu nói là "8 reps 3 hiệp" hoặc "8x3", tạo ĐỦ 3 phần tử set trong "sets". Nếu "100kg 5 cái rồi hạ 90kg 8 cái", tạo 2 set riêng.
+- Bài tập CARDIO (muscleGroup === "cardio" như chạy bộ, bơi lội, đạp xe, HIIT, đi bộ): "isCardio": true, "sets": [], điền "cardio": {"durationMin":30,"distanceKm":5,"pace":"5:30 /km","avgHr":148,"caloriesBurned":320} (trường nào không nhắc tới thì để null).
 - "confidence" < 0.85 hoặc không chắc bài nào => điền 2-3 "candidates" gần nhất từ danh mục.`;
 
   const parts: Array<Record<string, unknown>> = [{ text: prompt }];
@@ -833,7 +977,47 @@ Quy tắc:
       opts.catalog.find((e) => e.id === modelId) ?? aliasHit ?? undefined;
     const conf = matchedDef ? Math.max(Number(item.confidence ?? 0.9), aliasHit ? 0.95 : 0) : Number(item.confidence ?? 0.5);
 
-    const parsedSets = Array.isArray(item.sets)
+    const rawCardio =
+      item.cardio && typeof item.cardio === 'object'
+        ? (item.cardio as Record<string, unknown>)
+        : null;
+    const isCardio =
+      matchedDef?.muscleGroup === 'cardio' ||
+      Boolean(item.isCardio) ||
+      Boolean(rawCardio);
+
+    const parsedCardio: CardioMetrics | undefined = isCardio
+      ? {
+          durationMin:
+            rawCardio?.durationMin !== null && rawCardio?.durationMin !== undefined && Number(rawCardio.durationMin) > 0
+              ? Math.round(Number(rawCardio.durationMin))
+              : 30,
+          distanceKm:
+            rawCardio?.distanceKm !== null && rawCardio?.distanceKm !== undefined && Number(rawCardio.distanceKm) > 0
+              ? Number(Number(rawCardio.distanceKm).toFixed(2))
+              : undefined,
+          pace: rawCardio?.pace ? String(rawCardio.pace) : '',
+          avgHr:
+            rawCardio?.avgHr !== null && rawCardio?.avgHr !== undefined && Number(rawCardio.avgHr) > 0
+              ? Math.round(Number(rawCardio.avgHr))
+              : undefined,
+          maxHr:
+            rawCardio?.maxHr !== null && rawCardio?.maxHr !== undefined && Number(rawCardio.maxHr) > 0
+              ? Math.round(Number(rawCardio.maxHr))
+              : undefined,
+          caloriesBurned:
+            rawCardio?.caloriesBurned !== null &&
+            rawCardio?.caloriesBurned !== undefined &&
+            Number(rawCardio.caloriesBurned) > 0
+              ? Math.round(Number(rawCardio.caloriesBurned))
+              : undefined,
+          completed: false,
+        }
+      : undefined;
+
+    const parsedSets = isCardio
+      ? []
+      : Array.isArray(item.sets)
       ? (item.sets as Array<Record<string, unknown>>).map((s) => ({
           weightKg: Math.max(0, Number(s.weightKg) || 0),
           reps: Math.max(1, Math.round(Number(s.reps) || 10)),
@@ -866,6 +1050,8 @@ Quy tắc:
       needsConfirmation: !matchedDef || conf < 0.85,
       candidates: candList.slice(0, 3),
       sets: parsedSets,
+      isCardio,
+      cardio: parsedCardio,
       note: item.note ? String(item.note) : undefined,
     };
   });

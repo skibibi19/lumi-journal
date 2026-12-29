@@ -406,20 +406,58 @@ function LumiApp() {
     // 2-way link to FIELD LOG & daily burn-adjusted calories/macros!
     const linkedId = session.linkedEntryId ?? `entry-gym-${session.date}`;
     const existingEntry = entries.find((e) => e.id === linkedId);
+    const cardioItems = session.exercises.filter((ex) => Boolean(ex.cardio));
+    const strengthItems = session.exercises.filter((ex) => !ex.cardio);
+    const totalCardioKm = Number(
+      cardioItems
+        .reduce((sum, ex) => sum + (ex.cardio?.distanceKm ?? 0), 0)
+        .toFixed(2)
+    );
+    const pureCardio = strengthItems.length === 0 && cardioItems.length > 0;
+    const firstCardio = cardioItems[0];
+    const sport = pureCardio
+      ? firstCardio.exerciseId === 'treadmill_run'
+        ? 'run'
+        : firstCardio.exerciseId === 'swimming'
+        ? 'swim'
+        : firstCardio.exerciseId === 'cycling'
+        ? 'cycle'
+        : 'other'
+      : 'gym';
+    const accentEmoji =
+      sport === 'run'
+        ? '🏃'
+        : sport === 'swim'
+        ? '🏊'
+        : sport === 'cycle'
+        ? '🚴'
+        : sport === 'other'
+        ? '⚡'
+        : '🏋️';
+    const note = pureCardio
+      ? `${cardioItems.length} bài cardio${totalCardioKm > 0 ? ` · ${totalCardioKm} km` : ''} · ${session.durationMin} phút`
+      : cardioItems.length > 0
+      ? `${strengthItems.length} bài tạ · ${cardioItems.length} cardio${totalCardioKm > 0 ? ` (${totalCardioKm} km)` : ''} · Volume ${session.totalVolume.toLocaleString('vi-VN')} kg`
+      : `${strengthItems.length} bài · Volume ${session.totalVolume.toLocaleString('vi-VN')} kg`;
+
     const linkedEntry: LogEntry = {
       id: linkedId,
       type: 'workout',
       date: session.date,
       createdAt: existingEntry?.createdAt ?? new Date().toISOString(),
       title: session.title,
-      note: `${session.exercises.length} bài · Volume ${session.totalVolume.toLocaleString('vi-VN')} kg`,
-      accentEmoji: '🏋️',
-      accentBg1: '#EBF3FF',
-      accentBg2: '#D9E8FF',
+      note,
+      accentEmoji,
+      accentBg1: pureCardio ? '#E6FAFC' : '#EBF3FF',
+      accentBg2: pureCardio ? '#CEF3F8' : '#D9E8FF',
       calories: session.estimatedCalories,
       workout: {
-        sport: 'gym',
+        sport,
         durationMin: session.durationMin,
+        distanceKm: totalCardioKm > 0 ? totalCardioKm : undefined,
+        pace: pureCardio && firstCardio.cardio?.pace ? firstCardio.cardio.pace : undefined,
+        avgHr: pureCardio ? firstCardio.cardio?.avgHr : undefined,
+        maxHr: pureCardio ? firstCardio.cardio?.maxHr : undefined,
         caloriesBurned: session.estimatedCalories,
         source: 'manual',
       },

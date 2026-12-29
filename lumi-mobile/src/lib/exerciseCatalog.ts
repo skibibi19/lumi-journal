@@ -1,4 +1,10 @@
-import type { ExerciseDef, StrengthSession, WeeklyWorkoutPlan } from '../types';
+import type {
+  CardioMetrics,
+  ExerciseDef,
+  StrengthExercise,
+  StrengthSession,
+  WeeklyWorkoutPlan,
+} from '../types';
 
 /** Pre-seeded canonical exercise library (48 common gym & conditioning movements). */
 export const DEFAULT_EXERCISES: ExerciseDef[] = [
@@ -187,14 +193,126 @@ export function estimateStrengthCalories(durationMin: number, totalVolumeKg: num
   return Math.round(durPart + volPart);
 }
 
-/** Find the best previous 1RM and last session sets for progressive overload hints. */
+/** Check whether a catalog exercise id belongs to the cardio group. */
+export function isCardioExerciseId(exerciseId: string, catalog: ExerciseDef[]): boolean {
+  const def = catalog.find((c) => c.id === exerciseId);
+  return def?.muscleGroup === 'cardio';
+}
+
+/** Check whether a logged/draft exercise should render cardio metrics instead of sets/reps. */
+export function isCardioExercise(
+  ex: Pick<StrengthExercise, 'exerciseId' | 'cardio'>,
+  catalog: ExerciseDef[]
+): boolean {
+  return Boolean(ex.cardio) || isCardioExerciseId(ex.exerciseId, catalog);
+}
+
+/** Default empty cardio block when adding a cardio exercise to the journal. */
+export function defaultCardioMetrics(seed?: CardioMetrics): CardioMetrics {
+  return {
+    durationMin: seed?.durationMin ?? 30,
+    distanceKm: seed?.distanceKm,
+    pace: seed?.pace ?? '',
+    avgHr: seed?.avgHr,
+    maxHr: seed?.maxHr,
+    caloriesBurned: seed?.caloriesBurned,
+    completed: false,
+  };
+}
+
+/** Pace placeholder hint matched to the cardio modality. */
+export function getCardioPaceHint(exerciseId: string): string {
+  if (exerciseId === 'swimming') return '1:55 /100m';
+  if (exerciseId === 'cycling') return '28.5 km/h';
+  if (exerciseId === 'treadmill_run') return '5:25 /km';
+  return 'Nhịp độ';
+}
+
+/**
+ * Estimate calories burned for a single cardio exercise.
+ * Uses user-entered `caloriesBurned` when provided; otherwise computes a realistic modality estimate.
+ */
+export function estimateCardioCalories(
+  exerciseId: string,
+  cardio?: CardioMetrics
+): number {
+  if (!cardio) return 0;
+  if (cardio.caloriesBurned && cardio.caloriesBurned > 0) {
+    return Math.round(cardio.caloriesBurned);
+  }
+  const dur = Math.max(0, cardio.durationMin ?? 0);
+  const dist = Math.max(0, cardio.distanceKm ?? 0);
+  if (dur <= 0 && dist <= 0) return 0;
+
+  if (exerciseId === 'treadmill_run') {
+    return Math.round(dist > 0 ? dist * 65 : dur * 10);
+  }
+  if (exerciseId === 'swimming') {
+    return Math.round(dur > 0 ? dur * 9 : dist * 260);
+  }
+  if (exerciseId === 'cycling') {
+    return Math.round(dur > 0 ? dur * 8 : dist * 25);
+  }
+  return Math.round(dur > 0 ? dur * 7.5 : dist * 50);
+}
+
+/** Sum calories burned for a mixed strength + cardio session cleanly. */
+export function estimateSessionCalories(
+  exercises: Array<Pick<StrengthExercise, 'exerciseId' | 'cardio'>>,
+  catalog: ExerciseDef[],
+  durationMin: number,
+  totalVolumeKg: number
+): number {
+  let cardioCals = 0;
+  let hasStrength = false;
+  for (const ex of exercises) {
+    if (isCardioExercise(ex, catalog)) {
+      cardioCals += estimateCardioCalories(ex.exerciseId, ex.cardio);
+    } else {
+      hasStrength = true;
+    }
+  }
+  if (!hasStrength) return cardioCals;
+  return estimateStrengthCalories(durationMin, totalVolumeKg) + cardioCals;
+}
+
+/** Build a compact summary string for a cardio exercise card subtitle. */
+export function formatCardioSummary(
+  exerciseId: string,
+  cardio?: CardioMetrics
+): string {
+  const parts: string[] = ['Cardio'];
+  if (cardio?.durationMin && cardio.durationMin > 0) {
+    parts.push(`${cardio.durationMin}p`);
+  }
+  if (cardio?.distanceKm && cardio.distanceKm > 0) {
+    parts.push(`${Number(cardio.distanceKm.toFixed(2))} km`);
+  }
+  if (cardio?.pace && cardio.pace.trim()) {
+    parts.push(cardio.pace.trim());
+  }
+  if (cardio?.avgHr && cardio.avgHr > 0) {
+    parts.push(`${cardio.avgHr} bpm`);
+  }
+  const kcal = estimateCardioCalories(exerciseId, cardio);
+  if (kcal > 0) parts.push(`+${kcal} kcal`);
+  return parts.join(' · ');
+}
+
+/** Find the best previous 1RM and last session sets (or cardio metrics) for progressive overload hints. */
 export function getExerciseHistory(
   exerciseId: string,
   sessions: StrengthSession[],
   excludeSessionId?: string
-): { best1RM: number; lastSets: Array<{ weightKg: number; reps: number }>; lastDate?: string } {
+): {
+  best1RM: number;
+  lastSets: Array<{ weightKg: number; reps: number }>;
+  lastCardio?: CardioMetrics;
+  lastDate?: string;
+} {
   let best1RM = 0;
   let lastSets: Array<{ weightKg: number; reps: number }> = [];
+  let lastCardio: CardioMetrics | undefined;
   let lastDate: string | undefined;
 
   const sorted = [...sessions]
@@ -206,14 +324,20 @@ export function getExerciseHistory(
     if (!found) continue;
     if (!lastDate) {
       lastDate = s.date;
-      lastSets = found.sets.map((st) => ({ weightKg: st.weightKg, reps: st.reps }));
+      if (found.cardio) {
+        lastCardio = { ...found.cardio, completed: false };
+      } else {
+        lastSets = found.sets.map((st) => ({ weightKg: st.weightKg, reps: st.reps }));
+      }
     }
-    for (const st of found.sets) {
-      const rm = estimate1RM(st.weightKg, st.reps);
-      if (rm > best1RM) best1RM = rm;
+    if (!found.cardio) {
+      for (const st of found.sets) {
+        const rm = estimate1RM(st.weightKg, st.reps);
+        if (rm > best1RM) best1RM = rm;
+      }
     }
   }
-  return { best1RM, lastSets, lastDate };
+  return { best1RM, lastSets, lastCardio, lastDate };
 }
 
 /** Merge default catalog with user-saved overrides & learned aliases. */
