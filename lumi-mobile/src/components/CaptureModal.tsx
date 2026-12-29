@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { Directory, File, Paths } from 'expo-file-system';
+import { persistPhotoToDocuments } from '../lib/photoHelpers';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -41,26 +41,6 @@ interface CaptureModalProps {
   apiKey: string;
   onClose: () => void;
   onSave: (entry: LogEntry, photoBase64?: string) => void;
-}
-
-/** Copy an ephemeral ImagePicker cache file into permanent Documents storage on native devices. */
-function persistPhotoToDocuments(tempUri: string, entryId: string): string {
-  if (Platform.OS === 'web' || !tempUri || /^https?:\/\//i.test(tempUri) || /^data:/i.test(tempUri)) {
-    return tempUri;
-  }
-  try {
-    const dir = new Directory(Paths.document, 'lumi-photos');
-    if (!dir.exists) {
-      dir.create({ intermediates: true });
-    }
-    const src = new File(tempUri);
-    const dst = new File(dir, `${entryId}.jpg`);
-    if (dst.exists) dst.delete();
-    src.copy(dst);
-    return dst.uri;
-  } catch {
-    return tempUri;
-  }
 }
 
 export const CaptureModal: React.FC<CaptureModalProps> = ({
@@ -169,7 +149,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       if (!perm.granted) {
         Alert.alert(
           'Cần quyền camera',
-          'Hãy cho phép Lumi dùng camera trong Cài đặt iPhone để chụp ảnh.'
+          'Hãy cho phép Vault dùng camera trong Cài đặt iPhone để chụp ảnh.'
         );
         return;
       }
@@ -195,7 +175,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       if (!perm.granted) {
         Alert.alert(
           'Cần quyền thư viện ảnh',
-          'Hãy cho phép Lumi truy cập ảnh trong Cài đặt iPhone.'
+          'Hãy cho phép Vault truy cập ảnh trong Cài đặt iPhone.'
         );
         return;
       }

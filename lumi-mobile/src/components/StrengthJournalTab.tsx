@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { File } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -18,6 +19,8 @@ import {
 } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
+import { persistPhotoToDocuments } from '../lib/photoHelpers';
+import { EntryVisual } from './EntryVisual';
 import {
   MUSCLE_META,
   type CardioMetrics,
@@ -54,15 +57,19 @@ interface StrengthJournalTabProps {
   workoutPlan: WeeklyWorkoutPlan;
   apiKey: string;
   autoLoadTodaySplit?: boolean;
-  onSaveSession: (session: StrengthSession) => void;
+  onSaveSession: (session: StrengthSession, photoBase64?: string) => void;
   onUpdateCatalog: (next: ExerciseDef[]) => void;
   onSavePlan: (plan: WeeklyWorkoutPlan) => void;
 }
 
 interface DraftExercise extends StrengthExercise {
+  draftId: string;
   needsConfirmation?: boolean;
   candidates?: Array<{ id: string; name: string; confidence: number }>;
 }
+
+const makeDraftId = () =>
+  `dr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
 const makeSet = (weightKg = 0, reps = 10): StrengthSet => ({
   id: `set-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -154,7 +161,11 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     existing?.title ?? (todayPlan?.type === 'strength' ? todayPlan.label : 'Buổi tập tạ')
   );
   const [durationMin, setDurationMin] = useState(String(existing?.durationMin ?? 50));
-  const [exercises, setExercises] = useState<DraftExercise[]>(existing?.exercises ?? []);
+  const [exercises, setExercises] = useState<DraftExercise[]>(
+    () => (existing?.exercises ?? []).map((ex) => ({ ...ex, draftId: makeDraftId() }))
+  );
+  const [photoUri, setPhotoUri] = useState<string | undefined>(existing?.photoUri);
+  const [photoBase64, setPhotoBase64] = useState<string | undefined>();
   const [aiInput, setAiInput] = useState('');
   const [parsing, setParsing] = useState(false);
   const [notice, setNotice] = useState('');
@@ -165,6 +176,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   const [recording, setRecording] = useState(false);
   const [recSeconds, setRecSeconds] = useState(0);
   const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const voiceBusyRef = useRef(false);
 
   // OLED Rest Timer
   const [restTotal, setRestTotal] = useState(90);
@@ -185,9 +197,13 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     if (found) {
       setSessionTitle(found.title);
       setDurationMin(String(found.durationMin));
-      setExercises(found.exercises);
+      setExercises(found.exercises.map((ex) => ({ ...ex, draftId: makeDraftId() })));
+      setPhotoUri(found.photoUri);
+      setPhotoBase64(undefined);
     } else if (autoLoadTodaySplit && todayPlan?.type === 'strength' && todayPlan.exerciseIds.length > 0) {
       setSessionTitle(todayPlan.label);
+      setPhotoUri(undefined);
+      setPhotoBase64(undefined);
       setExercises(
         todayPlan.exerciseIds
           .map((id) => catalog.find((c) => c.id === id))
@@ -196,6 +212,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
             const hist = getExerciseHistory(def.id, sessions);
             if (def.muscleGroup === 'cardio') {
               return {
+                draftId: makeDraftId(),
                 exerciseId: def.id,
                 name: def.canonicalName,
                 sets: [],
@@ -207,6 +224,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                 ? hist.lastSets.slice(0, 3).map((s) => makeSet(s.weightKg, s.reps))
                 : [makeSet(0, 10), makeSet(0, 10), makeSet(0, 10)];
             return {
+              draftId: makeDraftId(),
               exerciseId: def.id,
               name: def.canonicalName,
               sets: seedSets,
@@ -216,6 +234,8 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     } else {
       setSessionTitle(todayPlan?.type === 'strength' ? todayPlan.label : 'Buổi tập tạ');
       setExercises([]);
+      setPhotoUri(undefined);
+      setPhotoBase64(undefined);
     }
     setSavedFlag(false);
   }, [selectedDate, autoLoadTodaySplit]);
@@ -310,6 +330,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         const hist = getExerciseHistory(def.id, sessions);
         if (def.muscleGroup === 'cardio') {
           return {
+            draftId: makeDraftId(),
             exerciseId: def.id,
             name: def.canonicalName,
             sets: [],
@@ -317,6 +338,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           };
         }
         return {
+          draftId: makeDraftId(),
           exerciseId: def.id,
           name: def.canonicalName,
           sets:
@@ -336,6 +358,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         : undefined;
       const asCardio = matched?.muscleGroup === 'cardio' || Boolean(item.isCardio) || Boolean(item.cardio);
       return {
+        draftId: makeDraftId(),
         exerciseId: matched?.id ?? `unmatched_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         name: matched?.canonicalName ?? item.canonicalName ?? item.rawName,
         rawInput: item.rawName,
@@ -347,6 +370,51 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       };
     });
     setExercises((prev) => [...prev, ...mapped]);
+  };
+
+  const pickWorkoutPhoto = async (fromCamera: boolean) => {
+    Haptics.selectionAsync();
+    if (fromCamera) {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Cần quyền camera', 'Hãy cho phép Vault dùng camera để chụp ảnh buổi tập.');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.72,
+        base64: true,
+      });
+      if (!res.canceled && res.assets[0]) {
+        const persisted = persistPhotoToDocuments(
+          res.assets[0].uri,
+          `strength-${selectedDate}-${Date.now()}`
+        );
+        setPhotoUri(persisted);
+        setPhotoBase64(res.assets[0].base64 ?? undefined);
+      }
+    } else {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Cần quyền thư viện ảnh', 'Hãy cho phép Vault truy cập ảnh trong Cài đặt.');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.72,
+        base64: true,
+      });
+      if (!res.canceled && res.assets[0]) {
+        const persisted = persistPhotoToDocuments(
+          res.assets[0].uri,
+          `strength-${selectedDate}-${Date.now()}`
+        );
+        setPhotoUri(persisted);
+        setPhotoBase64(res.assets[0].base64 ?? undefined);
+      }
+    }
   };
 
   const handleParseText = async () => {
@@ -384,8 +452,12 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       return;
     }
 
+    if (voiceBusyRef.current) return;
+
     if (recording) {
-      // Stop recording -> send base64 .m4a to Gemini
+      // Stop recording -> send fresh base64 .m4a to Gemini & release AVAudioSession
+      voiceBusyRef.current = true;
+      let uriToClean: string | null = null;
       try {
         if (recTimerRef.current) {
           clearInterval(recTimerRef.current);
@@ -394,14 +466,23 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         setRecording(false);
         await recorder.stop();
         const uri = recorder.uri;
+        uriToClean = uri;
         if (!uri) {
-          setNotice('Không tìm thấy file ghi âm.');
+          setNotice('Không tìm thấy file ghi âm. Bạn thử thu lại nhé.');
+          return;
+        }
+        const file = new File(uri);
+        if (!file.exists) {
+          setNotice('File ghi âm chưa sẵn sàng. Bạn giữ nói 1–2 giây rồi dừng nhé.');
+          return;
+        }
+        const base64 = await file.base64();
+        if (!base64 || base64.length < 200) {
+          setNotice('Đoạn ghi âm quá ngắn hoặc trống. Bạn nói lại rõ hơn nhé.');
           return;
         }
         setParsing(true);
         setNotice('Đang giải mã giọng nói bằng Gemini...');
-        const file = new File(uri);
-        const base64 = await file.base64();
         const res = await parseStrengthWithAI({
           audioBase64: base64,
           audioMimeType: 'audio/mp4',
@@ -417,33 +498,61 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       } catch (err) {
         setNotice(err instanceof Error ? err.message : 'Không xử lý được file ghi âm.');
       } finally {
+        if (uriToClean) {
+          try {
+            const old = new File(uriToClean);
+            if (old.exists) old.delete();
+          } catch {
+            // ignore cleanup errors
+          }
+        }
+        // Release iOS AVAudioSession so subsequent recordings & keyboard Dictation never hang!
+        await setAudioModeAsync({
+          allowsRecording: false,
+          playsInSilentMode: true,
+        }).catch(() => {});
         setParsing(false);
         setRecSeconds(0);
+        voiceBusyRef.current = false;
       }
       return;
     }
 
-    // Start recording
+    // Start fresh recording
+    voiceBusyRef.current = true;
     try {
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Cần quyền Micro', 'Cho phép Lumi truy cập micro để ghi âm bài tập tạ.');
+        Alert.alert('Cần quyền Micro', 'Cho phép Vault truy cập micro để ghi âm bài tập tạ.');
         return;
+      }
+      // Guarantee previous session stopped cleanly before recording #2+
+      if (recorder.isRecording) {
+        await recorder.stop().catch(() => {});
       }
       await setAudioModeAsync({
         allowsRecording: true,
         playsInSilentMode: true,
       });
-      await recorder.prepareToRecordAsync();
+      await recorder.prepareToRecordAsync(RecordingPresets.HIGH_QUALITY);
       recorder.record();
+      setNotice('');
       setRecording(true);
       setRecSeconds(0);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      if (recTimerRef.current) clearInterval(recTimerRef.current);
       recTimerRef.current = setInterval(() => {
         setRecSeconds((s) => s + 1);
       }, 1000);
     } catch (err) {
+      setRecording(false);
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
       Alert.alert('Không mở được micro', err instanceof Error ? err.message : 'Thử lại nhé.');
+    } finally {
+      voiceBusyRef.current = false;
     }
   };
 
@@ -541,6 +650,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       setExercises((prev) => [
         ...prev,
         {
+          draftId: makeDraftId(),
           exerciseId: def.id,
           name: def.canonicalName,
           sets: [],
@@ -551,6 +661,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       setExercises((prev) => [
         ...prev,
         {
+          draftId: makeDraftId(),
           exerciseId: def.id,
           name: def.canonicalName,
           sets:
@@ -627,11 +738,12 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
       estimatedCalories: estimatedCals,
       durationMin: finalDuration,
       linkedEntryId: existing?.linkedEntryId ?? `entry-gym-${selectedDate}`,
+      photoUri,
       updatedAt: new Date().toISOString(),
     };
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    onSaveSession(session);
+    onSaveSession(session, photoBase64);
     setSavedFlag(true);
     setTimeout(() => setSavedFlag(false), 2000);
   };
@@ -691,17 +803,38 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           )}
         </View>
 
-        <TextInput
-          value={aiInput}
-          onChangeText={setAiInput}
-          multiline
-          placeholder={'VD: "Đẩy ngực ngang 60kg 8x3, chạy bộ 30 phút 5km pace 5:30"'}
-          placeholderTextColor={lp.tertiary}
-          style={[
-            styles.aiTextBox,
-            { fontFamily: lp.bodyFont, backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.inputRadius, color: lp.ink },
-          ]}
-        />
+        <View style={{ position: 'relative' }}>
+          <TextInput
+            value={aiInput}
+            onChangeText={setAiInput}
+            multiline
+            placeholder={'VD: "Đẩy ngực ngang 60kg 8x3, chạy bộ 30 phút 5km pace 5:30"'}
+            placeholderTextColor={lp.tertiary}
+            style={[
+              styles.aiTextBox,
+              {
+                fontFamily: lp.bodyFont,
+                backgroundColor: lp.surfaceAlt,
+                borderColor: lp.border,
+                borderRadius: lp.inputRadius,
+                color: lp.ink,
+                paddingRight: aiInput ? 34 : 12,
+              },
+            ]}
+          />
+          {aiInput.length > 0 ? (
+            <Pressable
+              onPress={() => {
+                setAiInput('');
+                setNotice('');
+              }}
+              hitSlop={8}
+              style={styles.clearInputBtn}
+            >
+              <Ionicons name="close-circle" size={18} color={lp.tertiary} />
+            </Pressable>
+          ) : null}
+        </View>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Pressable
@@ -806,6 +939,110 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         </View>
       </GlassCard>
 
+      {/* Workout Photo Picker (replaces default gym icon in FIELD LOG & Day Dossier) */}
+      <LayoutCard contentStyle={{ padding: 12, gap: 10 }} routeColor={lp.accent2}>
+        <View style={styles.photoPickerRow}>
+          <Pressable
+            onPress={() => pickWorkoutPhoto(true)}
+            style={[
+              styles.photoPreviewBox,
+              {
+                borderRadius: lp.innerRadius,
+                backgroundColor: lp.oledBg,
+                borderColor: lp.border,
+              },
+            ]}
+          >
+            {photoUri ? (
+              <EntryVisual
+                entry={{
+                  id: `str-preview-${selectedDate}`,
+                  type: 'workout',
+                  date: selectedDate,
+                  createdAt: new Date().toISOString(),
+                  title: sessionTitle || 'Buổi tập',
+                  photoUri,
+                }}
+                style={styles.photoFill}
+                emojiSize={26}
+              />
+            ) : (
+              <View style={{ alignItems: 'center', gap: 3 }}>
+                <Ionicons name="camera-outline" size={22} color={lp.accent2} />
+                <Text style={{ fontFamily: MONO, fontSize: 8, color: '#D8D6CC' }}>
+                  ẢNH TẬP
+                </Text>
+              </View>
+            )}
+          </Pressable>
+
+          <View style={{ flex: 1, gap: 7 }}>
+            <Text style={[styles.microLbl, { fontFamily: lp.monoFont, color: lp.muted }]}>
+              ẢNH BUỔI TẬP (HIỂN THỊ TRÊN NHẬT KÝ & FIELD LOG)
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+              <Pressable
+                onPress={() => pickWorkoutPhoto(true)}
+                style={[
+                  styles.photoActBtn,
+                  { backgroundColor: lp.accent, borderRadius: lp.chipRadius },
+                ]}
+              >
+                <Ionicons name="camera" size={13} color={lp.onAccent} />
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.onAccent }}>
+                  CHỤP
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => pickWorkoutPhoto(false)}
+                style={[
+                  styles.photoActBtn,
+                  {
+                    backgroundColor: lp.surfaceAlt,
+                    borderWidth: 1,
+                    borderColor: lp.border,
+                    borderRadius: lp.chipRadius,
+                  },
+                ]}
+              >
+                <Ionicons name="images-outline" size={13} color={lp.ink} />
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink }}>
+                  CHỌN ẢNH
+                </Text>
+              </Pressable>
+              {photoUri ? (
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setPhotoUri(undefined);
+                    setPhotoBase64(undefined);
+                  }}
+                  style={[
+                    styles.photoActBtn,
+                    {
+                      backgroundColor: lp.surfaceAlt,
+                      borderWidth: 1,
+                      borderColor: lp.danger,
+                      borderRadius: lp.chipRadius,
+                    },
+                  ]}
+                >
+                  <Ionicons name="trash-outline" size={13} color={lp.danger} />
+                  <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.danger }}>
+                    XÓA
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <Text style={{ fontFamily: lp.bodyFont, fontSize: 10.5, color: lp.tertiary }}>
+              {photoUri
+                ? 'Đã gắn ảnh — lưu buổi tập để đồng bộ lên FIELD LOG & Nhật ký.'
+                : 'Không bắt buộc; khi gắn ảnh sẽ thay cho icon gym mặc định.'}
+            </Text>
+          </View>
+        </View>
+      </LayoutCard>
+
       {/* Floating OLED Rest Timer */}
       <GlassCard variant="dark" radius={20} contentStyle={styles.restCard}>
         <View>
@@ -878,7 +1115,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
 
         return (
           <LayoutCard
-            key={`${ex.exerciseId}-${exIdx}`}
+            key={ex.draftId}
             contentStyle={{ padding: 13, gap: 9 }}
             routeColor={muscle.color}
           >
@@ -1117,13 +1354,14 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
                     />
-                    <TextInput
-                      value={st.rpe ? String(st.rpe) : ''}
+                    <DecimalDraftInput
+                      value={st.rpe}
                       placeholder="-"
                       placeholderTextColor={lp.tertiary}
-                      keyboardType="decimal-pad"
-                      onChangeText={(v) =>
-                        updateSet(exIdx, setIdx, { rpe: Number(v) > 0 ? Math.min(10, Number(v)) : undefined })
+                      onChangeNumber={(v) =>
+                        updateSet(exIdx, setIdx, {
+                          rpe: v ? Math.min(10, v) : undefined,
+                        })
                       }
                       style={[
                         styles.setInput,
@@ -1285,6 +1523,24 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   noticeTxt: { fontFamily: SANS, fontSize: 12, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7 },
+  clearInputBtn: { position: 'absolute', top: 8, right: 8 },
+  photoPickerRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  photoPreviewBox: {
+    width: 78,
+    height: 78,
+    overflow: 'hidden',
+    borderWidth: 1.2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoFill: { width: 78, height: 78 },
+  photoActBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
 
   sessionTitleInput: { fontFamily: DISPLAY, fontSize: 17, color: '#F7F6F0', padding: 0 },
   durBox: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },

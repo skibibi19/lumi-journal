@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -18,6 +19,7 @@ import {
   type LogEntry,
   type MoodType,
   type StrengthSession,
+  type UserSettings,
   type WeeklyWorkoutPlan,
 } from '../types';
 import {
@@ -26,10 +28,13 @@ import {
   getShortWeekday,
   shiftDateKey,
 } from '../lib/dateUtils';
+import { persistPhotoToDocuments } from '../lib/photoHelpers';
 import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { animateLayout } from '../components/AppleMotion';
 import { TapeLabel } from '../components/ArtElements';
 import { StrengthJournalTab } from '../components/StrengthJournalTab';
+import { EntryVisual } from '../components/EntryVisual';
+import { DayOverviewModal } from '../components/DayOverviewModal';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutCard, LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
@@ -42,14 +47,16 @@ interface DiaryScreenProps {
   catalog: ExerciseDef[];
   strengthSessions: StrengthSession[];
   workoutPlan: WeeklyWorkoutPlan;
+  settings: UserSettings;
   apiKey: string;
   initialMode?: 'write' | 'strength';
   autoLoadTodaySplit?: boolean;
-  onSaveDiary: (diary: DiaryEntry) => void;
+  onSaveDiary: (diary: DiaryEntry, photoBase64?: string) => void;
   onDeleteDiary: (id: string) => void;
-  onSaveStrengthSession: (session: StrengthSession) => void;
+  onSaveStrengthSession: (session: StrengthSession, photoBase64?: string) => void;
   onUpdateCatalog: (next: ExerciseDef[]) => void;
   onSaveWorkoutPlan: (plan: WeeklyWorkoutPlan) => void;
+  onEditEntry: (entry: LogEntry) => void;
 }
 
 export const DiaryScreen: React.FC<DiaryScreenProps> = ({
@@ -61,6 +68,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   catalog,
   strengthSessions,
   workoutPlan,
+  settings,
   apiKey,
   initialMode = 'write',
   autoLoadTodaySplit = false,
@@ -69,6 +77,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   onSaveStrengthSession,
   onUpdateCatalog,
   onSaveWorkoutPlan,
+  onEditEntry,
 }) => {
   const { theme } = useTheme();
   const lp = useLayout();
@@ -85,7 +94,10 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   const [highlight, setHighlight] = useState(existing?.highlight ?? '');
   const [mood, setMood] = useState<MoodType>(existing?.mood ?? 'calm');
   const [tag, setTag] = useState(existing?.tag ?? DIARY_TAGS[0]);
+  const [photoUri, setPhotoUri] = useState<string | undefined>(existing?.photoUri);
+  const [photoBase64, setPhotoBase64] = useState<string | undefined>();
   const [savedFlag, setSavedFlag] = useState(false);
+  const [overviewDate, setOverviewDate] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
   const [filterTag, setFilterTag] = useState('Tất cả');
@@ -97,8 +109,55 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
     setHighlight(found?.highlight ?? '');
     setMood(found?.mood ?? 'calm');
     setTag(found?.tag ?? DIARY_TAGS[0]);
+    setPhotoUri(found?.photoUri);
+    setPhotoBase64(undefined);
     setSavedFlag(false);
-  }, [selectedDate, diaries]);
+  }, [selectedDate, existing?.id, existing?.updatedAt]);
+
+  const pickDiaryPhoto = async (fromCamera: boolean) => {
+    Haptics.selectionAsync();
+    if (fromCamera) {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Cần quyền camera', 'Hãy cho phép Vault dùng camera để chụp ảnh nhật ký.');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.72,
+        base64: true,
+      });
+      if (!res.canceled && res.assets[0]) {
+        const persisted = persistPhotoToDocuments(
+          res.assets[0].uri,
+          `diary-${selectedDate}-${Date.now()}`
+        );
+        setPhotoUri(persisted);
+        setPhotoBase64(res.assets[0].base64 ?? undefined);
+      }
+    } else {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Cần quyền thư viện ảnh', 'Hãy cho phép Vault truy cập ảnh trong Cài đặt.');
+        return;
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.72,
+        base64: true,
+      });
+      if (!res.canceled && res.assets[0]) {
+        const persisted = persistPhotoToDocuments(
+          res.assets[0].uri,
+          `diary-${selectedDate}-${Date.now()}`
+        );
+        setPhotoUri(persisted);
+        setPhotoBase64(res.assets[0].base64 ?? undefined);
+      }
+    }
+  };
 
   const weekDays = useMemo(() => {
     const endKey = selectedDate > todayKey ? selectedDate : todayKey;
@@ -112,18 +171,23 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
     .reduce((sum, m) => sum + (m.calories ?? 0), 0);
 
   const handleSave = () => {
-    if (!title.trim() && !content.trim()) return;
+    if (!title.trim() && !content.trim() && !photoUri) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    onSaveDiary({
-      id: existing?.id ?? `diary-${selectedDate}`,
-      date: selectedDate,
-      updatedAt: new Date().toISOString(),
-      title: title.trim() || `Nhật ký ${formatReadableDate(selectedDate)}`,
-      content: content.trim(),
-      highlight: highlight.trim() || undefined,
-      mood,
-      tag,
-    });
+    onSaveDiary(
+      {
+        id: existing?.id ?? `diary-${selectedDate}`,
+        date: selectedDate,
+        updatedAt: new Date().toISOString(),
+        title: title.trim() || `Nhật ký ${formatReadableDate(selectedDate)}`,
+        content: content.trim(),
+        highlight: highlight.trim() || undefined,
+        mood,
+        tag,
+        photoUri,
+      },
+      photoBase64
+    );
+    setPhotoBase64(undefined);
     setSavedFlag(true);
     setTimeout(() => setSavedFlag(false), 1800);
   };
@@ -285,7 +349,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       {/* Editor Card */}
       <LayoutCard contentStyle={styles.cardInner} routeColor={lp.accent}>
         <View style={styles.editorTop}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <TapeLabel
               text={formatReadableDate(selectedDate).toUpperCase()}
               bg={lp.oledBg}
@@ -295,6 +359,25 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
             <Text style={[styles.editorKcal, { fontFamily: lp.monoFont, color: lp.muted }]}>
               {dayCalories.toLocaleString('vi-VN')} KCAL
             </Text>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync();
+                setOverviewDate(selectedDate);
+              }}
+              style={[
+                styles.viewDayBtn,
+                {
+                  backgroundColor: lp.surfaceAlt,
+                  borderColor: lp.border,
+                  borderRadius: lp.chipRadius,
+                },
+              ]}
+            >
+              <Ionicons name="albums-outline" size={12} color={lp.ink} />
+              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink }}>
+                XEM NGÀY
+              </Text>
+            </Pressable>
           </View>
           <View style={{ flexDirection: 'row', gap: 5 }}>
             {(Object.keys(MOOD_META) as MoodType[]).map((m) => (
@@ -344,6 +427,82 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           />
         </View>
 
+        <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.tertiary, marginTop: -4 }}>
+          Mỗi ngày 1 nhật ký duy nhất — chỉnh sửa thêm/bớt bất cứ lúc nào.
+        </Text>
+
+        {/* Diary Photo Picker */}
+        <View style={styles.diaryPhotoRow}>
+          <Pressable
+            onPress={() => pickDiaryPhoto(true)}
+            style={[
+              styles.diaryPhotoBox,
+              {
+                backgroundColor: lp.oledBg,
+                borderColor: lp.border,
+                borderRadius: lp.innerRadius,
+              },
+            ]}
+          >
+            {photoUri ? (
+              <EntryVisual
+                entry={{
+                  id: `diary-preview-${selectedDate}`,
+                  type: 'moment',
+                  date: selectedDate,
+                  createdAt: new Date().toISOString(),
+                  title: title || 'Nhật ký',
+                  photoUri,
+                }}
+                style={styles.diaryPhotoFill}
+                emojiSize={24}
+              />
+            ) : (
+              <Ionicons name="camera-outline" size={20} color={lp.accent2} />
+            )}
+          </Pressable>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.muted }}>
+              ẢNH KỶ NIỆM HÔM NAY
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+              <Pressable
+                onPress={() => pickDiaryPhoto(true)}
+                style={[styles.miniPhotoBtn, { backgroundColor: lp.accent, borderRadius: lp.chipRadius }]}
+              >
+                <Ionicons name="camera" size={12} color={lp.onAccent} />
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.onAccent }}>CHỤP</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => pickDiaryPhoto(false)}
+                style={[
+                  styles.miniPhotoBtn,
+                  { backgroundColor: lp.surfaceAlt, borderWidth: 1, borderColor: lp.border, borderRadius: lp.chipRadius },
+                ]}
+              >
+                <Ionicons name="images-outline" size={12} color={lp.ink} />
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink }}>CHỌN ẢNH</Text>
+              </Pressable>
+              {photoUri ? (
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setPhotoUri(undefined);
+                    setPhotoBase64(undefined);
+                  }}
+                  style={[
+                    styles.miniPhotoBtn,
+                    { backgroundColor: lp.surfaceAlt, borderWidth: 1, borderColor: lp.danger, borderRadius: lp.chipRadius },
+                  ]}
+                >
+                  <Ionicons name="trash-outline" size={12} color={lp.danger} />
+                  <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.danger }}>XÓA</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        </View>
+
         <View style={styles.tagWrap}>
           {DIARY_TAGS.map((t) => {
             const active = tag === t;
@@ -371,7 +530,11 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         >
           <Ionicons name="checkmark" size={18} color={lp.onAccent2} />
           <Text style={[styles.saveBtnText, { fontFamily: lp.monoFont, color: lp.onAccent2 }]}>
-            {savedFlag ? 'SAVED ✓' : lp.id === 'kinfolk' ? 'Lưu trang nhật ký' : 'COMMIT ENTRY'}
+            {savedFlag
+              ? 'ĐÃ LƯU ✓'
+              : existing
+                ? 'CẬP NHẬT NHẬT KÝ'
+                : 'LƯU NHẬT KÝ'}
           </Text>
         </Pressable>
       </LayoutCard>
@@ -427,51 +590,110 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
             </Text>
           </LayoutCard>
         ) : (
-          filteredDiaries.map((d) => (
-            <Pressable
-              key={d.id}
-              onPress={() => {
-                Haptics.selectionAsync();
-                onChangeDate(d.date);
-              }}
-              onLongPress={() => {
-                Alert.alert('Xóa bài nhật ký?', `"${d.title}" sẽ bị xóa.`, [
-                  { text: 'Hủy', style: 'cancel' },
-                  {
-                    text: 'Xóa',
-                    style: 'destructive',
-                    onPress: () => onDeleteDiary(d.id),
-                  },
-                ]);
-              }}
-            >
-              <LayoutCard contentStyle={{ padding: 14, gap: 6 }} routeColor={lp.accent3}>
-                <View style={styles.archiveTop}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={[styles.archiveDate, { fontFamily: lp.monoFont, color: lp.muted }]}>
-                      {formatReadableDate(d.date)}
-                    </Text>
-                    <View style={[styles.archiveTag, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.chipRadius }]}>
-                      <Text style={[styles.archiveTagText, { fontFamily: lp.monoFont, color: lp.onAccent2 }]}>{d.tag}</Text>
+          filteredDiaries.map((d) => {
+            const mealCount = entries.filter((e) => e.date === d.date && e.type === 'meal').length;
+            const hasWorkout =
+              strengthSessions.some((s) => s.date === d.date) ||
+              entries.some((e) => e.date === d.date && e.type === 'workout');
+            return (
+              <Pressable
+                key={d.id}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  setOverviewDate(d.date);
+                }}
+                onLongPress={() => {
+                  Alert.alert('Xóa bài nhật ký?', `"${d.title}" sẽ bị xóa.`, [
+                    { text: 'Hủy', style: 'cancel' },
+                    {
+                      text: 'Xóa',
+                      style: 'destructive',
+                      onPress: () => onDeleteDiary(d.id),
+                    },
+                  ]);
+                }}
+              >
+                <LayoutCard contentStyle={{ padding: 14, gap: 6 }} routeColor={lp.accent3}>
+                  <View style={styles.archiveTop}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap', flex: 1 }}>
+                      <Text style={[styles.archiveDate, { fontFamily: lp.monoFont, color: lp.muted }]}>
+                        {formatReadableDate(d.date)}
+                      </Text>
+                      <View style={[styles.archiveTag, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.chipRadius }]}>
+                        <Text style={[styles.archiveTagText, { fontFamily: lp.monoFont, color: lp.onAccent2 }]}>{d.tag}</Text>
+                      </View>
+                      <Text style={{ fontSize: 14 }}>{MOOD_META[d.mood].emoji}</Text>
                     </View>
-                    <Text style={{ fontSize: 14 }}>{MOOD_META[d.mood].emoji}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      {(mealCount > 0 || hasWorkout) && (
+                        <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.muted }}>
+                          {mealCount > 0 ? `🍽${mealCount}` : ''}
+                          {mealCount > 0 && hasWorkout ? ' ' : ''}
+                          {hasWorkout ? '🏋️' : ''}
+                        </Text>
+                      )}
+                      <Ionicons name="chevron-forward" size={14} color={lp.tertiary} />
+                    </View>
                   </View>
-                </View>
-                <Text style={[styles.archiveTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>{d.title}</Text>
-                <Text style={[styles.archiveBody, { fontFamily: lp.bodyFont, color: lp.muted }]} numberOfLines={3}>
-                  {d.content}
-                </Text>
-                {d.highlight ? (
-                  <Text style={[styles.archiveHighlight, { fontFamily: lp.monoFont, color: lp.accent3 }]}>✦ {d.highlight}</Text>
-                ) : null}
-              </LayoutCard>
-            </Pressable>
-          ))
+
+                  <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                    {d.photoUri ? (
+                      <EntryVisual
+                        entry={{
+                          id: `arch-${d.id}`,
+                          type: 'moment',
+                          date: d.date,
+                          createdAt: d.updatedAt,
+                          title: d.title,
+                          photoUri: d.photoUri,
+                        }}
+                        style={{ width: 54, height: 54, borderRadius: Math.max(8, lp.innerRadius - 4) }}
+                        emojiSize={24}
+                      />
+                    ) : null}
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={[styles.archiveTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>{d.title}</Text>
+                      <Text style={[styles.archiveBody, { fontFamily: lp.bodyFont, color: lp.muted }]} numberOfLines={2}>
+                        {d.content}
+                      </Text>
+                    </View>
+                  </View>
+                  {d.highlight ? (
+                    <Text style={[styles.archiveHighlight, { fontFamily: lp.monoFont, color: lp.accent3 }]}>✦ {d.highlight}</Text>
+                  ) : null}
+                </LayoutCard>
+              </Pressable>
+            );
+          })
         )}
       </View>
         </>
       )}
       </LayoutPaperShell>
+
+      <DayOverviewModal
+        visible={overviewDate !== null}
+        dateKey={overviewDate}
+        diary={overviewDate ? diaries.find((d) => d.date === overviewDate) : undefined}
+        entries={entries}
+        strengthSession={
+          overviewDate ? strengthSessions.find((s) => s.date === overviewDate) : undefined
+        }
+        catalog={catalog}
+        settings={settings}
+        onClose={() => setOverviewDate(null)}
+        onEditDiary={(dk) => {
+          onChangeDate(dk);
+          animateLayout();
+          setMode('write');
+        }}
+        onOpenStrength={(dk) => {
+          onChangeDate(dk);
+          animateLayout();
+          setMode('strength');
+        }}
+        onEditEntry={onEditEntry}
+      />
     </ScrollView>
   );
 };
@@ -661,4 +883,29 @@ const styles = StyleSheet.create({
   archiveTitle: { fontFamily: DISPLAY, fontSize: 16, fontWeight: '800', color: COLORS.ink },
   archiveBody: { fontSize: 13.5, color: COLORS.inkSecondary, lineHeight: 19 },
   archiveHighlight: { fontFamily: MONO, fontSize: 11.5, fontWeight: '700', color: COLORS.cobalt },
+  viewDayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  diaryPhotoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  diaryPhotoBox: {
+    width: 64,
+    height: 64,
+    overflow: 'hidden',
+    borderWidth: 1.2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  diaryPhotoFill: { width: 64, height: 64 },
+  miniPhotoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
 });

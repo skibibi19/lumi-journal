@@ -144,6 +144,7 @@ function fromDbDiary(row: Record<string, unknown>): DiaryEntry {
     mood: (row.mood as DiaryEntry['mood']) ?? 'calm',
     tag: String(row.tag ?? 'Hằng ngày'),
     highlight: row.highlight ? String(row.highlight) : undefined,
+    photoUri: row.photo_url ? String(row.photo_url) : undefined,
   };
 }
 
@@ -184,6 +185,7 @@ function fromDbStrength(row: Record<string, unknown>): StrengthSession {
     estimatedCalories: Number(row.estimated_calories ?? 0),
     durationMin: Number(row.duration_min ?? 45),
     linkedEntryId: row.linked_entry_id ? String(row.linked_entry_id) : undefined,
+    photoUri: row.photo_url ? String(row.photo_url) : undefined,
     updatedAt: String(row.updated_at ?? new Date().toISOString()),
   };
 }
@@ -371,10 +373,30 @@ export const cloudSync = {
     await supabase.from('log_entries').delete().eq('id', id).eq('user_id', userId);
   },
 
-  upsertDiary: async (userId: string, diary: DiaryEntry) => {
+  upsertDiary: async (
+    userId: string,
+    diary: DiaryEntry,
+    photoBase64?: string
+  ): Promise<{ diary: DiaryEntry; photoUploaded: boolean }> => {
     const supabase = await getSupabaseClient();
-    if (!supabase) return;
-    await supabase.from('diary_entries').upsert(
+    if (!supabase) {
+      return {
+        diary,
+        photoUploaded: !diary.photoUri || /^https?:\/\//i.test(diary.photoUri),
+      };
+    }
+
+    const upRes = await uploadPhotoWithRetry(
+      userId,
+      `diary-${diary.date}`,
+      diary.photoUri,
+      photoBase64
+    );
+    const permanentUrl =
+      upRes.url ??
+      (diary.photoUri && /^https?:\/\//i.test(diary.photoUri) ? diary.photoUri : undefined);
+
+    const { error } = await supabase.from('diary_entries').upsert(
       {
         id: diary.id,
         user_id: userId,
@@ -385,9 +407,16 @@ export const cloudSync = {
         mood: diary.mood,
         tag: diary.tag,
         highlight: diary.highlight ?? null,
+        photo_url: diary.photoUri ? permanentUrl ?? null : null,
       },
       { onConflict: 'user_id,date' }
     );
+    if (error) throw new Error(error.message);
+
+    const updatedDiary: DiaryEntry = permanentUrl
+      ? { ...diary, photoUri: permanentUrl }
+      : diary;
+    return { diary: updatedDiary, photoUploaded: upRes.uploaded };
   },
 
   deleteDiary: async (userId: string, id: string) => {
@@ -434,10 +463,32 @@ export const cloudSync = {
     );
   },
 
-  upsertStrengthSession: async (userId: string, session: StrengthSession) => {
+  upsertStrengthSession: async (
+    userId: string,
+    session: StrengthSession,
+    photoBase64?: string
+  ): Promise<{ session: StrengthSession; photoUploaded: boolean }> => {
     const supabase = await getSupabaseClient();
-    if (!supabase) return;
-    await supabase.from('strength_sessions').upsert(
+    if (!supabase) {
+      return {
+        session,
+        photoUploaded: !session.photoUri || /^https?:\/\//i.test(session.photoUri),
+      };
+    }
+
+    const upRes = await uploadPhotoWithRetry(
+      userId,
+      `strength-${session.date}`,
+      session.photoUri,
+      photoBase64
+    );
+    const permanentUrl =
+      upRes.url ??
+      (session.photoUri && /^https?:\/\//i.test(session.photoUri)
+        ? session.photoUri
+        : undefined);
+
+    const { error } = await supabase.from('strength_sessions').upsert(
       {
         id: session.id,
         user_id: userId,
@@ -449,10 +500,17 @@ export const cloudSync = {
         estimated_calories: Math.round(session.estimatedCalories),
         duration_min: Math.round(session.durationMin),
         linked_entry_id: session.linkedEntryId ?? null,
+        photo_url: session.photoUri ? permanentUrl ?? null : null,
         updated_at: session.updatedAt,
       },
       { onConflict: 'id' }
     );
+    if (error) throw new Error(error.message);
+
+    const updatedSession: StrengthSession = permanentUrl
+      ? { ...session, photoUri: permanentUrl }
+      : session;
+    return { session: updatedSession, photoUploaded: upRes.uploaded };
   },
 
   deleteStrengthSession: async (userId: string, id: string) => {
@@ -545,9 +603,16 @@ export const cloudSync = {
       weights?: DailyWeightMap;
       settings: UserSettings;
     }
-  ): Promise<{ updatedEntries: LogEntry[]; failedPhotos: number }> => {
+  ): Promise<{
+    updatedEntries: LogEntry[];
+    updatedDiaries: DiaryEntry[];
+    updatedStrengthSessions: StrengthSession[];
+    failedPhotos: number;
+  }> => {
     await cloudSync.upsertProfile(userId, payload.settings);
     const updatedEntries: LogEntry[] = [];
+    const updatedDiaries: DiaryEntry[] = [];
+    const updatedStrengthSessions: StrengthSession[] = [];
     let failedPhotos = 0;
     for (const e of payload.entries) {
       const res = await cloudSync.upsertEntry(userId, e);
@@ -555,7 +620,9 @@ export const cloudSync = {
       if (!res.photoUploaded) failedPhotos++;
     }
     for (const d of payload.diaries) {
-      await cloudSync.upsertDiary(userId, d);
+      const res = await cloudSync.upsertDiary(userId, d);
+      updatedDiaries.push(res.diary);
+      if (!res.photoUploaded) failedPhotos++;
     }
     for (const c of payload.chats) {
       await cloudSync.insertChat(userId, c);
@@ -572,7 +639,9 @@ export const cloudSync = {
     }
     if (payload.strengthSessions) {
       for (const ss of payload.strengthSessions) {
-        await cloudSync.upsertStrengthSession(userId, ss);
+        const res = await cloudSync.upsertStrengthSession(userId, ss);
+        updatedStrengthSessions.push(res.session);
+        if (!res.photoUploaded) failedPhotos++;
       }
     }
     if (payload.workoutPlan) {
@@ -583,7 +652,7 @@ export const cloudSync = {
         await cloudSync.upsertDailyWeight(userId, date, w);
       }
     }
-    return { updatedEntries, failedPhotos };
+    return { updatedEntries, updatedDiaries, updatedStrengthSessions, failedPhotos };
   },
 
   deleteMyAccount: async () => {

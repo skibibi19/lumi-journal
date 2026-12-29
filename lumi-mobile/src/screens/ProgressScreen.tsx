@@ -294,7 +294,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   const handlePickStepsScreenshot = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Cần quyền thư viện ảnh', 'Cho phép Lumi đọc ảnh màn hình Garmin nhé.');
+      Alert.alert('Cần quyền thư viện ảnh', 'Cho phép Vault đọc ảnh màn hình Garmin nhé.');
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({

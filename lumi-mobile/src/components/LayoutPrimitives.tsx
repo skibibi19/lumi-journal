@@ -91,7 +91,7 @@ export const LayoutScreenHeader: React.FC<LayoutScreenHeaderProps> = ({
   }
 
   if (lp.id === 'transit') {
-    const barColor = accentColor ?? lp.routeAccent ?? '#16A34A';
+    const barColor = accentColor ?? lp.routeAccent ?? '#12803B';
     return (
       <View style={[styles.rowHeader, { paddingLeft: 2 }]}>
         <View style={[styles.transitPillBar, { backgroundColor: barColor }]} />
@@ -258,7 +258,7 @@ export const LayoutCard: React.FC<LayoutCardProps> = ({
         <View
           style={{
             width: 4,
-            backgroundColor: routeColor ?? lp.routeAccent ?? '#16A34A',
+            backgroundColor: routeColor ?? lp.routeAccent ?? '#12803B',
           }}
         />
         <View style={[{ flex: 1 }, contentStyle]}>{children}</View>

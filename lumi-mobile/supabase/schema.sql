@@ -122,6 +122,7 @@ create table if not exists public.diary_entries (
   mood text not null default 'calm',
   tag text not null default 'Hằng ngày',
   highlight text,
+  photo_url text,
   unique (user_id, date)
 );
 
@@ -361,6 +362,7 @@ create table if not exists public.strength_sessions (
   estimated_calories integer not null default 0,
   duration_min integer not null default 45,
   linked_entry_id text,
+  photo_url text,
   updated_at timestamptz not null default now()
 );
 

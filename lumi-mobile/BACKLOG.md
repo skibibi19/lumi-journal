@@ -2,13 +2,28 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v2.3.1** (`Vault-v2.3.1-unsigned.ipa`, `buildNumber: 9`).
+> Phiên bản hiện tại: **v2.3.2** (`Vault-v2.3.2-unsigned.ipa`, `buildNumber: 10`).
 
 ## Bugs cần sửa
+- [x] **Strength Log / AI Dictate & `REC VOICE` lần 2 bị kẹt load:** Đã sửa triệt để: thêm `AbortController` timeout (`22s` text, `32s` audio, `12s` model list) trong `aiService.ts`, ưu tiên non-lite `flash` khi có `audioBase64` (`preferNonLite: true`), thêm failover khi model trả lỗi `400` audio/mime, thêm `voiceBusyRef` chống double-tap, reset `AVAudioSession` (`allowsRecording: false`) trong `finally`, xóa file `.m4a` tạm cũ sau khi đọc, kiểm tra `file.exists && base64.length > 200`, truyền `RecordingPresets.HIGH_QUALITY` khi `prepareToRecordAsync()`, gắn `draftId` duy nhất cho từng `DraftExercise` (hết xung đột state sau khi xóa & dictate lại), thêm nút xóa nhanh `×` ở ô `aiInput`.
+- [x] **Round 1 QA — `DayOverviewModal` sai field `targets.totalCalorieGoal`:** Đã đổi sang `targets.effectiveCalories` từ `computeDailyTargets`.
+- [x] **Round 1 QA — Sync offline/online mất ảnh Nhật ký & Tập tạ:** `syncPendingAndPull`, `retryPendingLocalPhotos`, `pushAllToCloud` và `remotePhotoKey` (`Image.prefetch`) trước đây chỉ xử lý `log_entries`, bỏ sót `diary_entries.photoUri` và `strength_sessions.photoUri`. Đã mở rộng đầy đủ 3 bảng & giữ lại ảnh local nếu cloud chưa có URL.
+- [x] **Round 1 QA — Nhãn thương hiệu cũ `"Lumi"` & fallback màu `#16A34A`:** Đã đổi toàn bộ chuỗi hiển thị user (`CaptureModal`, `StrengthJournalTab`, `ProgressScreen`, `SettingsScreen`, system prompt `aiService.ts`) sang **`Vault`**, và cập nhật fallback `#16A34A → #12803B` trong `LayoutPrimitives.tsx`.
+- [x] **Round 1 QA — `RPE` & `isCardio` edge case:** Đổi ô `RPE` sang `DecimalDraftInput` để giữ nguyên dấu chấm khi nhập `7.5`; sửa kiểm tra `hasMeaningfulCardio` trong `parseStrengthWithAI` để `"cardio": {}` rỗng không biến bài tập tạ thành Cardio.
+- [x] **Round 2 QA — `parseStrengthLocally` lỗi nghiêm trọng với `"chạy 5 km, pace 5:30, hr 150, 340 kcal"`:**
+  1. `CARDIO_HINT_RE` thiếu chữ `"chạy"` đứng riêng (không kèm `"bộ"`).
+  2. Regex cân nặng `/(?:kg|kí|ký|k)/i` thiếu `\b`, khiến `"5 km"` bị nhận thành **`5 kg`** và `"340 kcal"` thành **`340 kg`**, đồng thời `"hr 150"` bị ghép nhầm thành `Barbell Hip Thrust`!
+  3. Đã gộp các mảnh thông số cardio phân cách bằng dấu phẩy vào đúng bài cardio liền trước (`PURE_CARDIO_METRIC_CHUNK_RE`).
+- [x] **Round 2 QA — `parseStrengthLocally` cắt nhầm dấu phẩy thập phân tiếng Việt (`"squat 82,5kg"`, `"chạy bộ 5,2km"`):** Đổi bộ tách từ `/[\n,;]+/` sang `/[\n;]+|(?<!\d),|,(?!\d)/g` để bảo toàn hoàn toàn số thập phân có dấu phẩy kiểu Việt Nam.
 - [x] **CaptureModal / AI nhận diện ảnh:** Reset tên món ăn cũ khi chụp/chọn ảnh mới và luôn cập nhật theo kết quả AI mới ở chế độ nhận diện hình ảnh.
 - [x] **MomentsScreen / Instant Stack gesture:** Animation **vuốt ngang lúc xem ảnh bị dính với vuốt dọc xuống (ScrollView)** gây khựng — đã khóa `scrollEnabled={!stackDragging}` và ưu tiên capture gesture ngang (`onMoveShouldSetPanResponderCapture`).
 
 ## Tính năng / Cải tiến muốn thêm
+- [x] **Unified Day Dossier + Chụp/Chọn ảnh cho Nhật ký viết & Tập tạ (v2.3.2):**
+  - Thêm nút **Chụp ảnh / Chọn ảnh / Xóa ảnh** ngay trong **`JRN → VIẾT`** (`DiaryEntry.photoUri` + DB `diary_entries.photo_url` + bucket `lumi-photos`).
+  - Thêm nút **Chụp ảnh / Chọn ảnh / Xóa ảnh** ngay trong **`JRN → TẬP TẠ`** (`StrengthSession.photoUri` + DB `strength_sessions.photo_url` + đồng bộ thẳng sang `FIELD LOG` để hiển thị ảnh buổi tập thật thay vì ép icon gym mặc định).
+  - **Cửa sổ Tổng quan Ngày (`DayOverviewModal`):** hỗ trợ cả 7 kiến trúc UI (`#1`–`#7` + giấy cuộn `#7 Receipt`), mở khi chạm vào bất kỳ ngày nào trong `ARCHIVE` hoặc nút `XEM NGÀY` — hiển thị **KPI Nạp / Đốt / Mục tiêu / P·C·F**, **Nhật ký viết + Ảnh nhật ký + nút `CHỈNH SỬA`**, **Món đã ăn kèm ảnh vuông & macro (chạm để sửa)**, **Tập tạ/Cardio kèm ảnh buổi tập, Volume & PR + nút `MỞ TẬP TẠ`**, **Khoảnh khắc khác**.
+  - **Mỗi ngày 1 nhật ký duy nhất, chỉnh sửa thoải mái:** `id = diary-${date}` + `UNIQUE (user_id, date)`, nút tự chuyển `LƯU NHẬT KÝ` / `CẬP NHẬT NHẬT KÝ`.
 - [x] **Auth:** Hiển thị thẻ xác nhận rõ ràng khi tạo tài khoản thành công (kèm email + hướng dẫn xác minh/đăng nhập).
 - [x] **Macro / Calo:** Tự động chia mục tiêu **P / C / F** theo **phần trăm (%)** từ tổng calo hằng ngày + 4 preset nhanh.
 - [x] **CH Play — Account Deletion:** Thêm nút **Xóa tài khoản & toàn bộ dữ liệu** trong Cài đặt + RPC bảo mật `public.delete_my_account()` trên Supabase.
@@ -72,3 +87,8 @@
   - **Tăng tương phản toàn bộ 7 kiến trúc (`#1`–`#7`) đạt chuẩn WCAG AA (`>= 4.71:1` ở mọi cặp nút/nhấn, `>= 16:1` cho chữ chính):** làm đậm viền & đổ bóng `GlassCard`, tăng độ rực ambient mesh (`0.30–0.36`), chỉnh nền `#F0EADE` cho Kinfolk / `#DCE5E0` cho Transit / `#0F1412` bàn tối cho Receipt giấy trắng `#FFFFFF`, đổi `#16A34A → #12803B` (Transit `5.03:1`) và `#E63946 → #CC2434` (Darkroom `5.43:1`).
   - **Fix `computeAdaptiveTDEE`** (`spanDays >= 13` cho 14 ngày liên tiếp đạt `confidence: 'high'`), fix icon trắng trên nền vàng ở `CaptureModal` (`camIconBox` dùng `lp.accent2`/`lp.onAccent2`), đồng bộ lightbox `MomentsScreen` theo `lp.*`, fix `remotePhotoKey` cho `Image.prefetch`.
   - **Hotfix Cardio inputs trong `JRN → TẬP TẠ`:** tách riêng UI thông số cardio (`Thời gian`, `Cự ly`, `Pace`, `HR TB`, `Calo đốt`, `Đánh dấu xong`) + `DecimalDraftInput` giữ nguyên dấu chấm khi nhập số thập phân + cập nhật AI parser (`parseStrengthLocally` / `parseStrengthWithAI`) + đồng bộ `FIELD LOG` (`RUN/SWIM/RIDE` khi thuần cardio, tổng hợp tạ + cardio khi buổi hỗn hợp).
+- `2026-12-30` — **v2.3.2** (Run #13, `buildNumber: 10`) — **Unified Day Dossier + Ảnh Nhật ký & Tập tạ + Fix AI Dictate/Voice lần 2 + 3 vòng QA thực tế:**
+  - Migration DB trực tiếp trên Supabase: thêm cột `photo_url` cho `public.diary_entries` & `public.strength_sessions` (`cloudSync`, `storage`, `syncPendingAndPull`, `retryPendingLocalPhotos`, `pushAllToCloud`, `Image.prefetch`).
+  - Tạo **`DayOverviewModal.tsx`** ("cửa sổ 1 chạm" cho mọi ngày trong `ARCHIVE` hoặc nút `XEM NGÀY`), thêm chụp/chọn/xóa ảnh trong **`JRN → VIẾT`** & **`JRN → TẬP TẠ`** (thay icon gym mặc định trên `FIELD LOG` khi có ảnh thật), giữ nguyên cơ chế 1 nhật ký/ngày có thể chỉnh sửa thoải mái.
+  - Sửa triệt để lỗi **`REC VOICE` / AI Dictate lần 2 bị treo load** (`AbortController` timeout, ưu tiên non-lite `flash` cho audio, `voiceBusyRef`, `AVAudioSession` release, dọn file `.m4a` cũ, `draftId` riêng chống đụng state, nút `×` xóa nhanh).
+  - **3 vòng QA người dùng thật (`14/14` unit + WCAG AA tests, `13/13` ảnh Supabase HTTP `200`, `tsc --noEmit` = `0`, web + iOS Hermes bundle = `0`):** sửa thêm lỗi `totalCalorieGoal` → `effectiveCalories`, lỗi đồng bộ offline/online cho ảnh nhật ký/tập tạ, lỗi `parseStrengthLocally` hiểu nhầm `"5 km"`/`"340 kcal"` thành `kg` và cắt nhầm dấu phẩy thập phân Việt (`"82,5kg"`, `"5,2km"`), lỗi `"cardio": {}`, đổi `RPE` sang `DecimalDraftInput`, và dọn nốt chữ `"Lumi"` cũ sang `"Vault"`.

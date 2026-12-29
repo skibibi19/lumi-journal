@@ -170,7 +170,7 @@ function LumiApp() {
         if (user) {
           setUserId(user.id);
           setUserEmail(user.email ?? null);
-          syncPendingAndPull(user.id, e).catch(() => {});
+          syncPendingAndPull(user.id, e, d, str).catch(() => {});
           maybeAutoDailyBackup();
         }
       } finally {
@@ -200,10 +200,13 @@ function LumiApp() {
     return () => sub.remove();
   }, [userId]);
 
-  // Warm native RCTImage cache whenever any entry's HTTPS photo URL appears or updates
-  const remotePhotoKey = entries
-    .map((e) => (e.photoUri && /^https?:\/\//i.test(e.photoUri) ? e.photoUri : ''))
-    .filter(Boolean)
+  // Warm native RCTImage cache whenever any entry / diary / strength HTTPS photo URL appears or updates
+  const remotePhotoKey = [
+    ...entries.map((e) => e.photoUri),
+    ...diaries.map((d) => d.photoUri),
+    ...strengthSessions.map((s) => s.photoUri),
+  ]
+    .filter((u): u is string => Boolean(u && /^https?:\/\//i.test(u)))
     .join('|');
   useEffect(() => {
     if (!remotePhotoKey) return;
@@ -217,29 +220,85 @@ function LumiApp() {
     entriesRef.current = entries;
   }, [entries]);
 
+  const diariesRef = React.useRef<DiaryEntry[]>(diaries);
+  useEffect(() => {
+    diariesRef.current = diaries;
+  }, [diaries]);
+
+  const strengthRef = React.useRef<StrengthSession[]>(strengthSessions);
+  useEffect(() => {
+    strengthRef.current = strengthSessions;
+  }, [strengthSessions]);
+
   const retryPendingLocalPhotos = async (uid: string) => {
     const current = entriesRef.current;
     const pending = current.filter(
       (e) => e.photoUri && !/^https?:\/\//i.test(e.photoUri)
     );
-    if (pending.length === 0) return;
-
-    let changed = false;
-    let working = [...current];
-    for (const item of pending) {
-      try {
-        const res = await cloudSync.upsertEntry(uid, item);
-        if (res.entry.photoUri !== item.photoUri) {
-          working = working.map((p) => (p.id === res.entry.id ? res.entry : p));
-          changed = true;
+    if (pending.length > 0) {
+      let changed = false;
+      let working = [...current];
+      for (const item of pending) {
+        try {
+          const res = await cloudSync.upsertEntry(uid, item);
+          if (res.entry.photoUri !== item.photoUri) {
+            working = working.map((p) => (p.id === res.entry.id ? res.entry : p));
+            changed = true;
+          }
+        } catch {
+          // retry on next resume
         }
-      } catch {
-        // retry on next resume
+      }
+      if (changed) {
+        setEntries(working);
+        await storage.saveEntries(working);
       }
     }
-    if (changed) {
-      setEntries(working);
-      await storage.saveEntries(working);
+
+    const pendingDiaries = diariesRef.current.filter(
+      (d) => d.photoUri && !/^https?:\/\//i.test(d.photoUri)
+    );
+    if (pendingDiaries.length > 0) {
+      let dChanged = false;
+      let dWork = [...diariesRef.current];
+      for (const d of pendingDiaries) {
+        try {
+          const res = await cloudSync.upsertDiary(uid, d);
+          if (res.diary.photoUri !== d.photoUri) {
+            dWork = dWork.map((x) => (x.id === res.diary.id ? res.diary : x));
+            dChanged = true;
+          }
+        } catch {
+          // retry on next resume
+        }
+      }
+      if (dChanged) {
+        setDiaries(dWork);
+        await storage.saveDiaries(dWork);
+      }
+    }
+
+    const pendingStrength = strengthRef.current.filter(
+      (s) => s.photoUri && !/^https?:\/\//i.test(s.photoUri)
+    );
+    if (pendingStrength.length > 0) {
+      let sChanged = false;
+      let sWork = [...strengthRef.current];
+      for (const s of pendingStrength) {
+        try {
+          const res = await cloudSync.upsertStrengthSession(uid, s);
+          if (res.session.photoUri !== s.photoUri) {
+            sWork = sWork.map((x) => (x.id === res.session.id ? res.session : x));
+            sChanged = true;
+          }
+        } catch {
+          // retry on next resume
+        }
+      }
+      if (sChanged) {
+        setStrengthSessions(sWork);
+        await storage.saveStrengthSessions(sWork);
+      }
     }
   };
 
@@ -256,8 +315,13 @@ function LumiApp() {
     }
   };
 
-  const syncPendingAndPull = async (uid: string, localEntries: LogEntry[]) => {
-    // 1. Push any local entries whose photo hasn't reached Supabase yet
+  const syncPendingAndPull = async (
+    uid: string,
+    localEntries: LogEntry[],
+    localDiaries: DiaryEntry[] = [],
+    localStrength: StrengthSession[] = []
+  ) => {
+    // 1. Push any local entries, diaries, and strength sessions whose photo hasn't reached Supabase yet
     const localMap = new Map(localEntries.map((e) => [e.id, e]));
     for (const item of localEntries) {
       if (item.photoUri && !/^https?:\/\//i.test(item.photoUri)) {
@@ -269,15 +333,41 @@ function LumiApp() {
         }
       }
     }
+    const localDiaryMap = new Map(localDiaries.map((d) => [d.date, d]));
+    for (const d of localDiaries) {
+      if (d.photoUri && !/^https?:\/\//i.test(d.photoUri)) {
+        try {
+          const res = await cloudSync.upsertDiary(uid, d);
+          localDiaryMap.set(res.diary.date, res.diary);
+        } catch {
+          // keep local copy safe
+        }
+      }
+    }
+    const localStrMap = new Map(localStrength.map((s) => [s.id, s]));
+    for (const s of localStrength) {
+      if (s.photoUri && !/^https?:\/\//i.test(s.photoUri)) {
+        try {
+          const res = await cloudSync.upsertStrengthSession(uid, s);
+          localStrMap.set(res.session.id, res.session);
+        } catch {
+          // keep local copy safe
+        }
+      }
+    }
     // 2. Fetch remote truth so expired local file:// URIs get replaced by https://
     const remote = await cloudSync.fetchAll(uid);
     if (remote.entries.length > 0) {
       const mergedMap = new Map<string, LogEntry>();
       for (const r of remote.entries) mergedMap.set(r.id, r);
-      // Preserve any local-only entry whose upload hasn't completed yet
+      // Preserve any local-only entry or pending photo whose upload hasn't completed yet
       for (const [id, loc] of localMap.entries()) {
-        if (!mergedMap.has(id) && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri)) {
-          mergedMap.set(id, loc);
+        const rem = mergedMap.get(id);
+        if (
+          (!rem && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri)) ||
+          (rem && !rem.photoUri && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri))
+        ) {
+          mergedMap.set(id, rem ? { ...rem, photoUri: loc.photoUri } : loc);
         }
       }
       const merged = Array.from(mergedMap.values()).sort((a, b) =>
@@ -287,8 +377,22 @@ function LumiApp() {
       await storage.saveEntries(merged);
     }
     if (remote.diaries.length > 0) {
-      setDiaries(remote.diaries);
-      await storage.saveDiaries(remote.diaries);
+      const dMap = new Map<string, DiaryEntry>();
+      for (const r of remote.diaries) dMap.set(r.date, r);
+      for (const [dateKey, loc] of localDiaryMap.entries()) {
+        const rem = dMap.get(dateKey);
+        if (
+          (!rem && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri)) ||
+          (rem && !rem.photoUri && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri))
+        ) {
+          dMap.set(dateKey, rem ? { ...rem, photoUri: loc.photoUri } : loc);
+        }
+      }
+      const mergedDiaries = Array.from(dMap.values()).sort((a, b) =>
+        b.date.localeCompare(a.date)
+      );
+      setDiaries(mergedDiaries);
+      await storage.saveDiaries(mergedDiaries);
     }
     if (remote.chats.length > 0) {
       setChats(remote.chats);
@@ -304,8 +408,22 @@ function LumiApp() {
       await storage.saveExerciseCatalog(mergedCat);
     }
     if (remote.strengthSessions && remote.strengthSessions.length > 0) {
-      setStrengthSessions(remote.strengthSessions);
-      await storage.saveStrengthSessions(remote.strengthSessions);
+      const sMap = new Map<string, StrengthSession>();
+      for (const r of remote.strengthSessions) sMap.set(r.id, r);
+      for (const [id, loc] of localStrMap.entries()) {
+        const rem = sMap.get(id);
+        if (
+          (!rem && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri)) ||
+          (rem && !rem.photoUri && loc.photoUri && !/^https?:\/\//i.test(loc.photoUri))
+        ) {
+          sMap.set(id, rem ? { ...rem, photoUri: loc.photoUri } : loc);
+        }
+      }
+      const mergedStrength = Array.from(sMap.values()).sort((a, b) =>
+        b.date.localeCompare(a.date)
+      );
+      setStrengthSessions(mergedStrength);
+      await storage.saveStrengthSessions(mergedStrength);
     }
     if (remote.workoutPlan) {
       setWorkoutPlan(remote.workoutPlan);
@@ -394,20 +512,46 @@ function LumiApp() {
     if (userId) cloudSync.upsertWorkoutPlan(userId, plan).catch(() => {});
   };
 
-  const handleSaveStrengthSession = async (session: StrengthSession) => {
+  const handleSaveStrengthSession = async (
+    session: StrengthSession,
+    photoBase64?: string
+  ) => {
     const nextSessions = [
       session,
-      ...strengthSessions.filter((s) => s.id !== session.id),
+      ...strengthRef.current.filter((s) => s.id !== session.id),
     ].sort((a, b) => b.date.localeCompare(a.date));
     setStrengthSessions(nextSessions);
     await storage.saveStrengthSessions(nextSessions);
-    if (userId) cloudSync.upsertStrengthSession(userId, session).catch(() => {});
+
+    let effectiveSession: StrengthSession = session;
+    if (userId) {
+      try {
+        const res = await cloudSync.upsertStrengthSession(userId, session, photoBase64);
+        effectiveSession = res.session;
+        if (res.session.photoUri !== session.photoUri) {
+          const syncedList = [
+            res.session,
+            ...strengthRef.current.filter((s) => s.id !== res.session.id),
+          ].sort((a, b) => b.date.localeCompare(a.date));
+          setStrengthSessions(syncedList);
+          await storage.saveStrengthSessions(syncedList);
+        }
+        if (!res.photoUploaded && session.photoUri) {
+          Alert.alert(
+            'Ảnh buổi tập đã lưu trên máy',
+            'Mạng yếu nên chưa tải ảnh lên Cloud được. Vault sẽ tự upload lại lần sau.'
+          );
+        }
+      } catch {
+        // keep local session & photo safe
+      }
+    }
 
     // 2-way link to FIELD LOG & daily burn-adjusted calories/macros!
-    const linkedId = session.linkedEntryId ?? `entry-gym-${session.date}`;
-    const existingEntry = entries.find((e) => e.id === linkedId);
-    const cardioItems = session.exercises.filter((ex) => Boolean(ex.cardio));
-    const strengthItems = session.exercises.filter((ex) => !ex.cardio);
+    const linkedId = effectiveSession.linkedEntryId ?? `entry-gym-${effectiveSession.date}`;
+    const existingEntry = entriesRef.current.find((e) => e.id === linkedId);
+    const cardioItems = effectiveSession.exercises.filter((ex) => Boolean(ex.cardio));
+    const strengthItems = effectiveSession.exercises.filter((ex) => !ex.cardio);
     const totalCardioKm = Number(
       cardioItems
         .reduce((sum, ex) => sum + (ex.cardio?.distanceKm ?? 0), 0)
@@ -435,34 +579,39 @@ function LumiApp() {
         ? '⚡'
         : '🏋️';
     const note = pureCardio
-      ? `${cardioItems.length} bài cardio${totalCardioKm > 0 ? ` · ${totalCardioKm} km` : ''} · ${session.durationMin} phút`
+      ? `${cardioItems.length} bài cardio${totalCardioKm > 0 ? ` · ${totalCardioKm} km` : ''} · ${effectiveSession.durationMin} phút`
       : cardioItems.length > 0
-      ? `${strengthItems.length} bài tạ · ${cardioItems.length} cardio${totalCardioKm > 0 ? ` (${totalCardioKm} km)` : ''} · Volume ${session.totalVolume.toLocaleString('vi-VN')} kg`
-      : `${strengthItems.length} bài · Volume ${session.totalVolume.toLocaleString('vi-VN')} kg`;
+      ? `${strengthItems.length} bài tạ · ${cardioItems.length} cardio${totalCardioKm > 0 ? ` (${totalCardioKm} km)` : ''} · Volume ${effectiveSession.totalVolume.toLocaleString('vi-VN')} kg`
+      : `${strengthItems.length} bài · Volume ${effectiveSession.totalVolume.toLocaleString('vi-VN')} kg`;
 
     const linkedEntry: LogEntry = {
       id: linkedId,
       type: 'workout',
-      date: session.date,
+      date: effectiveSession.date,
       createdAt: existingEntry?.createdAt ?? new Date().toISOString(),
-      title: session.title,
+      title: effectiveSession.title,
       note,
+      photoUri: effectiveSession.photoUri,
       accentEmoji,
       accentBg1: pureCardio ? '#E6FAFC' : '#EBF3FF',
       accentBg2: pureCardio ? '#CEF3F8' : '#D9E8FF',
-      calories: session.estimatedCalories,
+      calories: effectiveSession.estimatedCalories,
       workout: {
         sport,
-        durationMin: session.durationMin,
+        durationMin: effectiveSession.durationMin,
         distanceKm: totalCardioKm > 0 ? totalCardioKm : undefined,
         pace: pureCardio && firstCardio.cardio?.pace ? firstCardio.cardio.pace : undefined,
         avgHr: pureCardio ? firstCardio.cardio?.avgHr : undefined,
         maxHr: pureCardio ? firstCardio.cardio?.maxHr : undefined,
-        caloriesBurned: session.estimatedCalories,
+        caloriesBurned: effectiveSession.estimatedCalories,
         source: 'manual',
       },
     };
-    await handleSaveEntry(linkedEntry);
+    const passB64 =
+      effectiveSession.photoUri && /^https?:\/\//i.test(effectiveSession.photoUri)
+        ? undefined
+        : photoBase64;
+    await handleSaveEntry(linkedEntry, passB64);
   };
 
   const pullFromCloud = async (uid: string) => {
@@ -529,7 +678,13 @@ function LumiApp() {
         settings,
       });
       setEntries(res.updatedEntries);
-      await storage.saveEntries(res.updatedEntries);
+      setDiaries(res.updatedDiaries);
+      setStrengthSessions(res.updatedStrengthSessions);
+      await Promise.all([
+        storage.saveEntries(res.updatedEntries),
+        storage.saveDiaries(res.updatedDiaries),
+        storage.saveStrengthSessions(res.updatedStrengthSessions),
+      ]);
       if (res.failedPhotos > 0) {
         Alert.alert(
           'Đồng bộ gần hoàn tất',
@@ -592,7 +747,7 @@ function LumiApp() {
   };
 
   const handleSaveEntry = async (entry: LogEntry, photoBase64?: string) => {
-    const next = [entry, ...entries.filter((i) => i.id !== entry.id)];
+    const next = [entry, ...entriesRef.current.filter((i) => i.id !== entry.id)];
     setEntries(next);
     await storage.saveEntries(next);
     if (userId) {
@@ -611,7 +766,7 @@ function LumiApp() {
           if (!photoUploaded && entry.photoUri) {
             Alert.alert(
               'Ảnh đã lưu trên máy',
-              'Mạng yếu nên chưa tải ảnh lên Cloud được. Lumi sẽ tự động upload lại lần sau khi mở app.'
+              'Mạng yếu nên chưa tải ảnh lên Cloud được. Vault sẽ tự động upload lại lần sau khi mở app.'
             );
           }
         })
@@ -672,14 +827,34 @@ function LumiApp() {
     if (userId) cloudSync.upsertEntry(userId, cloned).catch(() => {});
   };
 
-  const handleSaveDiary = async (diary: DiaryEntry) => {
+  const handleSaveDiary = async (diary: DiaryEntry, photoBase64?: string) => {
     const next = [
       diary,
-      ...diaries.filter((i) => i.date !== diary.date && i.id !== diary.id),
-    ];
+      ...diariesRef.current.filter((i) => i.date !== diary.date && i.id !== diary.id),
+    ].sort((a, b) => b.date.localeCompare(a.date));
     setDiaries(next);
     await storage.saveDiaries(next);
-    if (userId) cloudSync.upsertDiary(userId, diary).catch(() => {});
+    if (userId) {
+      cloudSync
+        .upsertDiary(userId, diary, photoBase64)
+        .then(async ({ diary: synced, photoUploaded }) => {
+          if (synced.photoUri !== diary.photoUri) {
+            const updatedList = [
+              synced,
+              ...diariesRef.current.filter((p) => p.date !== synced.date && p.id !== synced.id),
+            ].sort((a, b) => b.date.localeCompare(a.date));
+            setDiaries(updatedList);
+            await storage.saveDiaries(updatedList);
+          }
+          if (!photoUploaded && diary.photoUri) {
+            Alert.alert(
+              'Ảnh nhật ký đã lưu trên máy',
+              'Mạng yếu nên chưa tải ảnh lên Cloud được. Vault sẽ tự upload lại lần sau.'
+            );
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleDeleteDiary = async (id: string) => {
@@ -789,9 +964,10 @@ function LumiApp() {
   COLORS.line = layoutSpec.border;
   const tc = activeTheme.colors;
   const isDarkLayout = activeLayout.isDarkDefault || activeTheme.isDark;
-  const pendingPhotoCount = entries.filter(
-    (e) => e.photoUri && !/^https?:\/\//i.test(e.photoUri)
-  ).length;
+  const pendingPhotoCount =
+    entries.filter((e) => e.photoUri && !/^https?:\/\//i.test(e.photoUri)).length +
+    diaries.filter((d) => d.photoUri && !/^https?:\/\//i.test(d.photoUri)).length +
+    strengthSessions.filter((s) => s.photoUri && !/^https?:\/\//i.test(s.photoUri)).length;
   const displayAppName = (settings.appDisplayName || 'VAULT').toUpperCase();
   const todayPlanKey = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
   const todayPlan = workoutPlan.schedule[todayPlanKey];
@@ -1013,6 +1189,7 @@ function LumiApp() {
             catalog={catalog}
             strengthSessions={strengthSessions}
             workoutPlan={workoutPlan}
+            settings={settings}
             apiKey={settings.geminiApiKey}
             initialMode={diaryMode}
             autoLoadTodaySplit={autoLoadSplit}
@@ -1021,6 +1198,7 @@ function LumiApp() {
             onSaveStrengthSession={handleSaveStrengthSession}
             onUpdateCatalog={handleUpdateCatalog}
             onSaveWorkoutPlan={handleSaveWorkoutPlan}
+            onEditEntry={openEditEntry}
           />
         )}
 

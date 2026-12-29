@@ -424,7 +424,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(file.uri, {
           mimeType: 'application/json',
-          dialogTitle: 'Sao lưu dữ liệu Lumi',
+          dialogTitle: 'Sao lưu dữ liệu Vault',
         });
       } else {
         Alert.alert('Đã tạo file sao lưu', file.uri);

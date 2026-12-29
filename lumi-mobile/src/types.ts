@@ -87,6 +87,7 @@ export interface DiaryEntry {
   mood: MoodType;
   tag: string;
   highlight?: string;
+  photoUri?: string;
 }
 
 export interface ChatMessage {
@@ -149,6 +150,7 @@ export interface StrengthSession {
   estimatedCalories: number;
   durationMin: number;
   linkedEntryId?: string;
+  photoUri?: string;
   updatedAt: string;
 }
 

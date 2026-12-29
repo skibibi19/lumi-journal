@@ -110,11 +110,35 @@ function isSuitableTextModel(name: string): boolean {
 }
 
 /**
- * Return a ranked failover list of models:
- * stable Flash-Lite & Flash models first (fast, generous free tier, less 503 congestion),
- * followed by other stable Flash versions, then Pro as last resort.
+ * Fetch wrapper with strict AbortController timeout so mobile network stalls
+ * never freeze spinners (e.g. AI dictate / REC VOICE 2nd use).
  */
-function rankGeminiModels(modelNames: string[]): string[] {
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`Kết nối Gemini quá thời gian chờ (${Math.round(timeoutMs / 1000)}s). Bạn thử bấm lại nhé.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Return a ranked failover list of models:
+ * - For text tasks: stable Flash-Lite & Flash models first (fast, generous free tier).
+ * - For multimodal audio/image (`preferNonLite: true`): standard Flash models first,
+ *   because Flash-Lite can stall or reject audio/mp4 inline_data payloads.
+ */
+function rankGeminiModels(modelNames: string[], preferNonLite = false): string[] {
   const unique = Array.from(
     new Set(
       modelNames
@@ -127,8 +151,7 @@ function rankGeminiModels(modelNames: string[]): string[] {
     const lower = id.toLowerCase();
     let s = 0;
     if (lower.includes('flash')) s += 100;
-    // Flash-lite is far less congested on free tier and fast for mobile chat/calorie parsing
-    if (lower.includes('flash-lite')) s += 24;
+    if (lower.includes('flash-lite')) s += preferNonLite ? -12 : 24;
     if (lower.includes('preview') || lower.includes('exp')) s -= 35;
     if (lower.includes('latest')) s += 6;
     const match = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
@@ -143,12 +166,24 @@ function rankGeminiModels(modelNames: string[]): string[] {
   return unique.slice(0, 6);
 }
 
-async function resolveGeminiModels(apiKey: string): Promise<string[]> {
+async function resolveGeminiModels(
+  apiKey: string,
+  preferNonLite = false
+): Promise<string[]> {
   const key = apiKey.trim();
   const cached = modelListCache.get(key);
-  if (cached && cached.length > 0) return cached;
+  if (cached && cached.length > 0) {
+    return rankGeminiModels(
+      cached.map((m) => `models/${m}`),
+      preferNonLite
+    );
+  }
 
-  const res = await fetch(`${API_BASE}/models?key=${encodeURIComponent(key)}`);
+  const res = await fetchWithTimeout(
+    `${API_BASE}/models?key=${encodeURIComponent(key)}`,
+    undefined,
+    12000
+  );
   if (!res.ok) {
     throw new Error((await extractGeminiError(res)).message);
   }
@@ -160,10 +195,16 @@ async function resolveGeminiModels(apiKey: string): Promise<string[]> {
     .filter((m) => m.name && m.supportedGenerationMethods?.includes('generateContent'))
     .map((m) => m.name as string);
 
-  const ranked = rankGeminiModels(supported);
-  const finalList = ranked.length > 0 ? ranked : ['gemini-2.5-flash-lite', 'gemini-2.5-flash'];
-  modelListCache.set(key, finalList);
-  return finalList;
+  const rawTextList = supported
+    .filter(isSuitableTextModel)
+    .map((n) => n.replace(/^models\//, ''));
+  const fallback = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const saved = rawTextList.length > 0 ? Array.from(new Set(rawTextList)) : fallback;
+  modelListCache.set(key, saved);
+  return rankGeminiModels(
+    saved.map((m) => `models/${m}`),
+    preferNonLite
+  );
 }
 
 function isGemini3OrNewer(modelId: string): boolean {
@@ -204,31 +245,52 @@ async function generateWithFailover(
   apiKey: string,
   buildBody: (model: string, opts: { allowThinking: boolean; allowSearch: boolean }) => Record<string, unknown>,
   preferThinking: boolean,
-  preferSearch: boolean
+  preferSearch: boolean,
+  extra?: { preferNonLite?: boolean; timeoutMs?: number }
 ): Promise<{ json: Record<string, unknown>; model: string }> {
   const key = apiKey.trim();
-  const models = await resolveGeminiModels(key);
+  const preferNonLite = Boolean(extra?.preferNonLite);
+  const timeoutMs = extra?.timeoutMs ?? (preferNonLite ? 30000 : 22000);
+  const models = await resolveGeminiModels(key, preferNonLite);
   let lastError = 'Không gọi được Gemini API.';
 
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     const endpoint = `${API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
 
-    let res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(
-        buildBody(model, { allowThinking: preferThinking, allowSearch: preferSearch })
-      ),
-    });
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            buildBody(model, { allowThinking: preferThinking, allowSearch: preferSearch })
+          ),
+        },
+        timeoutMs
+      );
 
-    // If a model rejects thinkingConfig or google_search with 400, retry same model cleanly
-    if (!res.ok && res.status === 400 && (preferThinking || preferSearch)) {
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildBody(model, { allowThinking: false, allowSearch: false })),
-      });
+      // If a model rejects thinkingConfig or google_search with 400, retry same model cleanly
+      if (!res.ok && res.status === 400 && (preferThinking || preferSearch)) {
+        res = await fetchWithTimeout(
+          endpoint,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(buildBody(model, { allowThinking: false, allowSearch: false })),
+          },
+          timeoutMs
+        );
+      }
+    } catch (netErr) {
+      lastError = netErr instanceof Error ? netErr.message : 'Lỗi mạng khi gọi Gemini API.';
+      if (i < models.length - 1) {
+        await sleep(300 + i * 200);
+        continue;
+      }
+      throw new Error(lastError);
     }
 
     if (res.ok) {
@@ -241,6 +303,11 @@ async function generateWithFailover(
 
     // Immediate hard-stop on bad key / permission denied
     if (err.status === 400 || err.status === 401 || err.status === 403) {
+      // For audio/media payloads, some models return 400 unsupported mime type -> fail over!
+      if (preferNonLite && /mime|audio|unsupported|invalid argument/i.test(err.raw) && i < models.length - 1) {
+        await sleep(250);
+        continue;
+      }
       throw new Error(err.message);
     }
 
@@ -439,7 +506,7 @@ export async function askLumiAI(opts: {
           system_instruction: {
             parts: [
               {
-                text: `Bạn là Lumi AI — trợ lý cá nhân tối giản, ấm áp, tinh tế kiểu Apple. Trả lời ngắn gọn, rõ ràng bằng tiếng Việt, thực tế và có chiều sâu.
+                text: `Bạn là Vault AI — trợ lý cá nhân tối giản, ấm áp, tinh tế kiểu Apple. Trả lời ngắn gọn, rõ ràng bằng tiếng Việt, thực tế và có chiều sâu.
 ${contextText ? `\nDưới đây là dữ liệu cá nhân hiện tại để tham khảo:\n${contextText}` : ''}`,
               },
             ],
@@ -665,9 +732,9 @@ export interface ParsedStrengthResult {
 }
 
 const CARDIO_HINT_RE =
-  /(chạy\s*bộ|chạy\s*máy|chay\s*bo|treadmill|\brun\b|running|bơi|\bswim|đạp\s*xe|dap\s*xe|\bbike\b|cycling|cardio|hiit|đi\s*bộ|di\s*bo|\bwalk\b|nhảy\s*dây|rowing|chèo\s*thuyền|elliptical)/i;
+  /(chạy(?:\s*bộ|\s*máy|\s+\d|\s|$)|chay\s*bo|treadmill|\brun\b|running|bơi|\bswim|đạp\s*xe|dap\s*xe|\bbike\b|cycling|cardio|hiit|đi\s*bộ|di\s*bo|\bwalk\b|nhảy\s*dây|rowing|chèo\s*thuyền|elliptical)/i;
 
-function parseCardioMetricsFromText(chunk: string): { cardio: CardioMetrics; cleaned: string } {
+export function parseCardioMetricsFromText(chunk: string): { cardio: CardioMetrics; cleaned: string } {
   let working = chunk;
   let pace: string | undefined;
   const paceMatch = working.match(/pace\s*([0-9]+:[0-9]{2}(?:\s*\/(?:km|100m))?)/i);
@@ -732,12 +799,30 @@ function parseCardioMetricsFromText(chunk: string): { cardio: CardioMetrics; cle
   };
 }
 
+const PURE_CARDIO_METRIC_CHUNK_RE =
+  /^(?:pace\s*[0-9]+:[0-9]{2}(?:\s*\/(?:km|100m))?|(?:hr|nhịp\s*tim|nhip\s*tim)\s*\d{2,3}|\d{2,3}\s*bpm|\d+(?:[.,]\d+)?\s*(?:kcal|calo|cal|km|m|phút|phut|mins?|p|'))$/i;
+
 /** Deterministic local fallback parser for Vietnamese/English strength & cardio logs. */
-function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStrengthExerciseItem[] {
-  const chunks = text
-    .split(/[\n,;]+/)
+export function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStrengthExerciseItem[] {
+  // Preserve Vietnamese decimal commas like "82,5kg" or "5,2km" while splitting list items
+  const rawChunks = text
+    .split(/[\n;]+|(?<!\d),|,(?!\d)/g)
     .map((c) => c.trim())
     .filter(Boolean);
+
+  // Merge trailing comma-separated cardio telemetry (e.g. "chạy 5 km, pace 5:30, hr 150")
+  const chunks: string[] = [];
+  for (const rc of rawChunks) {
+    if (
+      chunks.length > 0 &&
+      CARDIO_HINT_RE.test(chunks[chunks.length - 1]) &&
+      PURE_CARDIO_METRIC_CHUNK_RE.test(rc)
+    ) {
+      chunks[chunks.length - 1] = `${chunks[chunks.length - 1]} ${rc}`;
+    } else {
+      chunks.push(rc);
+    }
+  }
 
   const items: ParsedStrengthExerciseItem[] = [];
   for (const chunk of chunks) {
@@ -759,6 +844,23 @@ function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStren
           cardio,
         });
         continue;
+      }
+      if (/chạy|chay|treadmill|\brun\b/i.test(chunk)) {
+        const runDef = catalog.find((c) => c.id === 'treadmill_run');
+        if (runDef) {
+          items.push({
+            rawName,
+            exerciseId: runDef.id,
+            canonicalName: runDef.canonicalName,
+            confidence: 0.92,
+            needsConfirmation: false,
+            candidates: [{ id: runDef.id, name: runDef.canonicalName, confidence: 0.92 }],
+            sets: [],
+            isCardio: true,
+            cardio,
+          });
+          continue;
+        }
       }
       if (direct) {
         // Explicit cardio hint didn't point at a non-cardio item; prefer cardio suggestions
@@ -800,7 +902,8 @@ function parseStrengthLocally(text: string, catalog: ExerciseDef[]): ParsedStren
     }
 
     // Match patterns like "60kg 8x3", "60 kg x 8 x 3", "3x10 40kg", "8 reps 60kg"
-    const weightMatch = chunk.match(/(\d+(?:[.,]\d+)?)\s*(?:kg|kí|ký|k)/i);
+    // Strict \b prevents "5 km" or "340 kcal" from ever matching bare "k" as weight!
+    const weightMatch = chunk.match(/(\d+(?:[.,]\d+)?)\s*(?:kg|kí|ký|k)\b/i);
     const pairMatch = chunk.match(/(\d+)\s*[x×*]\s*(\d+)/i);
     const repsOnlyMatch = !pairMatch ? chunk.match(/(\d+)\s*(?:rep|reps|cái|lần)/i) : null;
 
@@ -962,7 +1065,10 @@ Quy tắc:
       },
     }),
     false,
-    false
+    false,
+    opts.audioBase64
+      ? { preferNonLite: true, timeoutMs: 32000 }
+      : { timeoutMs: 22000 }
   );
 
   const candidatesRes = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
@@ -981,10 +1087,15 @@ Quy tắc:
       item.cardio && typeof item.cardio === 'object'
         ? (item.cardio as Record<string, unknown>)
         : null;
+    const hasMeaningfulCardio = Boolean(
+      rawCardio &&
+        Object.values(rawCardio).some(
+          (v) => v !== null && v !== undefined && v !== '' && v !== 0
+        )
+    );
     const isCardio =
       matchedDef?.muscleGroup === 'cardio' ||
-      Boolean(item.isCardio) ||
-      Boolean(rawCardio);
+      (matchedDef ? false : Boolean(item.isCardio) || hasMeaningfulCardio);
 
     const parsedCardio: CardioMetrics | undefined = isCardio
       ? {
@@ -1059,7 +1170,10 @@ Quy tắc:
   return {
     transcript: parsed.transcript ? String(parsed.transcript) : cleanText,
     exercises,
-    note: `Đã phân tích ${exercises.length} bài tập bằng ${model}.`,
+    note:
+      exercises.length > 0
+        ? `Đã phân tích ${exercises.length} bài tập bằng ${model}.`
+        : 'AI chưa nhận diện được bài tập từ câu nói/văn bản vừa rồi. Bạn thử nói rõ tên bài + mức tạ/reps hoặc thời gian nhé.',
     usedLiveAI: true,
   };
 }
