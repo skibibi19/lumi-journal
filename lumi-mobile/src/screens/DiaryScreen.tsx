@@ -98,6 +98,12 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   const [photoBase64, setPhotoBase64] = useState<string | undefined>();
   const [savedFlag, setSavedFlag] = useState(false);
   const [overviewDate, setOverviewDate] = useState<string | null>(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+
+  const openDayOverview = (dateKey: string) => {
+    setOverviewDate(dateKey);
+    setOverviewOpen(true);
+  };
 
   const [query, setQuery] = useState('');
   const [filterTag, setFilterTag] = useState('Tất cả');
@@ -206,6 +212,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
     .sort((a, b) => b.date.localeCompare(a.date));
 
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView
       style={styles.root}
       contentContainerStyle={styles.content}
@@ -236,7 +243,6 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
             <Pressable
               onPress={() => {
                 Haptics.selectionAsync();
-                animateLayout();
                 setMode('write');
               }}
               style={{
@@ -259,7 +265,6 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
             <Pressable
               onPress={() => {
                 Haptics.selectionAsync();
-                animateLayout();
                 setMode('strength');
               }}
               style={{
@@ -362,7 +367,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
             <Pressable
               onPress={() => {
                 Haptics.selectionAsync();
-                setOverviewDate(selectedDate);
+                openDayOverview(selectedDate);
               }}
               style={[
                 styles.viewDayBtn,
@@ -600,7 +605,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                 key={d.id}
                 onPress={() => {
                   Haptics.selectionAsync();
-                  setOverviewDate(d.date);
+                  openDayOverview(d.date);
                 }}
                 onLongPress={() => {
                   Alert.alert('Xóa bài nhật ký?', `"${d.title}" sẽ bị xóa.`, [
@@ -622,7 +627,9 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
                       <View style={[styles.archiveTag, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.chipRadius }]}>
                         <Text style={[styles.archiveTagText, { fontFamily: lp.monoFont, color: lp.onAccent2 }]}>{d.tag}</Text>
                       </View>
-                      <Text style={{ fontSize: 14 }}>{MOOD_META[d.mood].emoji}</Text>
+                      <Text style={{ fontSize: 14 }}>
+                        {(MOOD_META[d.mood] ?? MOOD_META.calm).emoji}
+                      </Text>
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       {(mealCount > 0 || hasWorkout) && (
@@ -670,9 +677,10 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         </>
       )}
       </LayoutPaperShell>
+    </ScrollView>
 
       <DayOverviewModal
-        visible={overviewDate !== null}
+        visible={overviewOpen}
         dateKey={overviewDate}
         diary={overviewDate ? diaries.find((d) => d.date === overviewDate) : undefined}
         entries={entries}
@@ -681,20 +689,18 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         }
         catalog={catalog}
         settings={settings}
-        onClose={() => setOverviewDate(null)}
+        onClose={() => setOverviewOpen(false)}
         onEditDiary={(dk) => {
           onChangeDate(dk);
-          animateLayout();
           setMode('write');
         }}
         onOpenStrength={(dk) => {
           onChangeDate(dk);
-          animateLayout();
           setMode('strength');
         }}
         onEditEntry={onEditEntry}
       />
-    </ScrollView>
+    </View>
   );
 };
 

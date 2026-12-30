@@ -2,9 +2,14 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v2.3.2** (`Vault-v2.3.2-unsigned.ipa`, `buildNumber: 10`).
+> Phiên bản hiện tại: **v2.3.3** (`Vault-v2.3.3-unsigned.ipa`, `buildNumber: 11`).
 
 ## Bugs cần sửa
+- [x] **Sổ (`DayOverviewModal`) — Bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` bị văng app trên iOS (v2.3.3 hotfix):**
+  1. `DayOverviewModal.tsx` trước đây có `if (!dateKey) return null;` — hủy luôn node `<Modal presentationStyle="pageSheet">` trong cùng frame `visible` chuyển `true → false` gây crash UIKit/Fabric. Đã giữ `<Modal>` luôn mount với `displayDate` cho tới khi slide-down xong.
+  2. `<DayOverviewModal>` trước đây đặt **bên trong `<ScrollView>`** của `DiaryScreen.tsx` — đã chuyển ra ngoài làm sibling trong `<View style={{ flex: 1 }}>`.
+  3. `CHỈNH SỬA`, `MỞ TẬP TẠ` và chạm vào món ăn/buổi tập/khoảnh khắc trước đây gọi `onClose()` đồng thời với `animateLayout()` (`LayoutAnimation.configureNext`) và/hoặc mở `CaptureModal` (`pageSheet` thứ 2) cùng 1 render tick — đã chuyển sang `closeAndRun()` chờ native **`onDismiss`** (kèm fallback timer cho Android/web) mới thực thi điều hướng hoặc mở `CaptureModal`, và bỏ `animateLayout()` khi chuyển mode `VIẾT`/`TẬP TẠ`.
+  4. Giữ `overviewDate` riêng với `overviewOpen` để nội dung không chớp trắng khi modal đang trượt xuống, đồng thời guard `MOOD_META` / `MEAL_META` / `SPORT_META` / `sets` chống undefined.
 - [x] **Strength Log / AI Dictate & `REC VOICE` lần 2 bị kẹt load:** Đã sửa triệt để: thêm `AbortController` timeout (`22s` text, `32s` audio, `12s` model list) trong `aiService.ts`, ưu tiên non-lite `flash` khi có `audioBase64` (`preferNonLite: true`), thêm failover khi model trả lỗi `400` audio/mime, thêm `voiceBusyRef` chống double-tap, reset `AVAudioSession` (`allowsRecording: false`) trong `finally`, xóa file `.m4a` tạm cũ sau khi đọc, kiểm tra `file.exists && base64.length > 200`, truyền `RecordingPresets.HIGH_QUALITY` khi `prepareToRecordAsync()`, gắn `draftId` duy nhất cho từng `DraftExercise` (hết xung đột state sau khi xóa & dictate lại), thêm nút xóa nhanh `×` ở ô `aiInput`.
 - [x] **Round 1 QA — `DayOverviewModal` sai field `targets.totalCalorieGoal`:** Đã đổi sang `targets.effectiveCalories` từ `computeDailyTargets`.
 - [x] **Round 1 QA — Sync offline/online mất ảnh Nhật ký & Tập tạ:** `syncPendingAndPull`, `retryPendingLocalPhotos`, `pushAllToCloud` và `remotePhotoKey` (`Image.prefetch`) trước đây chỉ xử lý `log_entries`, bỏ sót `diary_entries.photoUri` và `strength_sessions.photoUri`. Đã mở rộng đầy đủ 3 bảng & giữ lại ảnh local nếu cloud chưa có URL.
@@ -92,3 +97,4 @@
   - Tạo **`DayOverviewModal.tsx`** ("cửa sổ 1 chạm" cho mọi ngày trong `ARCHIVE` hoặc nút `XEM NGÀY`), thêm chụp/chọn/xóa ảnh trong **`JRN → VIẾT`** & **`JRN → TẬP TẠ`** (thay icon gym mặc định trên `FIELD LOG` khi có ảnh thật), giữ nguyên cơ chế 1 nhật ký/ngày có thể chỉnh sửa thoải mái.
   - Sửa triệt để lỗi **`REC VOICE` / AI Dictate lần 2 bị treo load** (`AbortController` timeout, ưu tiên non-lite `flash` cho audio, `voiceBusyRef`, `AVAudioSession` release, dọn file `.m4a` cũ, `draftId` riêng chống đụng state, nút `×` xóa nhanh).
   - **3 vòng QA người dùng thật (`14/14` unit + WCAG AA tests, `13/13` ảnh Supabase HTTP `200`, `tsc --noEmit` = `0`, web + iOS Hermes bundle = `0`):** sửa thêm lỗi `totalCalorieGoal` → `effectiveCalories`, lỗi đồng bộ offline/online cho ảnh nhật ký/tập tạ, lỗi `parseStrengthLocally` hiểu nhầm `"5 km"`/`"340 kcal"` thành `kg` và cắt nhầm dấu phẩy thập phân Việt (`"82,5kg"`, `"5,2km"`), lỗi `"cardio": {}`, đổi `RPE` sang `DecimalDraftInput`, và dọn nốt chữ `"Lumi"` cũ sang `"Vault"`.
+- `2026-12-30` — **v2.3.3** (Run #14, `buildNumber: 11`) — **Hotfix crash iOS khi bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` trong `Sổ` (`DayOverviewModal`):** giữ `<Modal>` luôn mount khi dismiss, chuyển `<DayOverviewModal>` ra khỏi `<ScrollView>`, chờ native `onDismiss` qua `closeAndRun()` trước khi chuyển mode / mở `CaptureModal`, bỏ `animateLayout()` xung đột Fabric, giữ `overviewDate` khi slide-down & thêm fallback meta/array guards.

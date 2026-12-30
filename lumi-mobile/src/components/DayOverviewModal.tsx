@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -57,9 +57,69 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
   onEditEntry,
 }) => {
   const lp = useLayout();
+  // Keep last non-null date mounted while iOS pageSheet animates dismissal
+  // (returning null when visible flips false causes UIKit/Fabric SIGABRT crashes).
+  const [displayDate, setDisplayDate] = useState<string | null>(dateKey);
+  const pendingActionRef = useRef<(() => void) | null>(null);
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (visible && dateKey) {
+      setDisplayDate(dateKey);
+    }
+  }, [visible, dateKey]);
+
+  const flushPendingAction = useCallback(() => {
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (action) {
+      action();
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (fallbackTimerRef.current) {
+        clearTimeout(fallbackTimerRef.current);
+        fallbackTimerRef.current = null;
+      }
+      pendingActionRef.current = null;
+    };
+  }, []);
+
+  const closeAndRun = useCallback(
+    (action: () => void) => {
+      Haptics.selectionAsync();
+      pendingActionRef.current = action;
+      onClose();
+      if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+      // iOS triggers native onDismiss when pageSheet finishes closing; fallback handles Android/web/edge cases.
+      fallbackTimerRef.current = setTimeout(
+        flushPendingAction,
+        Platform.OS === 'ios' ? 650 : 80
+      );
+    },
+    [onClose, flushPendingAction]
+  );
+
+  const handlePlainClose = useCallback(() => {
+    Haptics.selectionAsync();
+    pendingActionRef.current = null;
+    if (fallbackTimerRef.current) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+    onClose();
+  }, [onClose]);
+
+  const activeDate = visible ? dateKey ?? displayDate : displayDate;
 
   const dayData = useMemo(() => {
-    if (!dateKey) {
+    if (!activeDate) {
       return {
         meals: [] as LogEntry[],
         standaloneWorkouts: [] as LogEntry[],
@@ -71,7 +131,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
         fat: 0,
       };
     }
-    const dayItems = entries.filter((e) => e.date === dateKey);
+    const dayItems = entries.filter((e) => e.date === activeDate);
     const meals = dayItems
       .filter((e) => e.type === 'meal')
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -82,7 +142,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
       ? workouts.filter(
           (w) =>
             w.id !== strengthSession.linkedEntryId &&
-            w.id !== `entry-gym-${dateKey}`
+            w.id !== `entry-gym-${activeDate}`
         )
       : workouts;
     const moments = dayItems
@@ -98,9 +158,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
     const carbs = meals.reduce((s, m) => s + (m.macros?.carbs ?? 0), 0);
     const fat = meals.reduce((s, m) => s + (m.macros?.fat ?? 0), 0);
     return { meals, standaloneWorkouts, moments, eaten, burned, protein, carbs, fat };
-  }, [dateKey, entries, strengthSession]);
-
-  if (!dateKey) return null;
+  }, [activeDate, entries, strengthSession]);
 
   const targets = computeDailyTargets(settings, dayData.burned);
   const diaryPhotoEntry: LogEntry | null = diary?.photoUri
@@ -127,11 +185,13 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
 
   return (
     <Modal
-      visible={visible}
+      visible={visible && Boolean(activeDate)}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={onClose}
+      onDismiss={flushPendingAction}
+      onRequestClose={handlePlainClose}
     >
+      {activeDate ? (
       <View
         style={
           Platform.OS === 'web'
@@ -160,15 +220,12 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
           >
             <LayoutPaperShell>
               <LayoutScreenHeader
-                eyebrow={`DAY DOSSIER // ${formatReadableDate(dateKey).toUpperCase()}`}
-                title={formatFullDate(dateKey)}
+                eyebrow={`DAY DOSSIER // ${formatReadableDate(activeDate).toUpperCase()}`}
+                title={formatFullDate(activeDate)}
                 accentColor={lp.accent}
                 right={
                   <Pressable
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      onClose();
-                    }}
+                    onPress={handlePlainClose}
                     style={[
                       styles.closeBtn,
                       {
@@ -229,11 +286,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                     Nhật ký viết
                   </Text>
                   <Pressable
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      onClose();
-                      onEditDiary(dateKey);
-                    }}
+                    onPress={() => closeAndRun(() => onEditDiary(activeDate))}
                     style={[
                       styles.actionPill,
                       { backgroundColor: lp.accent2, borderRadius: lp.chipRadius },
@@ -253,7 +306,9 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                 {diary ? (
                   <>
                     <View style={styles.metaLine}>
-                      <Text style={{ fontSize: 15 }}>{MOOD_META[diary.mood].emoji}</Text>
+                      <Text style={{ fontSize: 15 }}>
+                        {(MOOD_META[diary.mood] ?? MOOD_META.calm).emoji}
+                      </Text>
                       <View
                         style={[
                           styles.tagBadge,
@@ -322,11 +377,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                     {dayData.meals.map((meal) => (
                       <Pressable
                         key={meal.id}
-                        onPress={() => {
-                          Haptics.selectionAsync();
-                          onClose();
-                          onEditEntry(meal);
-                        }}
+                        onPress={() => closeAndRun(() => onEditEntry(meal))}
                         style={[
                           styles.itemRow,
                           {
@@ -345,7 +396,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                           <Text
                             style={{ fontFamily: lp.monoFont, fontSize: 9, color: lp.tertiary }}
                           >
-                            {MEAL_META[meal.mealCategory ?? 'snack'].short.toUpperCase()} · {formatTime(meal.createdAt)}
+                            {(MEAL_META[meal.mealCategory ?? 'snack'] ?? MEAL_META.snack).short.toUpperCase()} · {formatTime(meal.createdAt)}
                           </Text>
                           <Text
                             style={{ fontFamily: lp.boldFont, fontSize: 14, color: lp.ink }}
@@ -379,11 +430,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                     Tập luyện & Tập tạ
                   </Text>
                   <Pressable
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      onClose();
-                      onOpenStrength(dateKey);
-                    }}
+                    onPress={() => closeAndRun(() => onOpenStrength(activeDate))}
                     style={[
                       styles.actionPill,
                       {
@@ -426,9 +473,13 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                     </Text>
 
                     <View style={{ gap: 6 }}>
-                      {strengthSession.exercises.map((ex, idx) => {
+                      {(Array.isArray(strengthSession.exercises)
+                        ? strengthSession.exercises
+                        : []
+                      ).map((ex, idx) => {
+                        const safeSets = Array.isArray(ex.sets) ? ex.sets : [];
                         const cardioMode = isCardioExercise(ex, catalog);
-                        const hasPR = !cardioMode && ex.sets.some((st) => st.isPR);
+                        const hasPR = !cardioMode && safeSets.some((st) => st.isPR);
                         return (
                           <View
                             key={`${ex.exerciseId}-${idx}`}
@@ -457,7 +508,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                               <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.muted, marginTop: 2 }}>
                                 {cardioMode
                                   ? formatCardioSummary(ex.exerciseId, ex.cardio)
-                                  : ex.sets
+                                  : safeSets
                                       .map((st) => `${st.weightKg}kg×${st.reps}`)
                                       .join('  ·  ')}
                               </Text>
@@ -472,11 +523,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                 {dayData.standaloneWorkouts.map((w) => (
                   <Pressable
                     key={w.id}
-                    onPress={() => {
-                      Haptics.selectionAsync();
-                      onClose();
-                      onEditEntry(w);
-                    }}
+                    onPress={() => closeAndRun(() => onEditEntry(w))}
                     style={[
                       styles.itemRow,
                       {
@@ -493,7 +540,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                     />
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={{ fontFamily: lp.monoFont, fontSize: 9, color: lp.tertiary }}>
-                        {SPORT_META[w.workout?.sport ?? 'other'].short} · {formatTime(w.createdAt)}
+                        {(SPORT_META[w.workout?.sport ?? 'other'] ?? SPORT_META.other).short} · {formatTime(w.createdAt)}
                       </Text>
                       <Text style={{ fontFamily: lp.boldFont, fontSize: 14, color: lp.ink }} numberOfLines={1}>
                         {w.title}
@@ -531,11 +578,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
                     {dayData.moments.map((m) => (
                       <Pressable
                         key={m.id}
-                        onPress={() => {
-                          Haptics.selectionAsync();
-                          onClose();
-                          onEditEntry(m);
-                        }}
+                        onPress={() => closeAndRun(() => onEditEntry(m))}
                         style={{ width: 92, gap: 4 }}
                       >
                         <EntryVisual
@@ -558,6 +601,7 @@ export const DayOverviewModal: React.FC<DayOverviewModalProps> = ({
           </ScrollView>
         </SafeAreaView>
       </View>
+      ) : null}
     </Modal>
   );
 };
