@@ -185,6 +185,8 @@ export interface UserSettings {
   themeId?: ThemeId;
   layoutMode?: LayoutMode;
   appDisplayName?: string; // optional custom name picked by user
+  soundEnabled?: boolean;
+  soundVolume?: number; // 0.0 -> 1.0
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';

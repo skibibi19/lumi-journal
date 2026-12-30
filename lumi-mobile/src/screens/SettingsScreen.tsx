@@ -5,6 +5,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -28,8 +29,15 @@ import { storage } from '../lib/storage';
 import { getSupabaseConfig, saveSupabaseConfig } from '../lib/supabase';
 import { THEME_PRESETS, type ThemeId } from '../lib/themePresets';
 import { LAYOUT_PRESETS, getLayoutPreset } from '../lib/layoutPresets';
+import {
+  SOUND_PACK_META,
+  configureSoundEngine,
+  playSound,
+  type SoundCue,
+} from '../lib/soundEngine';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { Linking } from 'react-native';
@@ -346,6 +354,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const handlePickLayout = (mode: LayoutMode) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    configureSoundEngine({ layoutMode: mode });
+    playSound('switch', mode);
     onSaveSettings({
       ...settings,
       layoutMode: mode,
@@ -353,6 +363,31 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   const activeLayout = getLayoutPreset(settings.layoutMode);
+  const soundEnabled = settings.soundEnabled !== false;
+  const soundVol = settings.soundVolume ?? 0.72;
+  const soundVolKey: 'soft' | 'med' | 'loud' =
+    soundVol <= 0.45 ? 'soft' : soundVol >= 0.9 ? 'loud' : 'med';
+  const activeSoundMeta = SOUND_PACK_META[activeLayout.id];
+
+  const handleToggleSound = (next: boolean) => {
+    Haptics.selectionAsync();
+    configureSoundEngine({ layoutMode: activeLayout.id, enabled: next, volume: soundVol });
+    if (next) playSound('success', activeLayout.id);
+    onSaveSettings({
+      ...settings,
+      soundEnabled: next,
+    });
+  };
+
+  const handleSoundVol = (key: 'soft' | 'med' | 'loud') => {
+    const val = key === 'soft' ? 0.35 : key === 'loud' ? 1.0 : 0.72;
+    configureSoundEngine({ layoutMode: activeLayout.id, enabled: soundEnabled, volume: val });
+    playSound('tap', activeLayout.id);
+    onSaveSettings({
+      ...settings,
+      soundVolume: val,
+    });
+  };
 
   const handlePickTheme = (id: ThemeId) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -536,6 +571,85 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </Pressable>
             );
           })}
+        </View>
+      </View>
+
+      {/* ============ 7-LAYOUT SOUND FX ENGINE ============ */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="volume-high-outline" size={18} color={lp.ink} />
+            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
+              Âm thanh tương tác (7 bộ)
+            </Text>
+          </View>
+          <Switch
+            value={soundEnabled}
+            onValueChange={handleToggleSound}
+            trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
+          />
+        </View>
+
+        <Text style={[styles.desc, { fontFamily: lp.bodyFont, color: lp.muted }]}>
+          Đang dùng: <Text style={{ fontFamily: lp.boldFont, color: lp.ink }}>{activeSoundMeta.name}</Text> — {activeSoundMeta.vibe}. Tự động trộn êm với nhạc nền & tôn trọng công tắc im lặng iPhone.
+        </Text>
+
+        <View style={{ gap: 8, opacity: soundEnabled ? 1 : 0.45 }}>
+          <SlidingSegmented
+            options={[
+              { key: 'soft', label: 'Nhẹ' },
+              { key: 'med', label: 'Vừa' },
+              { key: 'loud', label: 'Rõ' },
+            ]}
+            value={soundVolKey}
+            onChange={handleSoundVol}
+            trackBg={lp.surfaceAlt}
+            trackBorder={lp.border}
+            pillBg={lp.accent2}
+            activeColor={lp.onAccent2}
+            inactiveColor={lp.muted}
+            fontFamily={lp.monoFont}
+            fontSize={10.5}
+            height={34}
+            radius={lp.chipRadius}
+            sound={false}
+          />
+
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {(
+              [
+                { cue: 'tap', label: 'Tap', icon: 'radio-button-on-outline' },
+                { cue: 'switch', label: 'Glide', icon: 'swap-horizontal-outline' },
+                { cue: 'capture', label: 'Shutter', icon: 'aperture-outline' },
+                { cue: 'success', label: 'Done', icon: 'checkmark-circle-outline' },
+              ] as Array<{ cue: SoundCue; label: string; icon: keyof typeof Ionicons.glyphMap }>
+            ).map((btn) => (
+              <Pressable
+                key={btn.cue}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  playSound(btn.cue, activeLayout.id);
+                }}
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
+                  paddingVertical: 9,
+                  backgroundColor: lp.surfaceAlt,
+                  borderWidth: 1,
+                  borderColor: lp.border,
+                  borderRadius: lp.innerRadius,
+                }}
+              >
+                <Ionicons name={btn.icon} size={13} color={lp.ink} />
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink }}>
+                  {btn.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       </View>
 

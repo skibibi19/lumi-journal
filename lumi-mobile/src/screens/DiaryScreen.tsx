@@ -35,6 +35,7 @@ import { TapeLabel } from '../components/ArtElements';
 import { StrengthJournalTab } from '../components/StrengthJournalTab';
 import { EntryVisual } from '../components/EntryVisual';
 import { DayOverviewModal } from '../components/DayOverviewModal';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutCard, LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
@@ -229,62 +230,23 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         title={mode === 'strength' ? 'Tập tạ' : 'Nhật ký'}
         accentColor={mode === 'strength' ? lp.accent3 : lp.accent}
         right={
-          <View
-            style={{
-              flexDirection: 'row',
-              backgroundColor: lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.isPaperRoll ? '#ECEEE8' : lp.cardBg,
-              borderWidth: 1,
-              borderColor: lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border,
-              borderRadius: 999,
-              padding: 3,
-              gap: 3,
-            }}
-          >
-            <Pressable
-              onPress={() => {
-                Haptics.selectionAsync();
-                setMode('write');
-              }}
-              style={{
-                paddingHorizontal: 11,
-                paddingVertical: 6,
-                borderRadius: 999,
-                backgroundColor: mode === 'write' ? (lp.id === 'metro' ? '#FFFFFF' : lp.accent) : 'transparent',
-              }}
-            >
-              <Text
-                style={{
-                  fontFamily: lp.monoFont,
-                  fontSize: 10,
-                  color: mode === 'write' ? (lp.id === 'metro' ? '#0030B4' : lp.onAccent) : lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : lp.muted,
-                }}
-              >
-                VIẾT
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                Haptics.selectionAsync();
-                setMode('strength');
-              }}
-              style={{
-                paddingHorizontal: 11,
-                paddingVertical: 6,
-                borderRadius: 999,
-                backgroundColor: mode === 'strength' ? lp.accent2 : 'transparent',
-              }}
-            >
-              <Text
-                style={{
-                  fontFamily: lp.monoFont,
-                  fontSize: 10,
-                  color: mode === 'strength' ? lp.onAccent2 : lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : lp.muted,
-                }}
-              >
-                TẬP TẠ
-              </Text>
-            </Pressable>
-          </View>
+          <SlidingSegmented
+            options={[
+              { key: 'write', label: 'VIẾT' },
+              { key: 'strength', label: 'TẬP TẠ' },
+            ]}
+            value={mode}
+            onChange={(next) => setMode(next)}
+            trackBg={lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.isPaperRoll ? '#ECEEE8' : lp.cardBg}
+            trackBorder={lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border}
+            pillBg={mode === 'strength' ? lp.accent2 : lp.id === 'metro' ? '#FFFFFF' : lp.accent}
+            activeColor={mode === 'strength' ? lp.onAccent2 : lp.id === 'metro' ? '#0030B4' : lp.onAccent}
+            inactiveColor={lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : lp.muted}
+            fontFamily={lp.monoFont}
+            fontSize={10}
+            height={32}
+            minOptionWidth={58}
+          />
         }
       />
 

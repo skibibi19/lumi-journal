@@ -43,6 +43,7 @@ import {
   isCardioExercise,
 } from '../lib/exerciseCatalog';
 import { parseStrengthWithAI, type ParsedStrengthExerciseItem } from '../lib/aiService';
+import { playSound, setSoundRecordingSuspended } from '../lib/soundEngine';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { GlassCard } from './LiquidGlass';
 import { ExercisePickerModal } from './ExercisePickerModal';
@@ -511,6 +512,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           allowsRecording: false,
           playsInSilentMode: true,
         }).catch(() => {});
+        setSoundRecordingSuspended(false);
         setParsing(false);
         setRecSeconds(0);
         voiceBusyRef.current = false;
@@ -526,6 +528,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         Alert.alert('Cần quyền Micro', 'Cho phép Vault truy cập micro để ghi âm bài tập tạ.');
         return;
       }
+      setSoundRecordingSuspended(true);
       // Guarantee previous session stopped cleanly before recording #2+
       if (recorder.isRecording) {
         await recorder.stop().catch(() => {});
@@ -550,6 +553,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         allowsRecording: false,
         playsInSilentMode: true,
       }).catch(() => {});
+      setSoundRecordingSuspended(false);
       Alert.alert('Không mở được micro', err instanceof Error ? err.message : 'Thử lại nhé.');
     } finally {
       voiceBusyRef.current = false;
@@ -573,6 +577,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     const nextCompleted = !target?.completed;
     updateSet(exIdx, setIdx, { completed: nextCompleted });
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    playSound(nextCompleted ? 'tap' : 'switch');
     if (nextCompleted) {
       setRestLeft(restTotal);
       setRestActive(true);
@@ -743,6 +748,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     };
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    playSound('success');
     onSaveSession(session, photoBase64);
     setSavedFlag(true);
     setTimeout(() => setSavedFlag(false), 2000);

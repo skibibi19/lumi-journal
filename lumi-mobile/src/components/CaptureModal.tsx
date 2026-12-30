@@ -31,6 +31,7 @@ import {
 import { estimateMealWithAI, estimateWorkoutWithAI } from '../lib/aiService';
 import { COLORS, useTheme } from '../theme';
 import { animateLayout } from './AppleMotion';
+import { SlidingSegmented } from './SlidingSegmented';
 import { useLayout } from '../lib/layoutContext';
 
 interface CaptureModalProps {
@@ -381,44 +382,28 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
         >
           {/* Sheet Header */}
           <View style={[styles.header, { backgroundColor: lp.isDark ? 'rgba(20,22,28,0.92)' : lp.modalBg, borderBottomColor: lp.border }]}>
-            <View style={[styles.segment, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
-              <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  animateLayout();
-                  setType('meal');
-                }}
-                style={[styles.segBtn, { borderRadius: lp.chipRadius }, type === 'meal' && { backgroundColor: lp.accent2 }]}
-              >
-                <Text style={[styles.segText, { fontFamily: lp.boldFont, color: type === 'meal' ? lp.onAccent2 : lp.muted }]}>
-                  Món ăn
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  animateLayout();
-                  setType('workout');
-                }}
-                style={[styles.segBtn, { borderRadius: lp.chipRadius }, type === 'workout' && { backgroundColor: lp.accent2 }]}
-              >
-                <Text style={[styles.segText, { fontFamily: lp.boldFont, color: type === 'workout' ? lp.onAccent2 : lp.muted }]}>
-                  Tập luyện
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  animateLayout();
-                  setType('moment');
-                }}
-                style={[styles.segBtn, { borderRadius: lp.chipRadius }, type === 'moment' && { backgroundColor: lp.accent2 }]}
-              >
-                <Text style={[styles.segText, { fontFamily: lp.boldFont, color: type === 'moment' ? lp.onAccent2 : lp.muted }]}>
-                  Khoảnh khắc
-                </Text>
-              </Pressable>
-            </View>
+            <SlidingSegmented
+              options={[
+                { key: 'meal', label: 'Món ăn' },
+                { key: 'workout', label: 'Tập luyện' },
+                { key: 'moment', label: 'Ảnh' },
+              ]}
+              value={type}
+              onChange={(next) => {
+                animateLayout();
+                setType(next);
+              }}
+              trackBg={lp.surfaceAlt}
+              trackBorder={lp.border}
+              pillBg={lp.accent2}
+              activeColor={lp.onAccent2}
+              inactiveColor={lp.muted}
+              fontFamily={lp.boldFont}
+              fontSize={12}
+              height={36}
+              radius={lp.chipRadius}
+              style={{ flex: 1, marginRight: 10 }}
+            />
             <Pressable
               onPress={onClose}
               style={[styles.closeBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: 999 }]}

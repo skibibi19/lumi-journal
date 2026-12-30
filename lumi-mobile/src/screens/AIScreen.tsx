@@ -20,6 +20,7 @@ import { askLumiAI } from '../lib/aiService';
 import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
 import { RichText } from '../components/RichText';
 import { FadeSlideIn, animateLayout } from '../components/AppleMotion';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 import { BreathingOrb } from '../components/ArtElements';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutCard, LayoutScreenHeader } from '../components/LayoutPrimitives';
@@ -164,42 +165,28 @@ export const AIScreen: React.FC<AIScreenProps> = ({
 
         {/* Mode selector + context switch */}
         <View style={styles.controlsRow}>
-          <View style={[styles.modeBar, { backgroundColor: lp.cardBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
-            {(
-              [
-                { key: 'standard', label: 'Nhanh', icon: 'sparkles-outline' },
-                { key: 'thinking', label: 'Tư duy', icon: 'bulb-outline' },
-                { key: 'research', label: 'Web', icon: 'globe-outline' },
-              ] as const
-            ).map((m) => {
-              const active = mode === m.key;
-              return (
-                <Pressable
-                  key={m.key}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    animateLayout();
-                    setMode(m.key);
-                  }}
-                  style={[styles.modePill, { borderRadius: lp.chipRadius }, active && { backgroundColor: lp.accent2 }]}
-                >
-                  <Ionicons
-                    name={m.icon}
-                    size={14}
-                    color={active ? lp.onAccent2 : lp.muted}
-                  />
-                  <Text
-                    style={[
-                      styles.modeText,
-                      { fontFamily: lp.monoFont, color: active ? lp.onAccent2 : lp.muted },
-                    ]}
-                  >
-                    {m.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SlidingSegmented
+            options={[
+              { key: 'standard', label: 'Nhanh', icon: 'sparkles-outline' },
+              { key: 'thinking', label: 'Tư duy', icon: 'bulb-outline' },
+              { key: 'research', label: 'Web', icon: 'globe-outline' },
+            ]}
+            value={mode}
+            onChange={(next) => {
+              animateLayout();
+              setMode(next);
+            }}
+            trackBg={lp.cardBg}
+            trackBorder={lp.border}
+            pillBg={lp.accent2}
+            activeColor={lp.onAccent2}
+            inactiveColor={lp.muted}
+            fontFamily={lp.monoFont}
+            fontSize={10.5}
+            height={36}
+            radius={lp.chipRadius}
+            style={{ flex: 1 }}
+          />
 
           <View style={styles.ctxSwitch}>
             <Text style={[styles.ctxLabel, { fontFamily: lp.monoFont, color: lp.canvasMuted }]}>Dữ liệu</Text>

@@ -29,6 +29,7 @@ import { estimateStepsFromImageWithAI, generateWeeklyCoachWithAI } from '../lib/
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { AnimatedBar, animateLayout } from '../components/AppleMotion';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
@@ -363,45 +364,28 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         title="Tiến độ"
         accentColor={lp.accent2}
         right={
-          <View style={styles.periodWrap}>
-            {([7, 14, 30] as PeriodDays[]).map((p) => {
-              const active = period === p;
-              return (
-                <Pressable
-                  key={p}
-                  onPress={() => {
-                    Haptics.selectionAsync();
-                    animateLayout();
-                    setPeriod(p);
-                  }}
-                  style={[
-                    styles.periodKey,
-                    {
-                      backgroundColor: active
-                        ? lp.id === 'metro' ? '#FFFFFF' : lp.accent2
-                        : lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.surfaceAlt,
-                      borderColor: lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border,
-                      borderRadius: lp.chipRadius,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.periodTxt,
-                      {
-                        fontFamily: lp.monoFont,
-                        color: active
-                          ? lp.id === 'metro' ? '#0030B4' : lp.onAccent2
-                          : lp.id === 'metro' ? '#FFFFFF' : lp.ink,
-                      },
-                    ]}
-                  >
-                    {p}D
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SlidingSegmented
+            options={[
+              { key: 7, label: '7D' },
+              { key: 14, label: '14D' },
+              { key: 30, label: '30D' },
+            ]}
+            value={period}
+            onChange={(next) => {
+              animateLayout();
+              setPeriod(next as PeriodDays);
+            }}
+            trackBg={lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.surfaceAlt}
+            trackBorder={lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border}
+            pillBg={lp.id === 'metro' ? '#FFFFFF' : lp.accent2}
+            activeColor={lp.id === 'metro' ? '#0030B4' : lp.onAccent2}
+            inactiveColor={lp.id === 'metro' ? '#FFFFFF' : lp.ink}
+            fontFamily={lp.monoFont}
+            fontSize={10.5}
+            height={32}
+            minOptionWidth={38}
+            radius={lp.chipRadius}
+          />
         }
       />
 

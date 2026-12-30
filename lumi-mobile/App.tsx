@@ -54,6 +54,7 @@ import { LayoutContext, getLayoutSpec } from './src/lib/layoutContext';
 import { formatDateKey } from './src/lib/dateUtils';
 import { COLORS, DISPLAY, MONO, ThemeContext, applyThemeToColors } from './src/theme';
 import { getThemePreset, type ThemeId } from './src/lib/themePresets';
+import { configureSoundEngine, playSound } from './src/lib/soundEngine';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { MomentsScreen } from './src/screens/MomentsScreen';
 import { DiaryScreen } from './src/screens/DiaryScreen';
@@ -438,6 +439,7 @@ function LumiApp() {
   const switchTab = (tab: ActiveTab) => {
     if (tab !== activeTab) {
       Haptics.selectionAsync();
+      playSound('switch');
       // Determine smooth horizontal slide direction from tab order
       slideDir.current = TAB_ORDER[tab] >= TAB_ORDER[activeTab] ? 1 : -1;
       setActiveTab(tab);
@@ -747,6 +749,7 @@ function LumiApp() {
   };
 
   const handleSaveEntry = async (entry: LogEntry, photoBase64?: string) => {
+    playSound('success');
     const next = [entry, ...entriesRef.current.filter((i) => i.id !== entry.id)];
     setEntries(next);
     await storage.saveEntries(next);
@@ -828,6 +831,7 @@ function LumiApp() {
   };
 
   const handleSaveDiary = async (diary: DiaryEntry, photoBase64?: string) => {
+    playSound('success');
     const next = [
       diary,
       ...diariesRef.current.filter((i) => i.date !== diary.date && i.id !== diary.id),
@@ -969,6 +973,13 @@ function LumiApp() {
     diaries.filter((d) => d.photoUri && !/^https?:\/\//i.test(d.photoUri)).length +
     strengthSessions.filter((s) => s.photoUri && !/^https?:\/\//i.test(s.photoUri)).length;
   const displayAppName = (settings.appDisplayName || 'VAULT').toUpperCase();
+  useEffect(() => {
+    configureSoundEngine({
+      layoutMode: activeLayout.id,
+      enabled: settings.soundEnabled !== false,
+      volume: settings.soundVolume ?? 0.72,
+    });
+  }, [activeLayout.id, settings.soundEnabled, settings.soundVolume]);
   const todayPlanKey = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
   const todayPlan = workoutPlan.schedule[todayPlanKey];
 

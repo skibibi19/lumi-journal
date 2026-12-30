@@ -40,6 +40,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   geminiApiKey: '',
   layoutMode: 'field',
   appDisplayName: 'Vault',
+  soundEnabled: true,
+  soundVolume: 0.72,
 };
 
 async function readJson<T>(key: string, fallback: T): Promise<T> {
@@ -134,6 +136,8 @@ export const storage = {
       biometrics: { ...DEFAULT_BIOMETRICS, ...(saved.biometrics ?? {}) },
       geminiApiKey: apiKey,
       layoutMode: saved.layoutMode ?? 'field',
+      soundEnabled: saved.soundEnabled ?? true,
+      soundVolume: saved.soundVolume ?? 0.72,
     };
   },
 

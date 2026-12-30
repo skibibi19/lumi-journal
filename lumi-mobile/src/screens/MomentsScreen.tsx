@@ -19,6 +19,7 @@ import { formatReadableDate, formatTime } from '../lib/dateUtils';
 import { COLORS, DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { EntryVisual } from '../components/EntryVisual';
 import { FadeSlideIn, SMOOTH_EASE, animateLayout } from '../components/AppleMotion';
+import { SlidingSegmented } from '../components/SlidingSegmented';
 import { TapeLabel } from '../components/ArtElements';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
@@ -284,86 +285,52 @@ export const MomentsScreen: React.FC<MomentsScreenProps> = ({
           }
         />
 
-      {/* Filter + View mode switch */}
+      {/* Filter + View mode switch (smooth Liquid Glass sliding capsules) */}
       <View style={styles.toolbar}>
-        <View style={styles.filterGroup}>
-          {(
-            [
-              { key: 'all', label: 'Tất cả' },
-              { key: 'moment', label: 'Ảnh' },
-              { key: 'meal', label: 'Món' },
-              { key: 'workout', label: 'Tập' },
-            ] as const
-          ).map((tab) => {
-            const selected = filter === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  animateLayout();
-                  setFilter(tab.key);
-                }}
-                style={[
-                  styles.filterKey,
-                  {
-                    backgroundColor: selected ? lp.accent : lp.isPaperRoll ? '#ECEEE8' : lp.cardBg,
-                    borderColor: selected ? lp.accent : lp.border,
-                    borderRadius: lp.chipRadius,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterTxt,
-                    { fontFamily: lp.boldFont, color: selected ? lp.onAccent : lp.ink },
-                  ]}
-                >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SlidingSegmented
+          options={[
+            { key: 'all', label: 'Tất cả' },
+            { key: 'moment', label: 'Ảnh' },
+            { key: 'meal', label: 'Món' },
+            { key: 'workout', label: 'Tập' },
+          ]}
+          value={filter}
+          onChange={(next) => {
+            animateLayout();
+            setFilter(next);
+          }}
+          trackBg={lp.isPaperRoll ? '#ECEEE8' : lp.cardBg}
+          trackBorder={lp.border}
+          pillBg={lp.accent}
+          activeColor={lp.onAccent}
+          inactiveColor={lp.ink}
+          fontFamily={lp.boldFont}
+          fontSize={11.5}
+          height={35}
+          radius={lp.chipRadius}
+          style={{ flex: 1, marginRight: 8 }}
+        />
 
-        <View style={[styles.modeSwitch, { backgroundColor: lp.isPaperRoll ? '#ECEEE8' : lp.cardBg, borderColor: lp.border, borderRadius: lp.chipRadius }]}>
-          <Pressable
-            onPress={() => {
-              Haptics.selectionAsync();
-              animateLayout();
-              setViewMode('stack');
-            }}
-            style={[
-              styles.modeBtn,
-              { borderRadius: lp.chipRadius },
-              viewMode === 'stack' && { backgroundColor: lp.accent },
-            ]}
-          >
-            <Ionicons
-              name="layers-outline"
-              size={15}
-              color={viewMode === 'stack' ? lp.onAccent : lp.ink}
-            />
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              Haptics.selectionAsync();
-              animateLayout();
-              setViewMode('grid');
-            }}
-            style={[
-              styles.modeBtn,
-              { borderRadius: lp.chipRadius },
-              viewMode === 'grid' && { backgroundColor: lp.accent },
-            ]}
-          >
-            <Ionicons
-              name="grid-outline"
-              size={14}
-              color={viewMode === 'grid' ? lp.onAccent : lp.ink}
-            />
-          </Pressable>
-        </View>
+        <SlidingSegmented
+          options={[
+            { key: 'stack', icon: 'layers-outline', accessibilityLabel: 'Chế độ xếp chồng' },
+            { key: 'grid', icon: 'grid-outline', accessibilityLabel: 'Chế độ lưới' },
+          ]}
+          value={viewMode}
+          onChange={(next) => {
+            animateLayout();
+            setViewMode(next);
+          }}
+          trackBg={lp.isPaperRoll ? '#ECEEE8' : lp.cardBg}
+          trackBorder={lp.border}
+          pillBg={lp.accent}
+          activeColor={lp.onAccent}
+          inactiveColor={lp.ink}
+          fontFamily={lp.boldFont}
+          height={35}
+          minOptionWidth={36}
+          radius={lp.chipRadius}
+        />
       </View>
 
       {items.length === 0 ? (

@@ -2,7 +2,7 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v2.3.3** (`Vault-v2.3.3-unsigned.ipa`, `buildNumber: 11`).
+> Phiên bản hiện tại: **v2.4.0** (`Vault-v2.4.0-unsigned.ipa`, `buildNumber: 12`).
 
 ## Bugs cần sửa
 - [x] **Sổ (`DayOverviewModal`) — Bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` bị văng app trên iOS (v2.3.3 hotfix):**
@@ -98,3 +98,7 @@
   - Sửa triệt để lỗi **`REC VOICE` / AI Dictate lần 2 bị treo load** (`AbortController` timeout, ưu tiên non-lite `flash` cho audio, `voiceBusyRef`, `AVAudioSession` release, dọn file `.m4a` cũ, `draftId` riêng chống đụng state, nút `×` xóa nhanh).
   - **3 vòng QA người dùng thật (`14/14` unit + WCAG AA tests, `13/13` ảnh Supabase HTTP `200`, `tsc --noEmit` = `0`, web + iOS Hermes bundle = `0`):** sửa thêm lỗi `totalCalorieGoal` → `effectiveCalories`, lỗi đồng bộ offline/online cho ảnh nhật ký/tập tạ, lỗi `parseStrengthLocally` hiểu nhầm `"5 km"`/`"340 kcal"` thành `kg` và cắt nhầm dấu phẩy thập phân Việt (`"82,5kg"`, `"5,2km"`), lỗi `"cardio": {}`, đổi `RPE` sang `DecimalDraftInput`, và dọn nốt chữ `"Lumi"` cũ sang `"Vault"`.
 - `2026-12-30` — **v2.3.3** (Run #14, `buildNumber: 11`) — **Hotfix crash iOS khi bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` trong `Sổ` (`DayOverviewModal`):** giữ `<Modal>` luôn mount khi dismiss, chuyển `<DayOverviewModal>` ra khỏi `<ScrollView>`, chờ native `onDismiss` qua `closeAndRun()` trước khi chuyển mode / mở `CaptureModal`, bỏ `animateLayout()` xung đột Fabric, giữ `overviewDate` khi slide-down & thêm fallback meta/array guards.
+- `2026-12-30` — **v2.4.0** (Run #15, `buildNumber: 12`) — **Thanh trượt Liquid Glass kiểu iOS 26 + 7 bộ Sound FX riêng theo từng layout:**
+  - Nâng cấp **`LiquidDock.tsx`** (`SlidingDockRail`) cho đủ **7 thanh điều hướng** (`#1 Field` → `#7 Thermal Receipt`): viên kính mờ trượt mượt đàn hồi (có stretch + specular rim lift), hỗ trợ cả **chạm** lẫn **giữ & vuốt trượt liên tục ngang thanh dock** kèm rung `haptics` & tiếng tick ở mỗi tab.
+  - Tạo **`SlidingSegmented.tsx`** (GPU `translateX` + `scaleX` stretch + kéo trượt ngón tay) và áp dụng toàn app: `DiaryScreen` (`VIẾT`/`TẬP TẠ`), `CaptureModal` (`Món ăn`/`Tập luyện`/`Ảnh`), `AIScreen` (`Nhanh`/`Tư duy`/`Web`), `ProgressScreen` (`7D`/`14D`/`30D`), `MomentsScreen` (`Tất cả`/`Ảnh`/`Món`/`Tập` + `Stack`/`Grid`), và `SettingsScreen` (âm lượng `Nhẹ`/`Vừa`/`Rõ`).
+  - Tổng hợp mới **28 file `.wav` offline** (`assets/sounds/`, **178.3 KB**) cho 7 bộ âm thanh riêng (`OP-1 Mechanical`, `Cotton & Cedar`, `Liquid Glass`, `FM Transit Blip`, `Leica M Shutter`, `Shinkansen Chime`, `Thermal Register`) × 4 cues (`tap`, `switch`, `capture`, `success`), chạy qua **`soundEngine.ts`** (`expo-audio`, `mixWithOthers`, tự tạm ngưng khi `REC VOICE`, tôn trọng công tắc im lặng iPhone) + mục nghe thử trực tiếp trong Cài đặt.
