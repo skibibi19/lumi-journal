@@ -1,0 +1,87 @@
+name: Build ToneLab Unsigned iOS IPA (Free / iloader)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'tonelab-mobile/**'
+      - '.github/workflows/build-tonelab-ipa.yml'
+
+jobs:
+  build-tonelab-unsigned:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Xcode and Swift toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        working-directory: tonelab-mobile
+        run: npm install --legacy-peer-deps
+
+      - name: TypeScript check
+        working-directory: tonelab-mobile
+        run: npx tsc --noEmit
+
+      - name: Generate native iOS project (Expo Prebuild)
+        working-directory: tonelab-mobile
+        run: npx expo prebuild --platform ios --no-install --clean
+
+      - name: Verify ToneDSP local module autolinking
+        working-directory: tonelab-mobile
+        run: npx expo-modules-autolinking resolve --platform apple --json | grep -i "ToneDSP" || (echo "ToneDSP module not autolinked!" && exit 1)
+
+      - name: Install CocoaPods
+        working-directory: tonelab-mobile/ios
+        run: pod install
+
+      - name: Build unsigned Release app
+        working-directory: tonelab-mobile/ios
+        run: |
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: Read app version
+        id: app_ver
+        working-directory: tonelab-mobile
+        run: |
+          VER=$(node -p "require('./app.json').expo.version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Building ToneLab v$VER"
+
+      - name: Package unsigned IPA
+        working-directory: tonelab-mobile/ios
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -r "../../ToneLab-v${{ steps.app_ver.outputs.version }}-unsigned.ipa" Payload
+
+      - name: Upload versioned unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ToneLab-v${{ steps.app_ver.outputs.version }}-unsigned-ipa
+          path: ToneLab-v${{ steps.app_ver.outputs.version }}-unsigned.ipa
+          retention-days: 14
