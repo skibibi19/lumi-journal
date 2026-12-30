@@ -14,7 +14,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import type { ActivityLevel, Biometrics, GoalType, LayoutMode, SexType, UserSettings } from '../types';
+import type { ActivityLevel, AnimeLayoutId, Biometrics, CustomHeroConfig, GoalType, LayoutMode, SexType, UserSettings } from '../types';
 import { testGeminiApiKey } from '../lib/aiService';
 import {
   ACTIVITY_META,
@@ -38,6 +38,9 @@ import {
 import { useLayout } from '../lib/layoutContext';
 import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 import { SlidingSegmented } from '../components/SlidingSegmented';
+import { ANIME_CHARACTER_META } from '../components/AnimeLayoutView';
+import { HeroPortraitModal } from '../components/HeroPortraitModal';
+import { isValidCustomHero, resolveHeroPalette } from '../lib/heroThemes';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { Linking } from 'react-native';
@@ -140,6 +143,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [testing, setTesting] = useState(false);
   const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [deletingAcc, setDeletingAcc] = useState(false);
+  const [heroStudioOpen, setHeroStudioOpen] = useState(false);
+  const [heroStudioSlot, setHeroStudioSlot] = useState<AnimeLayoutId>('jujutsu');
 
   useEffect(() => {
     getSupabaseConfig().then((cfg) => {
@@ -362,6 +367,28 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     });
   };
 
+  const handleSaveCustomHero = (
+    slot: AnimeLayoutId,
+    hero: CustomHeroConfig | null,
+    options: { applyToAllSlots: boolean }
+  ) => {
+    const nextMap: Partial<Record<AnimeLayoutId, CustomHeroConfig>> = {
+      ...(settings.customHeroes ?? {}),
+    };
+    const slots: AnimeLayoutId[] = options.applyToAllSlots
+      ? ['jujutsu', 'clover', 'slayer']
+      : [slot];
+    for (const s of slots) {
+      if (hero) nextMap[s] = hero;
+      else delete nextMap[s];
+    }
+    onSaveSettings({
+      ...settings,
+      layoutMode: slot,
+      customHeroes: nextMap,
+    });
+  };
+
   const activeLayout = getLayoutPreset(settings.layoutMode);
   const soundEnabled = settings.soundEnabled !== false;
   const soundVol = settings.soundVolume ?? 0.72;
@@ -503,6 +530,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   };
 
   return (
+    <View style={styles.root}>
     <ScrollView
       style={styles.root}
       contentContainerStyle={styles.content}
@@ -568,6 +596,92 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   </Text>
                 </View>
                 {active && <Ionicons name="checkmark-circle" size={20} color={lp.accent} />}
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* ============ HERO PORTRAIT STUDIO (#8 -> #10) ============ */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="sparkles-outline" size={18} color={lp.ink} />
+            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
+              Chân dung Hero & Hiệu ứng động
+            </Text>
+          </View>
+          <TapeLabel
+            text="STUDIO"
+            bg={lp.accent2}
+            color={lp.onAccent2}
+            style={{ borderRadius: lp.chipRadius }}
+          />
+        </View>
+        <Text style={[styles.desc, { fontFamily: lp.bodyFont, color: lp.muted }]}>
+          Thêm ảnh bất kỳ (người, anime, gym, PNG tách nền iPhone) — Vault tự phủ hào quang, hòa nền thông minh, tàn lửa/mưa sấm & vòng cổ ngữ xoay 60fps:
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['jujutsu', 'clover', 'slayer'] as AnimeLayoutId[]).map((slotId) => {
+            const m = ANIME_CHARACTER_META[slotId];
+            const custom = settings.customHeroes?.[slotId];
+            const hasCustom = isValidCustomHero(custom);
+            const pal = resolveHeroPalette(slotId, hasCustom ? custom.auraPreset : 'auto');
+            return (
+              <Pressable
+                key={slotId}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  playSound('switch', slotId);
+                  setHeroStudioSlot(slotId);
+                  setHeroStudioOpen(true);
+                }}
+                style={{
+                  flex: 1,
+                  borderRadius: lp.innerRadius,
+                  borderWidth: 1.4,
+                  borderColor: hasCustom ? pal.secondary : lp.border,
+                  backgroundColor: pal.cardGrad[0],
+                  paddingVertical: 11,
+                  paddingHorizontal: 8,
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <View
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 14,
+                    backgroundColor: `${pal.primary}55`,
+                    borderWidth: 1,
+                    borderColor: pal.secondary,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Ionicons
+                    name={hasCustom ? 'sparkles' : m.badgeIcon}
+                    size={14}
+                    color={pal.secondary}
+                  />
+                </View>
+                <Text
+                  style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: '#FFFFFF' }}
+                  numberOfLines={1}
+                >
+                  {slotId === 'jujutsu' ? '#8 TOJI' : slotId === 'clover' ? '#9 JINWOO' : '#10 BATMAN'}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: lp.bodyFont,
+                    fontSize: 9.5,
+                    color: hasCustom ? pal.secondary : 'rgba(255,255,255,0.6)',
+                  }}
+                  numberOfLines={1}
+                >
+                  {hasCustom ? 'Đã tùy chỉnh' : 'Mặc định'}
+                </Text>
               </Pressable>
             );
           })}
@@ -1478,6 +1592,18 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       </View>
       </LayoutPaperShell>
     </ScrollView>
+
+    <HeroPortraitModal
+      visible={heroStudioOpen}
+      layoutMode={heroStudioSlot}
+      layoutLabel={ANIME_CHARACTER_META[heroStudioSlot].label}
+      userName={settings.name}
+      defaultAssets={ANIME_CHARACTER_META[heroStudioSlot].assets}
+      currentHero={settings.customHeroes?.[heroStudioSlot] ?? null}
+      onClose={() => setHeroStudioOpen(false)}
+      onSave={(hero, options) => handleSaveCustomHero(heroStudioSlot, hero, options)}
+    />
+    </View>
   );
 };
 

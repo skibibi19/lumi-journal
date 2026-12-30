@@ -13,6 +13,8 @@ import {
   MEAL_META,
   MOOD_META,
   SPORT_META,
+  type AnimeLayoutId,
+  type CustomHeroConfig,
   type DaySplitPlan,
   type DiaryEntry,
   type EntryType,
@@ -56,6 +58,11 @@ interface TodayScreenProps {
   onOpenStrengthToday: () => void;
   onGoToAI: () => void;
   onGoToMoments: () => void;
+  onSaveCustomHero?: (
+    slot: AnimeLayoutId,
+    hero: CustomHeroConfig | null,
+    options: { applyToAllSlots: boolean }
+  ) => void;
 }
 
 export const TodayScreen: React.FC<TodayScreenProps> = ({
@@ -77,6 +84,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   onOpenStrengthToday,
   onGoToAI,
   onGoToMoments,
+  onSaveCustomHero,
 }) => {
   const { theme } = useTheme();
   const tc = theme.colors;
@@ -122,6 +130,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         onOpenCapture={onOpenCapture}
         onEditEntry={onEditEntry}
         onGoToDiary={onGoToDiary}
+        onSaveCustomHero={onSaveCustomHero}
       />
     );
   }

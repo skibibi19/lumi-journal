@@ -2,7 +2,7 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v2.6.0** (`Vault-v2.6.0-unsigned.ipa`, `buildNumber: 14`).
+> Phiên bản hiện tại: **v2.7.0** (`Vault-v2.7.0-unsigned.ipa`, `buildNumber: 15`).
 
 ## Bugs cần sửa
 - [x] **Sổ (`DayOverviewModal`) — Bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` bị văng app trên iOS (v2.3.3 hotfix):**
@@ -24,6 +24,13 @@
 - [x] **MomentsScreen / Instant Stack gesture:** Animation **vuốt ngang lúc xem ảnh bị dính với vuốt dọc xuống (ScrollView)** gây khựng — đã khóa `scrollEnabled={!stackDragging}` và ưu tiên capture gesture ngang (`onMoveShouldSetPanResponderCapture`).
 
 ## Tính năng / Cải tiến muốn thêm
+- [x] **Hero Portrait Studio — Ảnh chân dung tùy chỉnh + Hiệu ứng động tự động (v2.7.0):**
+  - Cho phép user chọn hoặc chụp ảnh bất kỳ cho 3 slot RPG **`#8`–`#10`** (riêng từng slot hoặc bật áp dụng chung cả 3), mở ngay từ nút **`ĐỔI ẢNH` / `SỬA ẢNH`** trên thẻ Hero hoặc mục **Chân dung Hero & Hiệu ứng động** trong Cài đặt.
+  - **Tự động nhận diện PNG tách nền:** chọn ảnh bằng `allowsEditing: false` để giữ kênh alpha (iOS *Nhấn giữ tách chủ thể* PNG); tự đặt chế độ `Tách nền` + bật vòng cổ ngữ xoay sau lưng. Ảnh thường tự chuyển chế độ `Hòa nền` (feather 3 hướng không lộ viền chữ nhật).
+  - **3 chế độ hòa trộn:** `Hòa nền` / `Toàn thẻ` / `Tách nền` + thu phóng (`0.88x`–`1.28x`) & chỉnh vị trí dọc (`Cao` / `Giữa` / `Thấp`).
+  - **6 tông hào quang tự động + `Tự động`:** `Chú lực`, `Quân vương`, `Gotham`, `Hỏa diệm`, `Lục bảo`, `Noir` (tự đồng bộ màu viền, thanh XP, chỉ số, quest badge & macro strip).
+  - **5 kiểu chuyển động 60fps:** `Tàn lửa`, `Mưa rơi`, `Cổ ngữ` (vòng vector SVG sắc nét xoay vô hạn), `Sóng khí` (vòng xung kích nở ra), `Tĩnh lặng`, kèm cường độ `Nhẹ` / `Vừa` / `Mạnh`, bật/tắt vòng cổ ngữ, tia chớp sấm và dòng mô tả riêng.
+  - Lưu cục bộ an toàn bằng `persistPhotoToDocuments` (giữ đuôi `.png`/`.webp`/`.jpg`), dọn file cũ khi đổi ảnh, không thay đổi schema Supabase, 100% offline.
 - [x] **Unified Day Dossier + Chụp/Chọn ảnh cho Nhật ký viết & Tập tạ (v2.3.2):**
   - Thêm nút **Chụp ảnh / Chọn ảnh / Xóa ảnh** ngay trong **`JRN → VIẾT`** (`DiaryEntry.photoUri` + DB `diary_entries.photo_url` + bucket `lumi-photos`).
   - Thêm nút **Chụp ảnh / Chọn ảnh / Xóa ảnh** ngay trong **`JRN → TẬP TẠ`** (`StrengthSession.photoUri` + DB `strength_sessions.photo_url` + đồng bộ thẳng sang `FIELD LOG` để hiển thị ảnh buổi tập thật thay vì ép icon gym mặc định).

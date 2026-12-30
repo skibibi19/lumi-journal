@@ -30,7 +30,9 @@ import {
 } from '@expo-google-fonts/jetbrains-mono';
 import {
   type ActiveTab,
+  type AnimeLayoutId,
   type ChatMessage,
+  type CustomHeroConfig,
   type DailyStepsMap,
   type DailyWeightMap,
   type DiaryEntry,
@@ -899,6 +901,26 @@ function LumiApp() {
     if (userId) cloudSync.upsertProfile(userId, next).catch(() => {});
   };
 
+  const handleSaveCustomHero = async (
+    slot: AnimeLayoutId,
+    hero: CustomHeroConfig | null,
+    options: { applyToAllSlots: boolean }
+  ) => {
+    const nextMap: Partial<Record<AnimeLayoutId, CustomHeroConfig>> = {
+      ...(settings.customHeroes ?? {}),
+    };
+    const targets: AnimeLayoutId[] = options.applyToAllSlots
+      ? ['jujutsu', 'clover', 'slayer']
+      : [slot];
+    for (const t of targets) {
+      if (hero) nextMap[t] = hero;
+      else delete nextMap[t];
+    }
+    const next: UserSettings = { ...settings, customHeroes: nextMap };
+    setSettings(next);
+    await storage.saveSettings(next);
+  };
+
   const handleSetThemeId = (id: ThemeId) => {
     const preset = getThemePreset(id);
     applyThemeToColors(preset);
@@ -1186,6 +1208,7 @@ function LumiApp() {
             }}
             onGoToAI={() => switchTab('ai')}
             onGoToMoments={() => switchTab('moments')}
+            onSaveCustomHero={handleSaveCustomHero}
           />
         )}
 

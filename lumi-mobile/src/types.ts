@@ -24,6 +24,37 @@ export type LayoutMode =
   | 'clover'
   | 'slayer';
 
+export type AnimeLayoutId = 'jujutsu' | 'clover' | 'slayer';
+
+export type HeroAuraPreset =
+  | 'auto'
+  | 'cursed'
+  | 'monarch'
+  | 'gotham'
+  | 'solar'
+  | 'emerald'
+  | 'noir';
+
+export type HeroMotionStyle = 'embers' | 'rain' | 'runes' | 'aura' | 'pulse';
+
+export type HeroBlendMode = 'fade' | 'full' | 'cutout';
+
+export type HeroIntensity = 'soft' | 'medium' | 'high';
+
+export interface CustomHeroConfig {
+  photoUri: string;
+  auraPreset: HeroAuraPreset;
+  motionStyle: HeroMotionStyle;
+  blendMode: HeroBlendMode;
+  intensity: HeroIntensity;
+  scale: number; // 0.85 .. 1.3
+  focusY: number; // -20 .. 20 vertical nudge
+  showRuneRing: boolean;
+  showLightning: boolean;
+  tagline?: string;
+  updatedAt: string;
+}
+
 export interface MacroInfo {
   protein: number;
   carbs: number;
@@ -190,6 +221,7 @@ export interface UserSettings {
   appDisplayName?: string; // optional custom name picked by user
   soundEnabled?: boolean;
   soundVolume?: number; // 0.0 -> 1.0
+  customHeroes?: Partial<Record<AnimeLayoutId, CustomHeroConfig>>;
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';
