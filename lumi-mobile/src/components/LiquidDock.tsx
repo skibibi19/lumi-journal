@@ -352,22 +352,22 @@ const SlidingDockRail: React.FC<SlidingDockRailProps> = ({
         };
       case 'clover':
         return {
-          bg: 'rgba(201,24,46,0.34)',
-          border: '#F4B942',
+          bg: 'rgba(91,62,255,0.34)',
+          border: '#38BDF8',
           radius: 16,
           insetY: 7,
-          glowColor: '#E11D38',
+          glowColor: '#5B3EFF',
           glowOpacity: 0.55,
           isUnderline: false,
         };
       case 'slayer':
         return {
-          bg: 'rgba(255,79,23,0.34)',
-          border: '#FFB800',
+          bg: 'rgba(185,28,28,0.38)',
+          border: '#FF4D4D',
           radius: 16,
           insetY: 7,
-          glowColor: '#FF4F17',
-          glowOpacity: 0.55,
+          glowColor: '#DC2626',
+          glowOpacity: 0.58,
           isUnderline: false,
         };
     }
@@ -430,13 +430,13 @@ const SlidingDockRail: React.FC<SlidingDockRailProps> = ({
         );
       case 'clover':
         return (
-          <Text style={[styles.animeTxt, active && { color: '#F4B942' }]}>
+          <Text style={[styles.animeTxt, active && { color: '#38BDF8' }]}>
             {tab.label}
           </Text>
         );
       case 'slayer':
         return (
-          <Text style={[styles.animeTxt, active && { color: '#FFB800' }]}>
+          <Text style={[styles.animeTxt, active && { color: '#FF4D4D' }]}>
             {tab.label}
           </Text>
         );
@@ -724,16 +724,16 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
   if (layoutMode === 'jujutsu' || layoutMode === 'clover' || layoutMode === 'slayer') {
     const plusColors: [string, string] =
       layoutMode === 'jujutsu'
-        ? ['#6D4AFF', '#00E5FF']
+        ? ['#6D4AFF', '#C4B5FD']
         : layoutMode === 'clover'
-          ? ['#E11D38', '#F4B942']
-          : ['#FF4F17', '#FFB800'];
+          ? ['#5B3EFF', '#38BDF8']
+          : ['#B91C1C', '#FF4D4D'];
     const labels =
       layoutMode === 'jujutsu'
-        ? { today: 'HUD', moments: 'CAM', diary: 'SỔ', ai: 'AI' }
+        ? { today: 'TOJI', moments: 'CAM', diary: 'SỔ', ai: 'AI' }
         : layoutMode === 'clover'
-          ? { today: 'RPG', moments: 'ẢNH', diary: 'SỔ', ai: 'AI' }
-          : { today: 'HUD', moments: 'ẢNH', diary: 'TẬP', ai: 'AI' };
+          ? { today: 'SYS', moments: 'ẢNH', diary: 'SỔ', ai: 'AI' }
+          : { today: 'BAT', moments: 'ẢNH', diary: 'TẬP', ai: 'AI' };
     return (
       <View style={[styles.floatWrap, { bottom: bottomOffset }]}>
         <GlassCard variant="pill-dark" radius={24}>

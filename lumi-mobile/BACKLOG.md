@@ -2,7 +2,7 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v2.5.0** (`Vault-v2.5.0-unsigned.ipa`, `buildNumber: 13`).
+> Phiên bản hiện tại: **v2.6.0** (`Vault-v2.6.0-unsigned.ipa`, `buildNumber: 14`).
 
 ## Bugs cần sửa
 - [x] **Sổ (`DayOverviewModal`) — Bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` bị văng app trên iOS (v2.3.3 hotfix):**
@@ -108,3 +108,8 @@
   - **`#10 Breathing Blade` (Hơi Thở Mặt Trời / Demon Slayer):** lửa cam `#FF4F17` + vàng hổ phách `#FFB800` + sương nước `#38BDF8`, vòng ấn 8 cánh xoay, tàn lửa bay lên động + âm thanh `Nichirin Flame`.
   - **`AnimeLayoutView.tsx`:** HUD chuẩn RPG (`DAY / 66`, streak/trophy/XP thật từ dữ liệu Vault, `LV` + thanh XP 10 vạch, 5 chỉ số `CON/FOC/DIS/STR/WIS`, Rank Crest, `DAILY QUEST` & thẻ nhiệm vụ full-bleed ảnh có scrim đọc rõ chữ).
   - Thêm 3 bộ WAV anime (**12 file, 110.8 KB**) + 3 tranh gốc tối ưu (**204 KB**) + hình nền hạt lửa/năng lượng bay động trên `LayoutMeshBackdrop`.
+- `2026-12-30` — **v2.6.0** (Run #17, `buildNumber: 14`) — **Tích hợp trực tiếp 3 bộ Wallpaper Engine `scene.pkg` đa lớp thật (`#8 Toji Fushiguro`, `#9 Sung Jinwoo`, `#10 The Batman 2022`):**
+  - **`#8 Toji Fushiguro` (*Jujutsu Kaisen*):** tách nền `toji_hero.png`, mặt trăng tím + chữ 伏黒甚爾 (`toji_moon.png` thở nhẹ), dây xích đung đưa parallax (`toji_chain.png`).
+  - **`#9 Sung Jinwoo` (*Solo Leveling*):** ghép chuẩn `CHARSHEET.png` (`jinwoo_hero.png` — mắt vàng phát sáng + tóc + tay cầm dao găm), vòng cổ ngữ xoay 360° (`jinwoo_ring.png`), nền Shadow Energy (`jinwoo_bg.jpg`), đổi bảng màu tím-xanh Monarch + bộ âm thanh **`Solo Leveling · System`** (*ping hologram, chém dao bóng tối, Level Up*).
+  - **`#10 The Batman 2022` (*Stand in Red*):** bóng Batman dơi đỏ (`batman_hero.png`), nền mưa đỏ Gotham (`batman_bg.jpg`), mưa rơi chéo liên tục + chớp sấm chớp lóe mỗi ~5s + bộ âm thanh **`Batman · Gotham Noir`** (*bước chân mưa, áo choàng, sấm rền & kèn đồng noir 2 nốt*).
+  - *Giữ nguyên ID (`jujutsu`, `clover`, `slayer`) để không làm mất lựa chọn đã lưu trên iPhone!*

@@ -11,7 +11,6 @@ import {
   type ImageSourcePropType,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Svg, { Circle, G, Line, Polygon } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -20,7 +19,6 @@ import {
   type DaySplitPlan,
   type DiaryEntry,
   type EntryType,
-  type LayoutMode,
   type LogEntry,
   type StrengthSession,
   type UserSettings,
@@ -39,12 +37,15 @@ import { EntryVisual } from './EntryVisual';
 
 export type AnimeLayoutId = 'jujutsu' | 'clover' | 'slayer';
 
-interface AnimeThemeConfig {
+interface CharacterThemeConfig {
   id: AnimeLayoutId;
   code: string;
   tagline: string;
-  portrait: ImageSourcePropType;
-  bgBase: string;
+  heroImg: ImageSourcePropType;
+  bgImg?: ImageSourcePropType;
+  midBackImg?: ImageSourcePropType; // moon (Toji) / rune circle (Jinwoo)
+  midChainImg?: ImageSourcePropType; // parallax swaying chain (Toji)
+  heroStyle: { width: number; height: number; right: number; bottom: number };
   cardGrad: [string, string];
   auraOuter: string;
   auraInner: string;
@@ -57,65 +58,76 @@ interface AnimeThemeConfig {
   xpFill: string;
   ranks: string[];
   badgeIcon: keyof typeof Ionicons.glyphMap;
+  hasRain?: boolean;
+  hasLightning?: boolean;
+  spinMidBack?: boolean;
 }
 
-const ANIME_CONFIG: Record<AnimeLayoutId, AnimeThemeConfig> = {
+const CHARACTER_CONFIG: Record<AnimeLayoutId, CharacterThemeConfig> = {
   jujutsu: {
     id: 'jujutsu',
-    code: 'DOMAIN // JUJUTSU',
-    tagline: 'Lãnh Địa Chú Lực',
-    portrait: require('../../assets/anime/jujutsu_hero.jpg'),
-    bgBase: '#050508',
-    cardGrad: ['#101222', '#070811'],
-    auraOuter: '#6D4AFF',
-    auraInner: '#00E5FF',
-    auraWisp: '#F43F5E',
-    borderGlow: 'rgba(109,74,255,0.62)',
+    code: 'TOJI // JUJUTSU KAISEN',
+    tagline: '伏黒甚爾 · Thiên Nghịch Mâu',
+    heroImg: require('../../assets/anime/toji_hero.png'),
+    midBackImg: require('../../assets/anime/toji_moon.png'),
+    midChainImg: require('../../assets/anime/toji_chain.png'),
+    heroStyle: { width: 146, height: 214, right: -4, bottom: -6 },
+    cardGrad: ['#100E22', '#06060D'],
+    auraOuter: '#7C5CFF',
+    auraInner: '#C4B5FD',
+    auraWisp: '#00E5FF',
+    borderGlow: 'rgba(139,92,246,0.68)',
     primary: '#6D4AFF',
     onPrimary: '#FFFFFF',
-    secondary: '#00E5FF',
-    onSecondary: '#041418',
+    secondary: '#C4B5FD',
+    onSecondary: '#140B2D',
     xpFill: '#00E5FF',
-    ranks: ['GRADE 4', 'GRADE 3', 'GRADE 2', 'GRADE 1', 'SPECIAL GRADE'],
+    ranks: ['GRADE 4', 'GRADE 3', 'GRADE 2', 'GRADE 1', 'HEAVENLY PACT'],
     badgeIcon: 'infinite-outline',
   },
   clover: {
     id: 'clover',
-    code: 'GRIMOIRE // ANTI-MAGIC',
-    tagline: 'Ma Pháp Hắc Ám',
-    portrait: require('../../assets/anime/clover_hero.jpg'),
-    bgBase: '#080707',
-    cardGrad: ['#1D1013', '#0B0708'],
-    auraOuter: '#E11D38',
-    auraInner: '#F4B942',
-    auraWisp: '#FF5C6C',
-    borderGlow: 'rgba(225,29,56,0.64)',
-    primary: '#C9182E',
+    code: 'SYSTEM // SOLO LEVELING',
+    tagline: 'Sung Jinwoo · Arise!',
+    heroImg: require('../../assets/anime/jinwoo_hero.png'),
+    bgImg: require('../../assets/anime/jinwoo_bg.jpg'),
+    midBackImg: require('../../assets/anime/jinwoo_ring.png'),
+    heroStyle: { width: 146, height: 216, right: -4, bottom: -8 },
+    cardGrad: ['#0D1029', '#050612'],
+    auraOuter: '#5D3CFF',
+    auraInner: '#38BDF8',
+    auraWisp: '#A78BFA',
+    borderGlow: 'rgba(56,189,248,0.68)',
+    primary: '#5B3EFF',
     onPrimary: '#FFFFFF',
-    secondary: '#F4B942',
-    onSecondary: '#1A1102',
-    xpFill: '#F4B942',
-    ranks: ['INITIATE', 'JR. KNIGHT', 'SR. KNIGHT', 'CAPTAIN', 'WIZARD KING'],
-    badgeIcon: 'shield-half-outline',
+    secondary: '#38BDF8',
+    onSecondary: '#03131E',
+    xpFill: '#00E5FF',
+    ranks: ['E-RANK', 'C-RANK', 'A-RANK', 'S-RANK', 'SHADOW MONARCH'],
+    badgeIcon: 'flash-outline',
+    spinMidBack: true,
   },
   slayer: {
     id: 'slayer',
-    code: 'NICHIRIN // SUN BREATH',
-    tagline: 'Hơi Thở Mặt Trời',
-    portrait: require('../../assets/anime/slayer_hero.jpg'),
-    bgBase: '#070609',
-    cardGrad: ['#1E120D', '#0B0807'],
-    auraOuter: '#FF4F17',
-    auraInner: '#FFB800',
-    auraWisp: '#38BDF8',
-    borderGlow: 'rgba(255,79,23,0.66)',
-    primary: '#D93B0B',
+    code: 'GOTHAM // THE BATMAN',
+    tagline: 'Vengeance · Stand in Red',
+    heroImg: require('../../assets/anime/batman_hero.png'),
+    bgImg: require('../../assets/anime/batman_bg.jpg'),
+    heroStyle: { width: 204, height: 204, right: -24, bottom: -2 },
+    cardGrad: ['#3A0508', '#0C0203'],
+    auraOuter: '#DC2626',
+    auraInner: '#FF4545',
+    auraWisp: '#FCA5A5',
+    borderGlow: 'rgba(239,68,68,0.72)',
+    primary: '#B91C1C',
     onPrimary: '#FFFFFF',
-    secondary: '#FFB800',
-    onSecondary: '#1A1000',
-    xpFill: '#FF6A1A',
-    ranks: ['MIZUNOTO', 'KANOE', 'KINOE', 'HASHIRA', 'SUN PILLAR'],
-    badgeIcon: 'flame-outline',
+    secondary: '#FF4D4D',
+    onSecondary: '#1C0303',
+    xpFill: '#EF4444',
+    ranks: ['DRIFTER', 'VIGILANTE', 'DETECTIVE', 'DARK KNIGHT', 'VENGEANCE'],
+    badgeIcon: 'moon-outline',
+    hasRain: true,
+    hasLightning: true,
   },
 };
 
@@ -145,12 +157,23 @@ export interface AnimeLayoutViewProps {
 type MissionFilter = 'all' | 'meal' | 'workout' | 'moment';
 
 const HERO_EMBERS = [
-  { right: 12, size: 4, dur: 2900, delay: 0, dx: 8 },
-  { right: 44, size: 3, dur: 3400, delay: 600, dx: -10 },
-  { right: 76, size: 5, dur: 2600, delay: 1100, dx: 12 },
-  { right: 108, size: 3, dur: 3200, delay: 1700, dx: -8 },
-  { right: 126, size: 4, dur: 3600, delay: 2100, dx: 6 },
-  { right: 28, size: 3, dur: 3000, delay: 2500, dx: -12 },
+  { right: 16, size: 4, dur: 2900, delay: 0, dx: 8 },
+  { right: 48, size: 3, dur: 3400, delay: 600, dx: -10 },
+  { right: 80, size: 4, dur: 2600, delay: 1100, dx: 12 },
+  { right: 110, size: 3, dur: 3200, delay: 1700, dx: -8 },
+  { right: 132, size: 4, dur: 3600, delay: 2100, dx: 6 },
+  { right: 32, size: 3, dur: 3000, delay: 2500, dx: -12 },
+];
+
+const RAIN_DROPS = [
+  { right: 10, len: 28, dur: 680, delay: 0 },
+  { right: 36, len: 36, dur: 560, delay: 180 },
+  { right: 64, len: 24, dur: 740, delay: 320 },
+  { right: 92, len: 32, dur: 610, delay: 90 },
+  { right: 120, len: 40, dur: 520, delay: 420 },
+  { right: 152, len: 26, dur: 690, delay: 240 },
+  { right: 186, len: 34, dur: 590, delay: 500 },
+  { right: 224, len: 30, dur: 650, delay: 140 },
 ];
 
 const HeroEmber: React.FC<{
@@ -184,7 +207,7 @@ const HeroEmber: React.FC<{
       pointerEvents="none"
       style={{
         position: 'absolute',
-        bottom: 16,
+        bottom: 14,
         right,
         width: size,
         height: size,
@@ -192,13 +215,13 @@ const HeroEmber: React.FC<{
         backgroundColor: color,
         opacity: p.interpolate({
           inputRange: [0, 0.2, 0.8, 1],
-          outputRange: [0, 0.95, 0.55, 0],
+          outputRange: [0, 0.95, 0.5, 0],
         }),
         transform: [
           {
             translateY: p.interpolate({
               inputRange: [0, 1],
-              outputRange: [0, -145],
+              outputRange: [0, -155],
             }),
           },
           {
@@ -208,10 +231,64 @@ const HeroEmber: React.FC<{
             }),
           },
         ],
-        shadowColor: color,
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.9,
-        shadowRadius: 5,
+      }}
+    />
+  );
+};
+
+const GothamRainStreak: React.FC<{
+  right: number;
+  len: number;
+  dur: number;
+  delay: number;
+}> = ({ right, len, dur, delay }) => {
+  const p = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    p.setValue(0);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(p, {
+          toValue: 1,
+          duration: dur,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [delay, dur, p]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        top: -40,
+        right,
+        width: 1.4,
+        height: len,
+        backgroundColor: 'rgba(255,220,220,0.48)',
+        opacity: p.interpolate({
+          inputRange: [0, 0.15, 0.85, 1],
+          outputRange: [0, 0.65, 0.55, 0],
+        }),
+        transform: [
+          {
+            translateY: p.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, 270],
+            }),
+          },
+          {
+            translateX: p.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, -58],
+            }),
+          },
+          { rotate: '14deg' },
+        ],
       }}
     />
   );
@@ -239,10 +316,10 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
   onEditEntry,
   onGoToDiary,
 }) => {
-  const cfg = ANIME_CONFIG[layoutMode];
+  const cfg = CHARACTER_CONFIG[layoutMode];
   const [filter, setFilter] = useState<MissionFilter>('all');
 
-  // Compute REAL RPG progression stats from the user's Vault journal!
+  // REAL RPG stats derived from user's Vault data
   const rpg = useMemo(() => {
     const activeDates = new Set(allEntries.map((e) => e.date));
     let streak = 0;
@@ -280,32 +357,19 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
       diariesCount * 50 +
       totalMoments * 15 +
       totalPRs * 120;
-
-    const todayMeals = dayEntries.filter((e) => e.type === 'meal').length;
-    const todayWorkouts = dayEntries.filter((e) => e.type === 'workout').length;
-    const todayMoments = dayEntries.filter((e) => e.type === 'moment').length;
     const todayXP =
-      todayMeals * 25 + todayWorkouts * 80 + (diary ? 50 : 0) + todayMoments * 15;
+      dayEntries.filter((e) => e.type === 'meal').length * 25 +
+      dayEntries.filter((e) => e.type === 'workout').length * 80 +
+      (diary ? 50 : 0) +
+      dayEntries.filter((e) => e.type === 'moment').length * 15;
 
     const xpPerLevel = 250;
     const level = Math.max(1, Math.floor(totalXP / xpPerLevel) + 1);
     const levelXP = totalXP % xpPerLevel;
     const xpToNext = xpPerLevel - levelXP;
     const filledSegs = Math.max(1, Math.min(10, Math.round((levelXP / xpPerLevel) * 10)));
-    const rankIdx = Math.min(
-      cfg.ranks.length - 1,
-      Math.floor((level - 1) / 3)
-    );
-    const rank = cfg.ranks[rankIdx];
-
+    const rank = cfg.ranks[Math.min(cfg.ranks.length - 1, Math.floor((level - 1) / 3))];
     const kcalPct = Math.round((eaten / Math.max(1, targets.effectiveCalories)) * 100);
-    const stats = [
-      { code: 'CON', val: Math.min(99, Math.max(1, Math.round(totalMeals / 2) + (kcalPct >= 60 && kcalPct <= 115 ? 2 : 0))), color: cfg.secondary },
-      { code: 'FOC', val: Math.min(99, Math.max(1, diariesCount + (diary ? 1 : 0))), color: cfg.auraOuter },
-      { code: 'DIS', val: Math.min(99, Math.max(1, streak)), color: '#FBBF24' },
-      { code: 'STR', val: Math.min(99, Math.max(1, totalWorkouts + totalPRs)), color: '#FB7185' },
-      { code: 'WIS', val: Math.min(99, Math.max(1, Math.round(totalMoments / 2) + Math.min(10, diariesCount))), color: '#38BDF8' },
-    ];
 
     return {
       streak,
@@ -316,72 +380,113 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
       xpToNext,
       filledSegs,
       rank,
-      stats,
+      stats: [
+        { code: 'CON', val: Math.min(99, Math.max(1, Math.round(totalMeals / 2) + (kcalPct >= 60 && kcalPct <= 115 ? 2 : 0))), color: cfg.secondary },
+        { code: 'FOC', val: Math.min(99, Math.max(1, diariesCount + (diary ? 1 : 0))), color: cfg.auraInner },
+        { code: 'DIS', val: Math.min(99, Math.max(1, streak)), color: '#FBBF24' },
+        { code: 'STR', val: Math.min(99, Math.max(1, totalWorkouts + totalPRs)), color: '#FB7185' },
+        { code: 'WIS', val: Math.min(99, Math.max(1, Math.round(totalMoments / 2) + Math.min(10, diariesCount))), color: '#38BDF8' },
+      ],
     };
-  }, [allEntries, dayEntries, diary, diariesCount, strengthSessions, eaten, targets.effectiveCalories, cfg.ranks, cfg.secondary, cfg.auraOuter]);
+  }, [allEntries, dayEntries, diary, diariesCount, strengthSessions, eaten, targets.effectiveCalories, cfg.ranks, cfg.secondary, cfg.auraInner]);
 
-  // Continuous 60fps native-driver anime aura animations!
+  // 60fps native-driver live Wallpaper Engine scene animations
   const auraPulse = useRef(new Animated.Value(0)).current;
   const ringSpin = useRef(new Animated.Value(0)).current;
   const heroFloat = useRef(new Animated.Value(0)).current;
+  const chainSway = useRef(new Animated.Value(0)).current;
+  const lightning = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     const pLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(auraPulse, {
           toValue: 1,
-          duration: 1800,
+          duration: 2100,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(auraPulse, {
           toValue: 0,
-          duration: 1800,
+          duration: 2100,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ])
-    );
-    const rLoop = Animated.loop(
-      Animated.timing(ringSpin, {
-        toValue: 1,
-        duration: layoutMode === 'clover' ? 18000 : layoutMode === 'jujutsu' ? 14000 : 22000,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
     );
     const fLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(heroFloat, {
           toValue: 1,
-          duration: 2400,
+          duration: 2600,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(heroFloat, {
           toValue: 0,
-          duration: 2400,
+          duration: 2600,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
       ])
     );
+    const cLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(chainSway, {
+          toValue: 1,
+          duration: 3400,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(chainSway, {
+          toValue: 0,
+          duration: 3400,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    const rLoop = cfg.spinMidBack
+      ? Animated.loop(
+          Animated.timing(ringSpin, {
+            toValue: 1,
+            duration: 18000,
+            easing: Easing.linear,
+            useNativeDriver: true,
+          })
+        )
+      : null;
+    const lLoop = cfg.hasLightning
+      ? Animated.loop(
+          Animated.sequence([
+            Animated.delay(4600),
+            Animated.timing(lightning, { toValue: 0.72, duration: 70, useNativeDriver: true }),
+            Animated.timing(lightning, { toValue: 0.1, duration: 90, useNativeDriver: true }),
+            Animated.timing(lightning, { toValue: 0.5, duration: 60, useNativeDriver: true }),
+            Animated.timing(lightning, { toValue: 0, duration: 360, useNativeDriver: true }),
+          ])
+        )
+      : null;
+
     pLoop.start();
-    rLoop.start();
     fLoop.start();
+    cLoop.start();
+    rLoop?.start();
+    lLoop?.start();
     return () => {
       pLoop.stop();
-      rLoop.stop();
       fLoop.stop();
+      cLoop.stop();
+      rLoop?.stop();
+      lLoop?.stop();
     };
-  }, [auraPulse, ringSpin, heroFloat, layoutMode]);
+  }, [auraPulse, ringSpin, heroFloat, chainSway, lightning, cfg.spinMidBack, cfg.hasLightning]);
 
   const filteredMissions = useMemo(() => {
     if (filter === 'all') return dayEntries;
     return dayEntries.filter((e) => e.type === filter);
   }, [dayEntries, filter]);
 
-  const dayOfChallenge = Math.max(1, rpg.streak || 1);
   const isToday = selectedDate === formatDateKey(new Date());
 
   return (
@@ -390,18 +495,18 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* TOP STATUS BAR (Streak / Trophy / XP — matching Life Reset rhythm) */}
+      {/* Top RPG Status Strip */}
       <View style={styles.statusRow}>
         <View style={styles.statusPillGroup}>
-          <View style={[styles.statPill, { borderColor: `${cfg.auraOuter}66` }]}>
+          <View style={[styles.statPill, { borderColor: `${cfg.auraOuter}77` }]}>
             <Text style={{ fontSize: 11 }}>🔥</Text>
             <Text style={[styles.statPillTxt, { color: '#FFFFFF' }]}>{rpg.streak}</Text>
           </View>
-          <View style={[styles.statPill, { borderColor: `${cfg.secondary}55` }]}>
+          <View style={[styles.statPill, { borderColor: `${cfg.secondary}66` }]}>
             <Text style={{ fontSize: 11 }}>🏆</Text>
             <Text style={[styles.statPillTxt, { color: '#FFFFFF' }]}>{rpg.trophies}</Text>
           </View>
-          <View style={[styles.statPill, { borderColor: `${cfg.xpFill}66` }]}>
+          <View style={[styles.statPill, { borderColor: `${cfg.xpFill}77` }]}>
             <Text style={{ fontSize: 11, color: cfg.xpFill }}>✦</Text>
             <Text style={[styles.statPillTxt, { color: cfg.xpFill }]}>
               {rpg.totalXP.toLocaleString('en-US')}
@@ -409,14 +514,14 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           </View>
         </View>
 
-        <View style={[styles.calBadge, { backgroundColor: `${cfg.primary}28`, borderColor: cfg.primary }]}>
+        <View style={[styles.calBadge, { backgroundColor: `${cfg.primary}30`, borderColor: cfg.primary }]}>
           <Text style={{ fontFamily: MONO, fontSize: 9.5, color: '#FFFFFF' }}>
             {eaten.toLocaleString('en-US')} / {targets.effectiveCalories.toLocaleString('en-US')} KCAL
           </Text>
         </View>
       </View>
 
-      {/* BOLD DAY COUNTER + DATE KEYS */}
+      {/* Bold DAY Counter + Date Keys */}
       <View style={styles.dayHeader}>
         <Pressable
           onPress={() => {
@@ -430,7 +535,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         >
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
             <Text style={styles.dayBig} allowFontScaling={false}>
-              DAY {dayOfChallenge}
+              DAY {Math.max(1, rpg.streak || 1)}
             </Text>
             <Text style={styles.dayCap}>/ 66</Text>
             {!isToday && (
@@ -467,7 +572,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
       </View>
 
       {/* =========================================================
-          CENTERPIECE: LIVE ANIME RPG HERO CARD + BLAZING AURA
+          MULTI-LAYER LIVE WALLPAPER ENGINE HERO CARD
           ========================================================= */}
       <LinearGradient
         colors={cfg.cardGrad}
@@ -475,91 +580,44 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         end={{ x: 1, y: 1 }}
         style={[
           styles.heroCard,
-          {
-            borderColor: cfg.borderGlow,
-            shadowColor: cfg.auraOuter,
-          },
+          { borderColor: cfg.borderGlow, shadowColor: cfg.auraOuter },
         ]}
       >
-        {/* LIVE Rotating Arcane Crest / Domain Ring behind portrait */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.arcaneWrap,
-            {
-              opacity: auraPulse.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.35, 0.72],
-              }),
-              transform: [
-                {
-                  rotate: ringSpin.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: ['0deg', '360deg'],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
-          <Svg width={210} height={210} viewBox="0 0 210 210">
-            <Circle
-              cx={105}
-              cy={105}
-              r={94}
-              stroke={cfg.auraOuter}
-              strokeWidth={1.6}
-              strokeDasharray={layoutMode === 'jujutsu' ? '14 8' : layoutMode === 'clover' ? '6 6' : '24 10'}
-              fill="none"
-            />
-            <Circle
-              cx={105}
-              cy={105}
-              r={78}
-              stroke={cfg.auraInner}
-              strokeWidth={1.1}
-              fill="none"
-              opacity={0.75}
-            />
-            {layoutMode === 'clover' && (
-              <G>
-                <Polygon
-                  points="105,18 182,150 28,150"
-                  stroke={cfg.auraInner}
-                  strokeWidth={1}
-                  fill="none"
-                  opacity={0.45}
-                />
-                <Polygon
-                  points="105,192 28,60 182,60"
-                  stroke={cfg.auraOuter}
-                  strokeWidth={1}
-                  fill="none"
-                  opacity={0.45}
-                />
-              </G>
-            )}
-            {layoutMode === 'jujutsu' && (
-              <G>
-                <Line x1={105} y1={8} x2={105} y2={202} stroke={cfg.auraInner} strokeWidth={0.8} opacity={0.35} />
-                <Line x1={8} y1={105} x2={202} y2={105} stroke={cfg.auraInner} strokeWidth={0.8} opacity={0.35} />
-              </G>
-            )}
-            {layoutMode === 'slayer' && (
-              <G>
-                <Polygon
-                  points="105,12 132,78 198,105 132,132 105,198 78,132 12,105 78,78"
-                  stroke={cfg.auraInner}
-                  strokeWidth={1}
-                  fill="none"
-                  opacity={0.5}
-                />
-              </G>
-            )}
-          </Svg>
-        </Animated.View>
+        {/* Layer 1: Optional atmospheric Wallpaper Engine background (Jinwoo / Batman) */}
+        {cfg.bgImg ? (
+          <Animated.Image
+            source={cfg.bgImg}
+            resizeMode="cover"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                opacity: layoutMode === 'slayer' ? 0.88 : 0.56,
+                transform: [
+                  {
+                    scale: auraPulse.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [1.02, 1.09],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        ) : null}
 
-        {/* Breathing Blazing Aura Halo */}
+        {/* Left scrim so HUD text stays razor-sharp over crimson rain / purple energy */}
+        <LinearGradient
+          colors={[
+            layoutMode === 'slayer' ? 'rgba(18,2,4,0.92)' : 'rgba(6,6,14,0.92)',
+            layoutMode === 'slayer' ? 'rgba(26,4,6,0.68)' : 'rgba(6,6,14,0.62)',
+            'rgba(0,0,0,0.08)',
+          ]}
+          start={{ x: 0, y: 0.5 }}
+          end={{ x: 1, y: 0.5 }}
+          style={StyleSheet.absoluteFill}
+        />
+
+        {/* Layer 2: Breathing Aura Glow behind character */}
         <Animated.View
           pointerEvents="none"
           style={[
@@ -568,13 +626,13 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
               backgroundColor: cfg.auraOuter,
               opacity: auraPulse.interpolate({
                 inputRange: [0, 1],
-                outputRange: [0.22, 0.44],
+                outputRange: [0.22, 0.46],
               }),
               transform: [
                 {
                   scale: auraPulse.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0.92, 1.12],
+                    outputRange: [0.92, 1.15],
                   }),
                 },
               ],
@@ -582,12 +640,80 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           ]}
         />
 
-        {/* Original Animated Anime Bust Portrait */}
+        {/* Layer 3: Mid-back Layer — Purple Moon + Kanji (Toji) OR Spinning Rune Circle (Jinwoo) */}
+        {cfg.midBackImg ? (
+          <Animated.Image
+            source={cfg.midBackImg}
+            resizeMode="contain"
+            style={[
+              styles.midBackImg,
+              layoutMode === 'jujutsu' && { right: -10, top: 2, width: 178, height: 178 },
+              layoutMode === 'clover' && { right: -22, top: 0, width: 196, height: 196 },
+              {
+                opacity: auraPulse.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: layoutMode === 'jujutsu' ? [0.76, 0.96] : [0.68, 0.95],
+                }),
+                transform: cfg.spinMidBack
+                  ? [
+                      {
+                        rotate: ringSpin.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: ['0deg', '360deg'],
+                        }),
+                      },
+                    ]
+                  : [
+                      {
+                        scale: auraPulse.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0.98, 1.04],
+                        }),
+                      },
+                    ],
+              },
+            ]}
+          />
+        ) : null}
+
+        {/* Layer 4: Swaying Parallax Chains (Toji scene.pkg!) */}
+        {cfg.midChainImg ? (
+          <Animated.Image
+            source={cfg.midChainImg}
+            resizeMode="contain"
+            style={[
+              styles.chainImg,
+              {
+                opacity: 0.78,
+                transform: [
+                  {
+                    translateX: chainSway.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-8, 8],
+                    }),
+                  },
+                  {
+                    rotate: chainSway.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ['-3deg', '3deg'],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        ) : null}
+
+        {/* Layer 5: Real Transparent Character Silhouette (Toji / Jinwoo / Batman!) */}
         <Animated.View
           pointerEvents="none"
           style={[
-            styles.portraitBox,
+            styles.heroImgWrap,
             {
+              width: cfg.heroStyle.width,
+              height: cfg.heroStyle.height,
+              right: cfg.heroStyle.right,
+              bottom: cfg.heroStyle.bottom,
               transform: [
                 {
                   translateY: heroFloat.interpolate({
@@ -598,7 +724,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
                 {
                   scale: heroFloat.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [1, 1.03],
+                    outputRange: [1, 1.028],
                   }),
                 },
               ],
@@ -606,43 +732,52 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           ]}
         >
           <Image
-            source={cfg.portrait}
-            style={styles.portraitImg}
-            resizeMode="cover"
-          />
-          {/* Feather bottom & left edge into dark card */}
-          <LinearGradient
-            colors={['transparent', cfg.cardGrad[1]]}
-            style={styles.portraitFadeBottom}
-          />
-          <LinearGradient
-            colors={[cfg.cardGrad[0], 'transparent']}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 0.55, y: 0.5 }}
-            style={StyleSheet.absoluteFill}
+            source={cfg.heroImg}
+            resizeMode="contain"
+            style={{ width: cfg.heroStyle.width, height: cfg.heroStyle.height }}
           />
         </Animated.View>
 
-        {/* Rising Embers right behind & around the character */}
-        {HERO_EMBERS.map((e, idx) => (
-          <HeroEmber
-            key={idx}
-            right={e.right}
-            size={e.size}
-            dur={e.dur}
-            delay={e.delay}
-            dx={e.dx}
-            color={idx % 2 === 0 ? cfg.auraInner : cfg.auraWisp}
+        {/* Layer 6: Diagonal Gotham Rain (Batman) + Lightning Flash OR Rising Energy Embers */}
+        {cfg.hasRain ? (
+          RAIN_DROPS.map((rd, i) => (
+            <GothamRainStreak key={i} right={rd.right} len={rd.len} dur={rd.dur} delay={rd.delay} />
+          ))
+        ) : (
+          HERO_EMBERS.map((e, idx) => (
+            <HeroEmber
+              key={idx}
+              right={e.right}
+              size={e.size}
+              dur={e.dur}
+              delay={e.delay}
+              dx={e.dx}
+              color={idx % 2 === 0 ? cfg.auraInner : cfg.auraWisp}
+            />
+          ))
+        )}
+
+        {cfg.hasLightning ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: '#FFE5E5', opacity: lightning },
+            ]}
           />
-        ))}
+        ) : null}
+
+        {/* Subtle bottom feather into card edge */}
+        <LinearGradient
+          colors={['transparent', 'rgba(5,5,8,0.65)']}
+          style={styles.portraitFadeBottom}
+        />
 
         {/* LEFT RPG HUD STATS */}
         <View style={styles.heroLeft}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={styles.heroName} numberOfLines={1}>
-              {settings.name || 'Vault Hero'}
-            </Text>
-          </View>
+          <Text style={styles.heroName} numberOfLines={1}>
+            {settings.name || 'Vault Hero'}
+          </Text>
 
           <View style={styles.lvRow}>
             <Text style={[styles.lvPrefix, { color: cfg.secondary }]}>LV</Text>
@@ -660,9 +795,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
                   styles.xpSeg,
                   {
                     backgroundColor:
-                      i < rpg.filledSegs ? cfg.xpFill : 'rgba(255,255,255,0.14)',
-                    shadowColor: i < rpg.filledSegs ? cfg.xpFill : 'transparent',
-                    shadowOpacity: i < rpg.filledSegs ? 0.85 : 0,
+                      i < rpg.filledSegs ? cfg.xpFill : 'rgba(255,255,255,0.16)',
                   },
                 ]}
               />
@@ -671,14 +804,13 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
 
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <Text style={styles.xpHint}>{rpg.xpToNext} XP to Lvl {rpg.level + 1}</Text>
-            <View style={[styles.xpTodayPill, { backgroundColor: `${cfg.primary}38`, borderColor: cfg.primary }]}>
+            <View style={[styles.xpTodayPill, { backgroundColor: `${cfg.primary}44`, borderColor: cfg.primary }]}>
               <Text style={{ fontFamily: MONO, fontSize: 9, color: '#FFFFFF' }}>
                 +{rpg.todayXP} today
               </Text>
             </View>
           </View>
 
-          {/* 5 RPG Attributes */}
           <View style={styles.attrRow}>
             {rpg.stats.map((st) => (
               <View key={st.code} style={styles.attrItem}>
@@ -688,9 +820,8 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
             ))}
           </View>
 
-          {/* Rank Crest + Quick Diary Pill */}
           <View style={styles.heroFooterRow}>
-            <View style={[styles.rankBadge, { backgroundColor: 'rgba(0,0,0,0.62)', borderColor: cfg.secondary }]}>
+            <View style={[styles.rankBadge, { backgroundColor: 'rgba(0,0,0,0.68)', borderColor: cfg.secondary }]}>
               <Ionicons name={cfg.badgeIcon} size={11} color={cfg.secondary} />
               <Text style={[styles.rankTxt, { color: cfg.secondary }]}>{rpg.rank}</Text>
             </View>
@@ -700,7 +831,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
                 playSound('tap');
                 onGoToDiary();
               }}
-              style={[styles.diaryChip, { backgroundColor: 'rgba(255,255,255,0.1)' }]}
+              style={[styles.diaryChip, { backgroundColor: 'rgba(255,255,255,0.12)' }]}
             >
               <Ionicons name="book-outline" size={11} color="#FFFFFF" />
               <Text style={{ fontFamily: MONO, fontSize: 9, color: '#FFFFFF' }}>
@@ -736,7 +867,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         })}
       </View>
 
-      {/* Mission Filter Segmented Bar + Quick Add */}
+      {/* Mission Filter Bar + Quick Add */}
       <View style={styles.missionToolbar}>
         <SlidingSegmented
           options={[
@@ -748,10 +879,10 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           value={filter}
           onChange={setFilter}
           trackBg="rgba(255,255,255,0.08)"
-          trackBorder="rgba(255,255,255,0.16)"
+          trackBorder="rgba(255,255,255,0.18)"
           pillBg={cfg.secondary}
           activeColor={cfg.onSecondary}
-          inactiveColor="rgba(255,255,255,0.72)"
+          inactiveColor="rgba(255,255,255,0.74)"
           fontFamily={SANS_BOLD}
           fontSize={11}
           height={36}
@@ -781,7 +912,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           style={[styles.questCard, { borderColor: cfg.borderGlow }]}
         >
           <LinearGradient
-            colors={[`${cfg.primary}3A`, 'rgba(10,10,16,0.92)']}
+            colors={[`${cfg.primary}3E`, 'rgba(10,10,16,0.92)']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.questInner}
@@ -808,7 +939,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         </Pressable>
       )}
 
-      {/* Full-Bleed Atmospheric Mission Cards */}
+      {/* Full-Bleed Mission Cards */}
       <View style={{ gap: 10 }}>
         {filteredMissions.length === 0 ? (
           <Pressable
@@ -856,7 +987,6 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
                 }}
                 style={[styles.missionCard, { borderColor: isWorkout ? cfg.secondary : 'rgba(255,255,255,0.16)' }]}
               >
-                {/* Full-bleed atmospheric photo background (resilient EntryVisual cache!) */}
                 {entry.photoUri ? (
                   <View pointerEvents="none" style={StyleSheet.absoluteFill}>
                     <EntryVisual
@@ -874,7 +1004,6 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
                   />
                 )}
 
-                {/* Deep left-to-right scrim for crisp WCAG AA readability */}
                 <LinearGradient
                   colors={[
                     'rgba(5,5,9,0.92)',
@@ -932,7 +1061,6 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         )}
       </View>
 
-      {/* Bottom tagline */}
       <Text style={styles.footerTag}>
         {cfg.tagline.toUpperCase()} · {MEAL_META.lunch.icon} {dayEntries.length} MỤC HÔM NAY
       </Text>
@@ -962,12 +1090,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   statPillTxt: { fontFamily: MONO, fontSize: 11, fontVariant: ['tabular-nums'] },
-  calBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
+  calBadge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
 
   dayHeader: {
     flexDirection: 'row',
@@ -975,13 +1098,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  dayBig: {
-    fontFamily: DISPLAY_BLACK,
-    fontSize: 28,
-    lineHeight: 34,
-    color: '#FFFFFF',
-    letterSpacing: -0.6,
-  },
+  dayBig: { fontFamily: DISPLAY_BLACK, fontSize: 28, lineHeight: 34, color: '#FFFFFF', letterSpacing: -0.6 },
   dayCap: { fontFamily: MONO, fontSize: 15, color: 'rgba(255,255,255,0.45)' },
   dayReset: { fontFamily: MONO, fontSize: 9.5, marginLeft: 4 },
   daySub: { fontFamily: MONO, fontSize: 9.5, letterSpacing: 1, marginTop: 1 },
@@ -1000,60 +1117,47 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     overflow: 'hidden',
     position: 'relative',
-    minHeight: 206,
+    minHeight: 212,
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.42,
+    shadowOpacity: 0.48,
     shadowRadius: 22,
     elevation: 10,
   },
-  arcaneWrap: {
-    position: 'absolute',
-    right: -28,
-    top: -10,
-    width: 210,
-    height: 210,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   auraGlow: {
     position: 'absolute',
-    right: 6,
+    right: -2,
     top: 18,
-    width: 155,
-    height: 155,
-    borderRadius: 78,
+    width: 162,
+    height: 162,
+    borderRadius: 81,
   },
-  portraitBox: {
+  midBackImg: {
     position: 'absolute',
-    right: -8,
-    bottom: 0,
-    width: 168,
-    height: 210,
-    overflow: 'hidden',
   },
-  portraitImg: {
-    width: 168,
-    height: 210,
+  chainImg: {
+    position: 'absolute',
+    right: -28,
+    bottom: 6,
+    width: 240,
+    height: 112,
+  },
+  heroImgWrap: {
+    position: 'absolute',
   },
   portraitFadeBottom: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: 44,
+    height: 36,
   },
   heroLeft: {
     padding: 16,
-    width: '62%',
+    width: '60%',
     gap: 7,
-    zIndex: 4,
+    zIndex: 5,
   },
-  heroName: {
-    fontFamily: DISPLAY,
-    fontSize: 16,
-    color: '#FFFFFF',
-    letterSpacing: -0.2,
-  },
+  heroName: { fontFamily: DISPLAY, fontSize: 16, color: '#FFFFFF', letterSpacing: -0.2 },
   lvRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 5, marginTop: -2 },
   lvPrefix: { fontFamily: MONO, fontSize: 13, marginBottom: 8 },
   lvGiant: {
@@ -1065,23 +1169,12 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
   xpBarRow: { flexDirection: 'row', gap: 3, marginTop: -2 },
-  xpSeg: {
-    flex: 1,
-    height: 7,
-    borderRadius: 2,
-    shadowOffset: { width: 0, height: 0 },
-    shadowRadius: 5,
-  },
-  xpHint: { fontFamily: SANS, fontSize: 10.5, color: 'rgba(255,255,255,0.68)' },
-  xpTodayPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
+  xpSeg: { flex: 1, height: 7, borderRadius: 2 },
+  xpHint: { fontFamily: SANS, fontSize: 10.5, color: 'rgba(255,255,255,0.72)' },
+  xpTodayPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },
   attrRow: { flexDirection: 'row', gap: 9, marginTop: 2 },
   attrItem: { alignItems: 'center', gap: 1 },
-  attrCode: { fontFamily: MONO, fontSize: 8, color: 'rgba(255,255,255,0.52)' },
+  attrCode: { fontFamily: MONO, fontSize: 8, color: 'rgba(255,255,255,0.54)' },
   attrVal: { fontFamily: DISPLAY_BLACK, fontSize: 13, fontVariant: ['tabular-nums'] },
   heroFooterRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
   rankBadge: {
@@ -1106,113 +1199,36 @@ const styles = StyleSheet.create({
   macroStrip: {
     flexDirection: 'row',
     gap: 8,
-    backgroundColor: 'rgba(12,12,18,0.86)',
+    backgroundColor: 'rgba(12,12,18,0.88)',
     borderWidth: 1,
     borderRadius: 16,
     padding: 10,
   },
   macroCell: { flex: 1, gap: 4 },
-  macroLbl: { fontFamily: MONO, fontSize: 8.5, color: 'rgba(255,255,255,0.56)' },
+  macroLbl: { fontFamily: MONO, fontSize: 8.5, color: 'rgba(255,255,255,0.58)' },
   macroNum: { fontFamily: MONO, fontSize: 9.5, fontVariant: ['tabular-nums'] },
-  macroTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    overflow: 'hidden',
-  },
+  macroTrack: { height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.12)', overflow: 'hidden' },
   macroFill: { height: 4, borderRadius: 2 },
 
   missionToolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  addMissionBtn: {
-    width: 38,
-    height: 36,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  addMissionBtn: { width: 38, height: 36, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 
   questCard: { borderRadius: 16, borderWidth: 1.2, overflow: 'hidden' },
-  questInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 13,
-    gap: 10,
-  },
-  questBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
+  questInner: { flexDirection: 'row', alignItems: 'center', padding: 13, gap: 10 },
+  questBadge: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
   questTitle: { fontFamily: DISPLAY, fontSize: 16, color: '#FFFFFF' },
-  questMeta: { fontFamily: MONO, fontSize: 10, color: 'rgba(255,255,255,0.72)' },
-  checkBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  questMeta: { fontFamily: MONO, fontSize: 10, color: 'rgba(255,255,255,0.74)' },
+  checkBox: { width: 32, height: 32, borderRadius: 9, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
 
-  missionCard: {
-    minHeight: 84,
-    borderRadius: 16,
-    borderWidth: 1,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  missionInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    gap: 10,
-    minHeight: 84,
-  },
-  missionBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(0,0,0,0.62)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
+  missionCard: { minHeight: 84, borderRadius: 16, borderWidth: 1, overflow: 'hidden', position: 'relative' },
+  missionInner: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 13, gap: 10, minHeight: 84 },
+  missionBadge: { alignSelf: 'flex-start', backgroundColor: 'rgba(0,0,0,0.62)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   missionTitle: { fontFamily: DISPLAY, fontSize: 17, color: '#FFFFFF' },
-  missionMeta: { fontFamily: MONO, fontSize: 10, color: 'rgba(255,255,255,0.76)' },
-  checkBoxDone: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  missionMeta: { fontFamily: MONO, fontSize: 10, color: 'rgba(255,255,255,0.78)' },
+  checkBoxDone: { width: 32, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
 
-  emptyCard: {
-    borderWidth: 1.2,
-    borderStyle: 'dashed',
-    borderRadius: 18,
-    paddingVertical: 28,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(12,12,18,0.66)',
-  },
+  emptyCard: { borderWidth: 1.2, borderStyle: 'dashed', borderRadius: 18, paddingVertical: 28, paddingHorizontal: 16, alignItems: 'center', gap: 6, backgroundColor: 'rgba(12,12,18,0.66)' },
   emptyTitle: { fontFamily: DISPLAY, fontSize: 15, color: '#FFFFFF' },
-  emptySub: {
-    fontFamily: SANS,
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.65)',
-    textAlign: 'center',
-  },
-  footerTag: {
-    fontFamily: MONO,
-    fontSize: 9,
-    color: 'rgba(255,255,255,0.38)',
-    textAlign: 'center',
-    letterSpacing: 1.2,
-    marginTop: 4,
-  },
+  emptySub: { fontFamily: SANS, fontSize: 12, color: 'rgba(255,255,255,0.68)', textAlign: 'center' },
+  footerTag: { fontFamily: MONO, fontSize: 9, color: 'rgba(255,255,255,0.4)', textAlign: 'center', letterSpacing: 1.2, marginTop: 4 },
 });

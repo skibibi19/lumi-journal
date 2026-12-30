@@ -199,29 +199,29 @@ const LAYOUT_MESH: Record<LayoutMode, MeshDef> = {
     orb3Pos: ['82%', '88%'],
   },
   clover: {
-    base: '#080707',
-    orb1: '#E11D38',
+    base: '#050612',
+    orb1: '#5B3EFF',
     orb1Pos: ['76%', '18%'],
-    orb2: '#F4B942',
+    orb2: '#38BDF8',
     orb2Pos: ['20%', '72%'],
-    orb3: '#9F1239',
+    orb3: '#7C3AED',
     orb3Pos: ['85%', '86%'],
   },
   slayer: {
-    base: '#070609',
-    orb1: '#FF4F17',
-    orb1Pos: ['74%', '20%'],
-    orb2: '#FFB800',
-    orb2Pos: ['22%', '68%'],
-    orb3: '#0EA5E9',
+    base: '#120203',
+    orb1: '#DC2626',
+    orb1Pos: ['74%', '18%'],
+    orb2: '#7F1D1D',
+    orb2Pos: ['22%', '70%'],
+    orb3: '#FF4D4D',
     orb3Pos: ['84%', '88%'],
   },
 };
 
 const ANIME_SPARK_PALETTE: Partial<Record<LayoutMode, [string, string]>> = {
-  jujutsu: ['#00E5FF', '#A78BFA'],
-  clover: ['#FF2E43', '#F4B942'],
-  slayer: ['#FF6A1A', '#FFD166'],
+  jujutsu: ['#C4B5FD', '#7C5CFF'],
+  clover: ['#38BDF8', '#A78BFA'],
+  slayer: ['#FF4D4D', '#FCA5A5'],
 };
 
 const SPARK_SEEDS = [

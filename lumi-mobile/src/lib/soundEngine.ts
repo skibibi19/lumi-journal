@@ -19,9 +19,9 @@ export const SOUND_PACK_META: Record<
   darkroom: { name: 'Leica M Shutter', vibe: 'Vòng khẩu độ đồng & màn trập cơ' },
   transit: { name: 'Shinkansen Chime', vibe: 'Bấm vé & chuông tàu Nhật 3 nốt' },
   receipt: { name: 'Thermal Register', vibe: 'Đầu in nhiệt & chuông két tiền' },
-  jujutsu: { name: 'Domain Resonance', vibe: 'Xung chú lực trầm, tia sét tím & chuông Lãnh Địa' },
-  clover: { name: 'Grimoire & Iron', vibe: 'Giở sách ma thuật, kiếm phản phép & kèn đồng' },
-  slayer: { name: 'Nichirin Flame', vibe: 'Phách gỗ hyōshigi, rút katana & koto đền cổ' },
+  jujutsu: { name: 'Toji · Cursed Pact', vibe: 'Xung chú lực trầm, tia sét tím & chuông Lãnh Địa' },
+  clover: { name: 'Solo Leveling · System', vibe: 'Ping System xanh, chém dao găm bóng tối & Level Up' },
+  slayer: { name: 'Batman · Gotham Noir', vibe: 'Bước chân mưa đá, áo choàng, sấm rền & kèn đồng tối' },
 };
 
 const SOUND_SOURCES: Record<LayoutMode, Record<SoundCue, AudioSource>> = {
