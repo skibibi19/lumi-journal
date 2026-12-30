@@ -15,6 +15,8 @@ interface LayoutScreenHeaderProps {
   title: string;
   right?: React.ReactNode;
   accentColor?: string;
+  /** Set true when rendered directly on the dark outer canvas (e.g. AIScreen on #7 Receipt). */
+  onOuterCanvas?: boolean;
 }
 
 /**
@@ -32,6 +34,7 @@ export const LayoutScreenHeader: React.FC<LayoutScreenHeaderProps> = ({
   title,
   right,
   accentColor,
+  onOuterCanvas,
 }) => {
   const lp = useLayout();
   const displayTitle = lp.titleUpper ? title.toUpperCase() : title;
@@ -68,7 +71,18 @@ export const LayoutScreenHeader: React.FC<LayoutScreenHeaderProps> = ({
 
   if (lp.id === 'receipt') {
     return (
-      <View style={styles.rcHeader}>
+      <View
+        style={[
+          styles.rcHeader,
+          onOuterCanvas && {
+            backgroundColor: '#FFFFFF',
+            borderRadius: 18,
+            paddingHorizontal: 14,
+            paddingTop: 12,
+            borderBottomWidth: 0,
+          },
+        ]}
+      >
         <View style={styles.rcStamp}>
           <Text style={[styles.eyebrowBase, { fontFamily: lp.monoFont, color: '#1C201C' }]}>
             {eyebrow}

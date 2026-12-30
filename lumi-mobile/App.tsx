@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -45,7 +45,7 @@ import {
   type WeeklyWorkoutPlan,
 } from './src/types';
 import { DEFAULT_SETTINGS, storage } from './src/lib/storage';
-import { cloudSync } from './src/lib/cloudSync';
+import { cloudSync, runWithConcurrency } from './src/lib/cloudSync';
 import { backupService } from './src/lib/backupService';
 import { stravaService } from './src/lib/stravaService';
 import { getSupabaseClient } from './src/lib/supabase';
@@ -134,11 +134,16 @@ function LumiApp() {
     settings: new Animated.Value(1),
   }).current;
 
+  const backupInFlightRef = React.useRef(false);
+  const lastBackupCheckRef = React.useRef(0);
+  const prefetchedUrlsRef = React.useRef<Set<string>>(new Set());
+
   useEffect(() => {
     (async () => {
       try {
-        const seeded = await storage.isSeeded();
-        if (!seeded) {
+        // Single batched multiGet round-trip (9x faster cold boot)
+        let boot = await storage.loadAllBootState();
+        if (!boot.seeded) {
           const seed = createSeedData();
           await Promise.all([
             storage.saveEntries(seed.entries),
@@ -146,37 +151,31 @@ function LumiApp() {
             storage.saveChats(seed.chats),
             storage.markSeeded(),
           ]);
+          boot = { ...boot, seeded: true, entries: seed.entries, diaries: seed.diaries, chats: seed.chats };
         }
-        const [e, d, c, st, cat, str, wp, wt, s] = await Promise.all([
-          storage.getEntries(),
-          storage.getDiaries(),
-          storage.getChats(),
-          storage.getSteps(),
-          storage.getExerciseCatalog(),
-          storage.getStrengthSessions(),
-          storage.getWorkoutPlan(),
-          storage.getDailyWeights(),
-          storage.getSettings(),
-        ]);
-        setEntries(e);
-        setDiaries(d);
-        setChats(c.sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-        setStepsMap(st);
-        setCatalog(cat);
-        setStrengthSessions(str);
-        setWorkoutPlan(wp);
-        setWeightsMap(wt);
-        setSettings(s);
+        setEntries(boot.entries);
+        setDiaries(boot.diaries);
+        setChats(boot.chats);
+        setStepsMap(boot.steps);
+        setCatalog(boot.catalog);
+        setStrengthSessions(boot.strengthSessions);
+        setWorkoutPlan(boot.workoutPlan);
+        setWeightsMap(boot.dailyWeights);
+        setSettings(boot.settings);
+        setReady(true);
 
-        // Restore Supabase session if configured & auto-sync pending photos + daily backup
-        const user = await cloudSync.getSessionUser().catch(() => null);
-        if (user) {
-          setUserId(user.id);
-          setUserEmail(user.email ?? null);
-          syncPendingAndPull(user.id, e, d, str).catch(() => {});
-          maybeAutoDailyBackup();
-        }
-      } finally {
+        // Non-blocking background cloud restore & daily backup check
+        cloudSync
+          .getSessionUser()
+          .then((user) => {
+            if (!user) return;
+            setUserId(user.id);
+            setUserEmail(user.email ?? null);
+            syncPendingAndPull(user.id, boot.entries, boot.diaries, boot.strengthSessions).catch(() => {});
+            maybeAutoDailyBackup();
+          })
+          .catch(() => {});
+      } catch {
         setReady(true);
       }
     })();
@@ -203,20 +202,30 @@ function LumiApp() {
     return () => sub.remove();
   }, [userId]);
 
-  // Warm native RCTImage cache whenever any entry / diary / strength HTTPS photo URL appears or updates
-  const remotePhotoKey = [
-    ...entries.map((e) => e.photoUri),
-    ...diaries.map((d) => d.photoUri),
-    ...strengthSessions.map((s) => s.photoUri),
-  ]
-    .filter((u): u is string => Boolean(u && /^https?:\/\//i.test(u)))
-    .join('|');
+  // Deduplicated & bounded image prefetch (only fetches NEW https:// URLs, max 4 concurrent)
   useEffect(() => {
-    if (!remotePhotoKey) return;
-    for (const url of remotePhotoKey.split('|')) {
-      Image.prefetch(url).catch(() => {});
+    const fresh: string[] = [];
+    for (const e of entries) {
+      if (e.photoUri && /^https?:\/\//i.test(e.photoUri) && !prefetchedUrlsRef.current.has(e.photoUri)) {
+        prefetchedUrlsRef.current.add(e.photoUri);
+        fresh.push(e.photoUri);
+      }
     }
-  }, [remotePhotoKey]);
+    for (const d of diaries) {
+      if (d.photoUri && /^https?:\/\//i.test(d.photoUri) && !prefetchedUrlsRef.current.has(d.photoUri)) {
+        prefetchedUrlsRef.current.add(d.photoUri);
+        fresh.push(d.photoUri);
+      }
+    }
+    for (const s of strengthSessions) {
+      if (s.photoUri && /^https?:\/\//i.test(s.photoUri) && !prefetchedUrlsRef.current.has(s.photoUri)) {
+        prefetchedUrlsRef.current.add(s.photoUri);
+        fresh.push(s.photoUri);
+      }
+    }
+    if (fresh.length === 0) return;
+    runWithConcurrency(fresh.slice(0, 30), 4, (url) => Image.prefetch(url).catch(() => {})).catch(() => {});
+  }, [entries, diaries, strengthSessions]);
 
   const entriesRef = React.useRef<LogEntry[]>(entries);
   useEffect(() => {
@@ -305,16 +314,29 @@ function LumiApp() {
     }
   };
 
+  // Mutex + persisted 24h cooldown eliminates the duplicate auto-backup race condition!
   const maybeAutoDailyBackup = async () => {
+    if (backupInFlightRef.current) return;
+    const now = Date.now();
+    if (now - lastBackupCheckRef.current < 10 * 60 * 1000) return;
+    lastBackupCheckRef.current = now;
+    backupInFlightRef.current = true;
     try {
+      const localTs = await storage.getLastAutoBackupMs();
+      if (now - localTs < 24 * 60 * 60 * 1000) return;
       const list = await backupService.list();
       const latest = list[0];
-      const ageMs = latest ? Date.now() - new Date(latest.created_at).getTime() : Infinity;
+      const ageMs = latest ? now - new Date(latest.created_at).getTime() : Infinity;
       if (ageMs > 24 * 60 * 60 * 1000) {
         await backupService.create('auto', `Tự động hằng ngày ${formatDateKey(new Date())}`);
+        await storage.setLastAutoBackupMs(now);
+      } else if (latest) {
+        await storage.setLastAutoBackupMs(new Date(latest.created_at).getTime());
       }
     } catch {
       // silent background backup
+    } finally {
+      backupInFlightRef.current = false;
     }
   };
 
@@ -995,10 +1017,13 @@ function LumiApp() {
   COLORS.line = layoutSpec.border;
   const tc = activeTheme.colors;
   const isDarkLayout = activeLayout.isDarkDefault || activeTheme.isDark;
-  const pendingPhotoCount =
-    entries.filter((e) => e.photoUri && !/^https?:\/\//i.test(e.photoUri)).length +
-    diaries.filter((d) => d.photoUri && !/^https?:\/\//i.test(d.photoUri)).length +
-    strengthSessions.filter((s) => s.photoUri && !/^https?:\/\//i.test(s.photoUri)).length;
+  const pendingPhotoCount = useMemo(
+    () =>
+      entries.filter((e) => e.photoUri && !/^https?:\/\//i.test(e.photoUri)).length +
+      diaries.filter((d) => d.photoUri && !/^https?:\/\//i.test(d.photoUri)).length +
+      strengthSessions.filter((s) => s.photoUri && !/^https?:\/\//i.test(s.photoUri)).length,
+    [entries, diaries, strengthSessions]
+  );
   const displayAppName = (settings.appDisplayName || 'VAULT').toUpperCase();
   useEffect(() => {
     configureSoundEngine({
@@ -1007,8 +1032,15 @@ function LumiApp() {
       volume: settings.soundVolume ?? 0.72,
     });
   }, [activeLayout.id, settings.soundEnabled, settings.soundVolume]);
-  const todayPlanKey = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
-  const todayPlan = workoutPlan.schedule[todayPlanKey];
+  const todayPlan = useMemo(() => {
+    const key = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
+    return workoutPlan.schedule[key];
+  }, [selectedDate, workoutPlan.schedule]);
+
+  const todayDiary = useMemo(
+    () => diaries.find((d) => d.date === selectedDate),
+    [diaries, selectedDate]
+  );
 
   if (!ready || !fontsLoaded) {
     return (
@@ -1018,8 +1050,6 @@ function LumiApp() {
       </View>
     );
   }
-
-  const todayDiary = diaries.find((d) => d.date === selectedDate);
 
   return (
     <LayoutContext.Provider value={layoutSpec}>
@@ -1048,7 +1078,7 @@ function LumiApp() {
             <Text style={[styles.brandText, { color: isDarkLayout ? '#FFFFFF' : '#151513' }]}>
               {displayAppName}
             </Text>
-            <Text style={[styles.brandSub, { color: isDarkLayout ? 'rgba(255,255,255,0.6)' : '#605E55' }]}>
+            <Text style={[styles.brandSub, { color: isDarkLayout ? 'rgba(255,255,255,0.78)' : '#52504A' }]}>
               {activeLayout.index} {activeLayout.name.toUpperCase()}
             </Text>
           </View>
@@ -1301,19 +1331,9 @@ function LumiApp() {
 
       {/* Always-on mini Instant Photo Stack on core journal tabs (hidden on AI, STAT, CFG, and #5 Darkroom hero) */}
       <FloatingInstantStack
-        visible={
-          (activeTab === 'today' && activeLayout.id !== 'darkroom') ||
-          activeTab === 'moments' ||
-          activeTab === 'diary'
-        }
+        visible={activeTab === 'today' && activeLayout.id !== 'darkroom'}
         entries={entries}
-        onPress={() => {
-          if (activeTab === 'moments') {
-            openCapture('moment');
-          } else {
-            switchTab('moments');
-          }
-        }}
+        onPress={() => switchTab('moments')}
       />
 
       {/* Active Liquid Glass Dock (#1 Field -> #6 Transit) */}

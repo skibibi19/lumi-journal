@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Alert,
   Pressable,
@@ -88,23 +88,35 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
 }) => {
   const { theme } = useTheme();
   const tc = theme.colors;
-  const favorites = entries.filter((e) => e.isFavorite);
-  const dayEntries = entries
-    .filter((e) => e.date === selectedDate)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-  const meals = dayEntries.filter((e) => e.type === 'meal');
-  const workouts = dayEntries.filter((e) => e.type === 'workout');
-  const eaten = meals.reduce((sum, m) => sum + (m.calories ?? 0), 0);
-  const burned = workouts.reduce(
-    (sum, w) => sum + (w.workout?.caloriesBurned ?? w.calories ?? 0),
-    0
+  const favorites = useMemo(() => entries.filter((e) => e.isFavorite), [entries]);
+  const dayEntries = useMemo(
+    () =>
+      entries
+        .filter((e) => e.date === selectedDate)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [entries, selectedDate]
   );
-  const protein = meals.reduce((sum, m) => sum + (m.macros?.protein ?? 0), 0);
-  const carbs = meals.reduce((sum, m) => sum + (m.macros?.carbs ?? 0), 0);
-  const fat = meals.reduce((sum, m) => sum + (m.macros?.fat ?? 0), 0);
 
-  const targets = computeDailyTargets(settings, burned);
+  const { eaten, burned, protein, carbs, fat } = useMemo(() => {
+    let eSum = 0;
+    let bSum = 0;
+    let pSum = 0;
+    let cSum = 0;
+    let fSum = 0;
+    for (const item of dayEntries) {
+      if (item.type === 'meal') {
+        eSum += item.calories ?? 0;
+        pSum += item.macros?.protein ?? 0;
+        cSum += item.macros?.carbs ?? 0;
+        fSum += item.macros?.fat ?? 0;
+      } else if (item.type === 'workout') {
+        bSum += item.workout?.caloriesBurned ?? item.calories ?? 0;
+      }
+    }
+    return { eaten: eSum, burned: bSum, protein: pSum, carbs: cSum, fat: fSum };
+  }, [dayEntries]);
+
+  const targets = useMemo(() => computeDailyTargets(settings, burned), [settings, burned]);
 
   // Layouts #8 -> #10: Live Animated Anime RPG HUDs (Jujutsu / Black Clover / Breathing Blade)
   if (layoutMode === 'jujutsu' || layoutMode === 'clover' || layoutMode === 'slayer') {

@@ -5,8 +5,8 @@ import { DISPLAY, DISPLAY_BLACK, MONO, SANS, SANS_BOLD } from '../theme';
 
 export const SERIF_FONT = Platform.select({
   ios: 'Georgia',
-  android: 'serif',
-  default: 'Georgia, "Times New Roman", serif',
+  android: DISPLAY,
+  default: DISPLAY,
 })!;
 
 export interface LayoutSpec {

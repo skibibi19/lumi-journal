@@ -150,7 +150,7 @@ export function configureSoundEngine(opts: {
   enabled?: boolean;
   volume?: number;
 }) {
-  const nextLayout = opts.layoutMode ?? 'field';
+  const nextLayout = opts.layoutMode ?? currentLayout;
   if (opts.enabled !== undefined) soundEnabled = opts.enabled;
   if (opts.volume !== undefined) {
     soundVolume = Math.max(0, Math.min(1, opts.volume));

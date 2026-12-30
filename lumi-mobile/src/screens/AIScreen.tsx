@@ -126,6 +126,7 @@ export const AIScreen: React.FC<AIScreenProps> = ({
           eyebrow={lp.id === 'kinfolk' ? 'Trợ lý cá nhân' : 'ORACLE // TERMINAL v2'}
           title={lp.id === 'kinfolk' ? 'Trò chuyện' : 'VAULT AI'}
           accentColor={lp.accent3}
+          onOuterCanvas
           right={
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
               <Pressable

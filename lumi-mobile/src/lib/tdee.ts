@@ -59,11 +59,14 @@ export interface TDEEResult {
 }
 
 export function calculateTDEE(bio: Biometrics): TDEEResult {
-  const weight = Math.max(30, bio.weightKg || 68);
-  const height = Math.max(120, bio.heightCm || 170);
-  const age = Math.max(12, Math.min(100, bio.age || 25));
+  const rawWeight = Number(bio.weightKg);
+  const rawHeight = Number(bio.heightCm);
+  const rawAge = Number(bio.age);
+  const weight = Math.max(30, Math.min(300, Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : 68));
+  const height = Math.max(120, Math.min(250, Number.isFinite(rawHeight) && rawHeight > 0 ? rawHeight : 170));
+  const age = Math.max(12, Math.min(100, Number.isFinite(rawAge) && rawAge > 0 ? rawAge : 25));
   const bf = bio.bodyFatPct;
-  const hasValidBf = typeof bf === 'number' && !Number.isNaN(bf) && bf >= 4 && bf <= 60;
+  const hasValidBf = typeof bf === 'number' && Number.isFinite(bf) && bf >= 4 && bf <= 60;
 
   let bmr: number;
   let formulaUsed: TDEEResult['formulaUsed'];
@@ -111,25 +114,37 @@ export function calculateTDEE(bio: Biometrics): TDEEResult {
 /** Resolve active P / C / F percentage split from settings or saved grams. */
 export function resolveMacroSplit(settings: UserSettings): MacroSplit {
   const s = settings.macroSplit;
-  if (s && s.proteinPct + s.carbsPct + s.fatPct > 0) {
-    const sum = s.proteinPct + s.carbsPct + s.fatPct;
-    const pPct = Math.round((s.proteinPct / sum) * 100);
-    const cPct = Math.round((s.carbsPct / sum) * 100);
-    return {
-      proteinPct: pPct,
-      carbsPct: cPct,
-      fatPct: Math.max(0, 100 - pPct - cPct),
-    };
+  if (s) {
+    const rawP = Number(s.proteinPct);
+    const rawC = Number(s.carbsPct);
+    const rawF = Number(s.fatPct);
+    const pVal = Number.isFinite(rawP) ? Math.max(0, rawP) : 0;
+    const cVal = Number.isFinite(rawC) ? Math.max(0, rawC) : 0;
+    const fVal = Number.isFinite(rawF) ? Math.max(0, rawF) : 0;
+    const sum = pVal + cVal + fVal;
+    if (sum > 0) {
+      const pPct = Math.round((pVal / sum) * 100);
+      const cPct = Math.round((cVal / sum) * 100);
+      if (pPct + cPct > 100) {
+        const clampedC = Math.max(0, 100 - pPct);
+        return { proteinPct: pPct, carbsPct: clampedC, fatPct: 0 };
+      }
+      return {
+        proteinPct: pPct,
+        carbsPct: cPct,
+        fatPct: Math.max(0, 100 - pPct - cPct),
+      };
+    }
   }
-  const pKcal = Math.max(0, settings.proteinGoal) * 4;
-  const cKcal = Math.max(0, settings.carbsGoal) * 4;
-  const fKcal = Math.max(0, settings.fatGoal) * 9;
+  const pKcal = Number.isFinite(settings.proteinGoal) ? Math.max(0, settings.proteinGoal) * 4 : 0;
+  const cKcal = Number.isFinite(settings.carbsGoal) ? Math.max(0, settings.carbsGoal) * 4 : 0;
+  const fKcal = Number.isFinite(settings.fatGoal) ? Math.max(0, settings.fatGoal) * 9 : 0;
   const total = pKcal + cKcal + fKcal;
   if (total <= 0) {
     return { proteinPct: 30, carbsPct: 45, fatPct: 25 };
   }
   const pPct = Math.round((pKcal / total) * 100);
-  const cPct = Math.round((cKcal / total) * 100);
+  const cPct = Math.min(Math.max(0, 100 - pPct), Math.round((cKcal / total) * 100));
   return {
     proteinPct: pPct,
     carbsPct: cPct,
@@ -156,8 +171,10 @@ export function computeDailyTargets(
   settings: UserSettings,
   burnedCalories: number
 ): DailyTargets {
-  const baseCalories = Math.max(800, Math.round(settings.dailyCalorieGoal || 2000));
-  const safeBurn = Math.max(0, Math.round(burnedCalories || 0));
+  const rawBase = Number(settings.dailyCalorieGoal);
+  const baseCalories = Math.max(800, Math.min(10000, Number.isFinite(rawBase) && rawBase > 0 ? Math.round(rawBase) : 2000));
+  const rawBurn = Number(burnedCalories);
+  const safeBurn = Number.isFinite(rawBurn) && rawBurn > 0 ? Math.min(6000, Math.round(rawBurn)) : 0;
   const effectiveCalories = baseCalories + safeBurn;
   const split = resolveMacroSplit(settings);
 
@@ -194,15 +211,18 @@ export function computeAdaptiveTDEE(
   entries: LogEntry[],
   fallbackTDEE: number
 ): AdaptiveTDEEResult {
+  const safeFallback = Number.isFinite(fallbackTDEE) && fallbackTDEE > 0 ? Math.round(fallbackTDEE) : 2000;
   const sortedDates = Object.keys(weights)
-    .filter((d) => Number.isFinite(weights[d]) && weights[d] > 20 && weights[d] < 300)
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(weights[d]) && weights[d] > 20 && weights[d] < 300)
     .sort()
     .slice(-28);
 
   const mealsByDate = new Map<string, number>();
   for (const e of entries) {
-    if (e.type !== 'meal') continue;
-    mealsByDate.set(e.date, (mealsByDate.get(e.date) ?? 0) + (e.calories ?? 0));
+    if (e.type !== 'meal' || !/^\d{4}-\d{2}-\d{2}$/.test(e.date)) continue;
+    const cal = Number(e.calories ?? 0);
+    if (!Number.isFinite(cal) || cal <= 0) continue;
+    mealsByDate.set(e.date, (mealsByDate.get(e.date) ?? 0) + cal);
   }
 
   const startDate = sortedDates[0];
@@ -214,7 +234,7 @@ export function computeAdaptiveTDEE(
   if (sortedDates.length < 7 || windowMeals.length < 7) {
     return {
       ready: false,
-      tdee: Math.round(fallbackTDEE),
+      tdee: safeFallback,
       weightDays: sortedDates.length,
       mealDays: windowMeals.length,
       avgIntake:

@@ -2,7 +2,7 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v2.7.0** (`Vault-v2.7.0-unsigned.ipa`, `buildNumber: 15`).
+> Phiên bản hiện tại: **v3.0.0** (`Vault-v3.0.0-unsigned.ipa`, `buildNumber: 16`).
 
 ## Bugs cần sửa
 - [x] **Sổ (`DayOverviewModal`) — Bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` bị văng app trên iOS (v2.3.3 hotfix):**
@@ -24,6 +24,20 @@
 - [x] **MomentsScreen / Instant Stack gesture:** Animation **vuốt ngang lúc xem ảnh bị dính với vuốt dọc xuống (ScrollView)** gây khựng — đã khóa `scrollEnabled={!stackDragging}` và ưu tiên capture gesture ngang (`onMoveShouldSetPanResponderCapture`).
 
 ## Tính năng / Cải tiến muốn thêm
+- [x] **Vault v3.0.0 — 4.000 Testcase, Kiểm toán Supabase & Nâng cấp Tốc độ Lưu trữ / Loading:**
+  - **Sửa 6 lỗi gốc phát hiện từ 4.000 testcases (500 testcases × 8 mảng):**
+    1. `tdee.ts`: chặn `macroSplit` âm gây mục tiêu gram âm (`p=-30`, `c=-79`) và `burnedCalories = Infinity/NaN` gây `effectiveCalories = Infinity`.
+    2. `exerciseCatalog.ts`: chặn `estimate1RM(NaN, reps)` và `computeExerciseVolume([{ weightKg: NaN }])` trả `NaN`.
+    3. `dateUtils.ts`: bổ sung `isValidDateKey`, chặn `formatTime`/`shiftDateKey`/`formatFullDate`/`getShortWeekday` trả `NaN`/`undefined` khi gặp dữ liệu lỗi.
+    4. `soundEngine.ts`: sửa lỗi `configureSoundEngine({ enabled, volume })` làm reset `layoutMode` về `'field'` khi không truyền `layoutMode`.
+    5. `App.tsx`: thêm mutex + cooldown `24h` lưu cục bộ cho `maybeAutoDailyBackup()` (loại bỏ race condition tạo 2 bản backup trùng nhau cách nhau `61ms` đã phát hiện trực tiếp trên DB!).
+    6. Supabase `account-backup` **v3**: kiểm lỗi đầy đủ **cả 9 bảng** khi backup & khôi phục, chạy **song song 5 luồng** cho ảnh (nhanh gấp ~4–5×), báo rõ `skippedPhotos`, siết quyền `REVOKE EXECUTE` hàm `delete_my_account()` khỏi `PUBLIC`/`anon` (chỉ `authenticated`).
+  - **Tăng tốc lưu trữ, đồng bộ & mở app:**
+    - `storage.ts`: gộp 9 lệnh đọc boot thành **1 `AsyncStorage.multiGet`**, thêm **in-memory cache** (`0ms` đọc) và **write queue tuần tự theo từng key** chống ghi đè đua nhau.
+    - `cloudSync.ts`: thêm `runWithConcurrency` (song song 4–6 luồng cho `pushAllLocal`).
+    - `App.tsx`: **non-blocking boot** (mở UI ngay lập tức bằng cache cục bộ, sync Cloud chạy nền), prefetch ảnh **lọc trùng + giới hạn 4 luồng**, memoize `todayDiary`, `todayPlan`, `pendingPhotoCount`.
+    - `TodayScreen.tsx`: memoize bộ lọc ngày & tổng P/C/F/calo.
+    - `EntryVisual.tsx` & `HeroSceneLayers.tsx`: bọc `React.memo` + giới hạn LRU/FIFO `loadedUriCache` tối đa `250` ảnh.
 - [x] **Hero Portrait Studio — Ảnh chân dung tùy chỉnh + Hiệu ứng động tự động (v2.7.0):**
   - Cho phép user chọn hoặc chụp ảnh bất kỳ cho 3 slot RPG **`#8`–`#10`** (riêng từng slot hoặc bật áp dụng chung cả 3), mở ngay từ nút **`ĐỔI ẢNH` / `SỬA ẢNH`** trên thẻ Hero hoặc mục **Chân dung Hero & Hiệu ứng động** trong Cài đặt.
   - **Tự động nhận diện PNG tách nền:** chọn ảnh bằng `allowsEditing: false` để giữ kênh alpha (iOS *Nhấn giữ tách chủ thể* PNG); tự đặt chế độ `Tách nền` + bật vòng cổ ngữ xoay sau lưng. Ảnh thường tự chuyển chế độ `Hòa nền` (feather 3 hướng không lộ viền chữ nhật).

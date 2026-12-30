@@ -173,9 +173,10 @@ export const FloatingInstantStack: React.FC<FloatingInstantStackProps> = ({
 const styles = StyleSheet.create({
   anchor: {
     position: 'absolute',
-    right: -36, // intentionally peeking cleanly off the right edge ("lấp ló")
-    bottom: Platform.OS === 'ios' ? 92 : 76,
+    right: -46, // tucked sleekly off right edge so card icons & kcal remain legible
+    bottom: Platform.OS === 'ios' ? 98 : 80,
     zIndex: 40,
+    transform: [{ scale: 0.78 }],
   },
   stackBox: {
     width: 112,

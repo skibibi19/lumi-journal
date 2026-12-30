@@ -547,19 +547,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* Soft-Rounded Glass Mode Picker on #1 Field */}
       <View style={[styles.card, cardStyle]}>
         <View style={styles.rowBetween}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
             <Ionicons name="layers-outline" size={18} color={lp.ink} />
-            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>Kiến trúc giao diện (10 kiểu · 3 Anime)</Text>
+            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink, flexShrink: 1 }]} numberOfLines={1}>Kiến trúc giao diện (10 kiểu)</Text>
           </View>
           <TapeLabel
             text={activeLayout.index}
             bg={lp.accent}
             color={lp.onAccent}
-            style={{ borderRadius: lp.chipRadius }}
+            style={{ borderRadius: lp.chipRadius, flexShrink: 0 }}
           />
         </View>
         <Text style={[styles.desc, { fontFamily: lp.bodyFont, color: lp.muted }]}>
-          Soft Rounded × Liquid Glass (`#1–#7`) + 3 bộ Anime Live RPG (`#8–#10`) có hào quang động, tàn lửa & bộ âm thanh riêng:
+          Soft Rounded × Liquid Glass (#1–#7) + 3 bộ Anime Live RPG (#8–#10) có hào quang động, tàn lửa & bộ âm thanh riêng:
         </Text>
         <View style={{ gap: 8 }}>
           {LAYOUT_PRESETS.map((item) => {
@@ -605,17 +605,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       {/* ============ HERO PORTRAIT STUDIO (#8 -> #10) ============ */}
       <View style={[styles.card, cardStyle]}>
         <View style={styles.rowBetween}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
             <Ionicons name="sparkles-outline" size={18} color={lp.ink} />
-            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
-              Chân dung Hero & Hiệu ứng động
+            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink, flexShrink: 1 }]} numberOfLines={1}>
+              Chân dung Hero & Hiệu ứng
             </Text>
           </View>
           <TapeLabel
             text="STUDIO"
             bg={lp.accent2}
             color={lp.onAccent2}
-            style={{ borderRadius: lp.chipRadius }}
+            style={{ borderRadius: lp.chipRadius, flexShrink: 0 }}
           />
         </View>
         <Text style={[styles.desc, { fontFamily: lp.bodyFont, color: lp.muted }]}>

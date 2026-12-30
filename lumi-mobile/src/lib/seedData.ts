@@ -117,7 +117,7 @@ export function createSeedData(): {
       mode: 'standard',
       createdAt: new Date().toISOString(),
       content:
-        'Chào bạn! Mình là **Lumi AI** trên iPhone.\n\nMình có thể đọc calo hôm nay, tóm tắt nhật ký hành trình, **tư duy sâu**, và **research web** khi bạn gắn Gemini API Key trong mục **Cài đặt** (được mã hóa an toàn trong iOS Keychain).\n\nBạn muốn mình giúp gì hôm nay?',
+        'Chào bạn! Mình là **Vault AI** trên iPhone.\n\nMình có thể đọc calo hôm nay, tóm tắt nhật ký hành trình, **tư duy sâu**, và **research web** khi bạn gắn Gemini API Key trong mục **Cài đặt** (được mã hóa an toàn trong iOS Keychain).\n\nBạn muốn mình giúp gì hôm nay?',
     },
   ];
 

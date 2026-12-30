@@ -239,7 +239,7 @@ const ProceduralRuneCircle: React.FC<{
   );
 };
 
-export const HeroSceneLayers: React.FC<HeroSceneLayersProps> = ({
+const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
   layoutMode,
   palette,
   defaultAssets,
@@ -755,6 +755,8 @@ export const HeroSceneLayers: React.FC<HeroSceneLayersProps> = ({
     </View>
   );
 };
+
+export const HeroSceneLayers = React.memo(HeroSceneLayersInner);
 
 const styles = StyleSheet.create({
   fadePhotoWrap: {

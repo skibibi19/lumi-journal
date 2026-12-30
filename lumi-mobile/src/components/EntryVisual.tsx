@@ -27,7 +27,16 @@ interface EntryVisualProps {
  * Prevents iOS RCTImage from showing stuck loading spinners when switching between
  * the 7 UI layouts (where old <EntryVisual> unmounts and new <EntryVisual> mounts).
  */
+const MAX_LOADED_URI_CACHE = 250;
 const loadedUriCache = new Set<string>();
+function rememberLoadedUri(uri: string) {
+  if (loadedUriCache.has(uri)) return;
+  if (loadedUriCache.size >= MAX_LOADED_URI_CACHE) {
+    const first = loadedUriCache.values().next().value;
+    if (first) loadedUriCache.delete(first);
+  }
+  loadedUriCache.add(uri);
+}
 
 /**
  * Ultra-resilient photo renderer:
@@ -36,7 +45,7 @@ const loadedUriCache = new Set<string>();
  * - Automatically retries once with cache-buster on transient network hiccup.
  * - Cleanly falls back to accent gradient + offline badge if offline/expired.
  */
-export const EntryVisual: React.FC<EntryVisualProps> = ({
+const EntryVisualInner: React.FC<EntryVisualProps> = ({
   entry,
   style,
   emojiSize = 36,
@@ -119,8 +128,8 @@ export const EntryVisual: React.FC<EntryVisualProps> = ({
           resizeMode="cover"
           fadeDuration={0}
           onLoad={() => {
-            loadedUriCache.add(resolvedUri);
-            if (baseUri) loadedUriCache.add(baseUri);
+            rememberLoadedUri(resolvedUri);
+            if (baseUri) rememberLoadedUri(baseUri);
             if (mountedRef.current) {
               setLoading(false);
               setFailed(false);
@@ -171,6 +180,20 @@ export const EntryVisual: React.FC<EntryVisualProps> = ({
     </LinearGradient>
   );
 };
+
+export const EntryVisual = React.memo(
+  EntryVisualInner,
+  (prev, next) =>
+    prev.entry.id === next.entry.id &&
+    prev.entry.photoUri === next.entry.photoUri &&
+    prev.entry.type === next.entry.type &&
+    prev.entry.mealCategory === next.entry.mealCategory &&
+    prev.entry.accentEmoji === next.entry.accentEmoji &&
+    prev.entry.accentBg1 === next.entry.accentBg1 &&
+    prev.entry.accentBg2 === next.entry.accentBg2 &&
+    prev.emojiSize === next.emojiSize &&
+    prev.style === next.style
+);
 
 const styles = StyleSheet.create({
   base: {

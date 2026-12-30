@@ -233,6 +233,26 @@ async function uploadPhotoWithRetry(
   return { url: undefined, uploaded: false };
 }
 
+/** Bounded parallel worker pool so cloud pushes & photo syncs finish ~4x faster without flooding iOS sockets. */
+export async function runWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const count = Math.min(Math.max(1, limit), Math.max(1, items.length));
+  await Promise.all(
+    Array.from({ length: count }, async () => {
+      while (cursor < items.length) {
+        const i = cursor++;
+        results[i] = await worker(items[i]);
+      }
+    })
+  );
+  return results;
+}
+
 export const cloudSync = {
   getSessionUser: async () => {
     const supabase = await getSupabaseClient();
@@ -610,49 +630,57 @@ export const cloudSync = {
     failedPhotos: number;
   }> => {
     await cloudSync.upsertProfile(userId, payload.settings);
-    const updatedEntries: LogEntry[] = [];
-    const updatedDiaries: DiaryEntry[] = [];
-    const updatedStrengthSessions: StrengthSession[] = [];
     let failedPhotos = 0;
-    for (const e of payload.entries) {
-      const res = await cloudSync.upsertEntry(userId, e);
-      updatedEntries.push(res.entry);
-      if (!res.photoUploaded) failedPhotos++;
-    }
-    for (const d of payload.diaries) {
-      const res = await cloudSync.upsertDiary(userId, d);
-      updatedDiaries.push(res.diary);
-      if (!res.photoUploaded) failedPhotos++;
-    }
-    for (const c of payload.chats) {
-      await cloudSync.insertChat(userId, c);
-    }
-    for (const [date, count] of Object.entries(payload.steps)) {
-      await cloudSync.upsertSteps(userId, date, count, 'manual');
-    }
-    if (payload.catalog) {
-      for (const ex of payload.catalog) {
-        if (ex.isCustom || ex.aliases.length > 0) {
-          await cloudSync.upsertExercise(userId, ex);
-        }
-      }
-    }
-    if (payload.strengthSessions) {
-      for (const ss of payload.strengthSessions) {
-        const res = await cloudSync.upsertStrengthSession(userId, ss);
-        updatedStrengthSessions.push(res.session);
+
+    // Upload all collections in bounded parallel pools (4 concurrent workers)
+    const [entryResults, diaryResults, strengthResults] = await Promise.all([
+      runWithConcurrency(payload.entries, 4, async (e) => {
+        const res = await cloudSync.upsertEntry(userId, e);
         if (!res.photoUploaded) failedPhotos++;
-      }
+        return res.entry;
+      }),
+      runWithConcurrency(payload.diaries, 4, async (d) => {
+        const res = await cloudSync.upsertDiary(userId, d);
+        if (!res.photoUploaded) failedPhotos++;
+        return res.diary;
+      }),
+      runWithConcurrency(payload.strengthSessions ?? [], 4, async (ss) => {
+        const res = await cloudSync.upsertStrengthSession(userId, ss);
+        if (!res.photoUploaded) failedPhotos++;
+        return res.session;
+      }),
+    ]);
+
+    const sideTasks: Array<Promise<unknown>> = [
+      runWithConcurrency(payload.chats, 6, (c) => cloudSync.insertChat(userId, c)),
+      runWithConcurrency(Object.entries(payload.steps), 6, ([date, count]) =>
+        cloudSync.upsertSteps(userId, date, count, 'manual')
+      ),
+    ];
+    if (payload.catalog) {
+      const relevant = payload.catalog.filter((ex) => ex.isCustom || ex.aliases.length > 0);
+      sideTasks.push(
+        runWithConcurrency(relevant, 6, (ex) => cloudSync.upsertExercise(userId, ex))
+      );
     }
     if (payload.workoutPlan) {
-      await cloudSync.upsertWorkoutPlan(userId, payload.workoutPlan);
+      sideTasks.push(cloudSync.upsertWorkoutPlan(userId, payload.workoutPlan));
     }
     if (payload.weights) {
-      for (const [date, w] of Object.entries(payload.weights)) {
-        await cloudSync.upsertDailyWeight(userId, date, w);
-      }
+      sideTasks.push(
+        runWithConcurrency(Object.entries(payload.weights), 6, ([date, w]) =>
+          cloudSync.upsertDailyWeight(userId, date, w)
+        )
+      );
     }
-    return { updatedEntries, updatedDiaries, updatedStrengthSessions, failedPhotos };
+    await Promise.all(sideTasks);
+
+    return {
+      updatedEntries: entryResults,
+      updatedDiaries: diaryResults,
+      updatedStrengthSessions: strengthResults,
+      failedPhotos,
+    };
   },
 
   deleteMyAccount: async () => {

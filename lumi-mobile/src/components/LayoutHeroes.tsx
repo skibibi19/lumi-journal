@@ -49,8 +49,8 @@ const fmtComma = (n: number) => Math.abs(Math.round(n)).toLocaleString('en-US');
 
 const SERIF_FONT = Platform.select({
   ios: 'Georgia',
-  android: 'serif',
-  default: 'Georgia, "Times New Roman", serif',
+  android: DISPLAY,
+  default: DISPLAY,
 });
 
 const WorkoutBanner: React.FC<{
@@ -470,8 +470,12 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                   </Text>
                 </View>
                 <View style={styles.apValPill}>
-                  <Text style={{ fontFamily: MONO, fontSize: 11.5, color: e.type === 'workout' ? '#16A34A' : '#1D1D1F' }}>
-                    {e.type === 'workout' ? `+${fmt(e.workout?.caloriesBurned ?? e.calories ?? 0)}` : fmt(e.calories ?? 0)}
+                  <Text style={{ fontFamily: MONO, fontSize: 11.5, color: e.type === 'workout' ? '#16A34A' : e.type === 'moment' ? '#007AFF' : '#1D1D1F' }}>
+                    {e.type === 'workout'
+                      ? `+${fmt(e.workout?.caloriesBurned ?? e.calories ?? 0)}`
+                      : e.type === 'moment'
+                        ? '✦ SHOT'
+                        : fmt(e.calories ?? 0)}
                   </Text>
                 </View>
               </Pressable>
@@ -573,8 +577,12 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                 <Text style={{ fontFamily: SANS_BOLD, fontSize: 13.5, color: '#FFFFFF', flex: 1 }} numberOfLines={1}>
                   {e.title}
                 </Text>
-                <Text style={{ fontFamily: MONO, fontSize: 12.5, color: e.type === 'workout' ? '#4ADE80' : '#FFD043' }}>
-                  {e.type === 'workout' ? `+${fmt(e.workout?.caloriesBurned ?? e.calories ?? 0)}` : fmt(e.calories ?? 0)}
+                <Text style={{ fontFamily: MONO, fontSize: 12.5, color: e.type === 'workout' ? '#4ADE80' : e.type === 'moment' ? '#93C5FD' : '#FFD043' }}>
+                  {e.type === 'workout'
+                    ? `+${fmt(e.workout?.caloriesBurned ?? e.calories ?? 0)}`
+                    : e.type === 'moment'
+                      ? '✦ SHOT'
+                      : fmt(e.calories ?? 0)}
                 </Text>
               </GlassCard>
             </Pressable>
@@ -623,7 +631,9 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                     {formatTime(heroPhoto.createdAt)} ·{' '}
                     {heroPhoto.type === 'workout'
                       ? `+${fmt(heroPhoto.workout?.caloriesBurned ?? heroPhoto.calories ?? 0)} KCAL`
-                      : `${fmt(heroPhoto.calories ?? 0)} KCAL`}
+                      : heroPhoto.type === 'moment'
+                        ? 'MOMENT SHOT'
+                        : `${fmt(heroPhoto.calories ?? 0)} KCAL`}
                   </Text>
                 </View>
                 <View style={styles.drExpPill}>
@@ -656,7 +666,9 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                   <Text style={{ fontFamily: MONO, fontSize: 9.5, color: '#FFFFFF' }}>
                     {p.type === 'workout'
                       ? `+${fmt(p.workout?.caloriesBurned ?? p.calories ?? 0)}`
-                      : fmt(p.calories ?? 0)}
+                      : p.type === 'moment'
+                        ? '✦'
+                        : fmt(p.calories ?? 0)}
                   </Text>
                 </View>
               </Pressable>
@@ -769,8 +781,12 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                           <Text style={{ fontFamily: MONO, fontSize: 9.5, color: isWorkout ? '#EA580C' : '#606972' }}>
                             {formatTime(e.createdAt)} · {isWorkout ? 'TẬP' : e.type === 'meal' ? MEAL_META[e.mealCategory ?? 'snack'].short.toUpperCase() : 'ẢNH'}
                           </Text>
-                          <Text style={{ fontFamily: MONO, fontSize: 11, color: isWorkout ? '#15803D' : '#14171A' }}>
-                            {isWorkout ? `+${fmt(e.workout?.caloriesBurned ?? e.calories ?? 0)}` : fmt(e.calories ?? 0)}
+                          <Text style={{ fontFamily: MONO, fontSize: 11, color: isWorkout ? '#15803D' : e.type === 'moment' ? '#0057FF' : '#14171A' }}>
+                            {isWorkout
+                              ? `+${fmt(e.workout?.caloriesBurned ?? e.calories ?? 0)}`
+                              : e.type === 'moment'
+                                ? '✦ SHOT'
+                                : fmt(e.calories ?? 0)}
                           </Text>
                         </View>
                         <Text style={{ fontFamily: SANS_BOLD, fontSize: 13.5, color: '#14171A' }} numberOfLines={1}>

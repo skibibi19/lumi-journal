@@ -27,6 +27,7 @@ const KEYS = {
   weights: 'lumi_daily_weights_v22',
   seeded: 'lumi_seeded_v1',
   apiKey: 'lumi_gemini_api_key',
+  lastAutoBackup: 'vault_last_auto_backup_ms',
 } as const;
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -44,54 +45,194 @@ export const DEFAULT_SETTINGS: UserSettings = {
   soundVolume: 0.72,
 };
 
-async function readJson<T>(key: string, fallback: T): Promise<T> {
+/**
+ * Vault v3.0.0 High-Speed Storage Engine:
+ * - Single batched `AsyncStorage.multiGet()` on cold boot (9 round-trips -> 1!).
+ * - Instant in-memory cache updated synchronously before persisting (0ms reads).
+ * - Per-key serialized write queue prevents rapid saves from racing & overwriting newer data.
+ * - Safe JSON recovery so a malformed record never bricks startup.
+ */
+const memCache = new Map<string, unknown>();
+const writeQueue = new Map<string, Promise<void>>();
+
+function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
   try {
-    const raw = await AsyncStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw) as T;
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) return fallback;
+    return parsed ?? fallback;
   } catch {
     return fallback;
   }
 }
 
-async function writeJson<T>(key: string, value: T): Promise<void> {
-  await AsyncStorage.setItem(key, JSON.stringify(value));
+function enqueueWrite(key: string, fn: () => Promise<void>): Promise<void> {
+  const prev = writeQueue.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  writeQueue.set(key, next);
+  return next.finally(() => {
+    if (writeQueue.get(key) === next) {
+      writeQueue.delete(key);
+    }
+  });
+}
+
+async function readJson<T>(key: string, fallback: T): Promise<T> {
+  if (memCache.has(key)) {
+    return memCache.get(key) as T;
+  }
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    const val = safeParseJson<T>(raw, fallback);
+    memCache.set(key, val);
+    return val;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson<T>(key: string, value: T): Promise<void> {
+  memCache.set(key, value);
+  return enqueueWrite(key, async () => {
+    await AsyncStorage.setItem(key, JSON.stringify(value));
+  });
 }
 
 async function readApiKey(): Promise<string> {
+  if (memCache.has(KEYS.apiKey)) {
+    return memCache.get(KEYS.apiKey) as string;
+  }
+  let val = '';
   if (Platform.OS === 'web') {
-    return (await AsyncStorage.getItem(KEYS.apiKey)) ?? '';
+    val = (await AsyncStorage.getItem(KEYS.apiKey)) ?? '';
+  } else {
+    try {
+      val = (await SecureStore.getItemAsync(KEYS.apiKey)) ?? '';
+    } catch {
+      val = (await AsyncStorage.getItem(KEYS.apiKey)) ?? '';
+    }
   }
-  try {
-    const v = await SecureStore.getItemAsync(KEYS.apiKey);
-    return v ?? '';
-  } catch {
-    return (await AsyncStorage.getItem(KEYS.apiKey)) ?? '';
-  }
+  memCache.set(KEYS.apiKey, val);
+  return val;
 }
 
-async function writeApiKey(value: string): Promise<void> {
+function writeApiKey(value: string): Promise<void> {
   const clean = value.trim();
-  if (Platform.OS === 'web') {
-    if (!clean) await AsyncStorage.removeItem(KEYS.apiKey);
-    else await AsyncStorage.setItem(KEYS.apiKey, clean);
-    return;
-  }
-  try {
-    if (!clean) {
-      await SecureStore.deleteItemAsync(KEYS.apiKey);
-    } else {
-      await SecureStore.setItemAsync(KEYS.apiKey, clean);
+  memCache.set(KEYS.apiKey, clean);
+  return enqueueWrite(KEYS.apiKey, async () => {
+    if (Platform.OS === 'web') {
+      if (!clean) await AsyncStorage.removeItem(KEYS.apiKey);
+      else await AsyncStorage.setItem(KEYS.apiKey, clean);
+      return;
     }
-  } catch {
-    if (!clean) await AsyncStorage.removeItem(KEYS.apiKey);
-    else await AsyncStorage.setItem(KEYS.apiKey, clean);
-  }
+    try {
+      if (!clean) await SecureStore.deleteItemAsync(KEYS.apiKey);
+      else await SecureStore.setItemAsync(KEYS.apiKey, clean);
+    } catch {
+      if (!clean) await AsyncStorage.removeItem(KEYS.apiKey);
+      else await AsyncStorage.setItem(KEYS.apiKey, clean);
+    }
+  });
+}
+
+export interface BootStateSnapshot {
+  seeded: boolean;
+  entries: LogEntry[];
+  diaries: DiaryEntry[];
+  chats: ChatMessage[];
+  steps: DailyStepsMap;
+  catalog: ExerciseDef[];
+  strengthSessions: StrengthSession[];
+  workoutPlan: WeeklyWorkoutPlan;
+  dailyWeights: DailyWeightMap;
+  settings: UserSettings;
 }
 
 export const storage = {
+  /** Single native bridge round-trip to hydrate the entire app & warm memCache. */
+  loadAllBootState: async (): Promise<BootStateSnapshot> => {
+    const batchKeys = [
+      KEYS.seeded,
+      KEYS.entries,
+      KEYS.diaries,
+      KEYS.chats,
+      KEYS.steps,
+      KEYS.catalog,
+      KEYS.strength,
+      KEYS.workoutPlan,
+      KEYS.weights,
+      KEYS.settings,
+    ];
+    const [pairs, apiKey] = await Promise.all([
+      AsyncStorage.multiGet(batchKeys),
+      readApiKey(),
+    ]);
+    const rawMap = new Map<string, string | null>(pairs);
+
+    const seeded = rawMap.get(KEYS.seeded) === '1';
+    const entries = safeParseJson<LogEntry[]>(rawMap.get(KEYS.entries), []);
+    const diaries = safeParseJson<DiaryEntry[]>(rawMap.get(KEYS.diaries), []);
+    const chats = safeParseJson<ChatMessage[]>(rawMap.get(KEYS.chats), []).sort((a, b) =>
+      String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''))
+    );
+    const steps = safeParseJson<DailyStepsMap>(rawMap.get(KEYS.steps), {});
+    const savedCatalog = safeParseJson<ExerciseDef[]>(rawMap.get(KEYS.catalog), []);
+    const catalog = savedCatalog.length > 0 ? mergeExerciseCatalog(savedCatalog) : DEFAULT_EXERCISES;
+    const strengthSessions = safeParseJson<StrengthSession[]>(rawMap.get(KEYS.strength), []);
+    const savedPlan = safeParseJson<Partial<WeeklyWorkoutPlan> | null>(rawMap.get(KEYS.workoutPlan), null);
+    const workoutPlan: WeeklyWorkoutPlan =
+      savedPlan && savedPlan.schedule
+        ? {
+            reminderTime: savedPlan.reminderTime || DEFAULT_WEEKLY_PLAN.reminderTime,
+            schedule: { ...DEFAULT_WEEKLY_PLAN.schedule, ...savedPlan.schedule },
+          }
+        : DEFAULT_WEEKLY_PLAN;
+    const dailyWeights = safeParseJson<DailyWeightMap>(rawMap.get(KEYS.weights), {});
+    const savedSettings = safeParseJson<Partial<UserSettings>>(rawMap.get(KEYS.settings), {});
+    const settings: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      ...savedSettings,
+      biometrics: { ...DEFAULT_BIOMETRICS, ...(savedSettings.biometrics ?? {}) },
+      geminiApiKey: apiKey,
+      layoutMode: savedSettings.layoutMode ?? 'field',
+      soundEnabled: savedSettings.soundEnabled ?? true,
+      soundVolume: savedSettings.soundVolume ?? 0.72,
+    };
+
+    memCache.set(KEYS.entries, entries);
+    memCache.set(KEYS.diaries, diaries);
+    memCache.set(KEYS.chats, chats);
+    memCache.set(KEYS.steps, steps);
+    memCache.set(KEYS.catalog, catalog);
+    memCache.set(KEYS.strength, strengthSessions);
+    memCache.set(KEYS.workoutPlan, workoutPlan);
+    memCache.set(KEYS.weights, dailyWeights);
+    memCache.set(KEYS.settings, savedSettings);
+
+    return {
+      seeded,
+      entries,
+      diaries,
+      chats,
+      steps,
+      catalog,
+      strengthSessions,
+      workoutPlan,
+      dailyWeights,
+      settings,
+    };
+  },
+
   isSeeded: async () => (await AsyncStorage.getItem(KEYS.seeded)) === '1',
-  markSeeded: () => AsyncStorage.setItem(KEYS.seeded, '1'),
+  markSeeded: () => enqueueWrite(KEYS.seeded, () => AsyncStorage.setItem(KEYS.seeded, '1')),
+
+  getLastAutoBackupMs: async (): Promise<number> => {
+    const v = await AsyncStorage.getItem(KEYS.lastAutoBackup);
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  },
+  setLastAutoBackupMs: (ts: number) =>
+    enqueueWrite(KEYS.lastAutoBackup, () => AsyncStorage.setItem(KEYS.lastAutoBackup, String(ts))),
 
   getEntries: () => readJson<LogEntry[]>(KEYS.entries, []),
   saveEntries: (items: LogEntry[]) => writeJson(KEYS.entries, items),
@@ -169,7 +310,7 @@ export const storage = {
       storage.getSettings(),
     ]);
     return {
-      version: 3,
+      version: 4,
       exportedAt: new Date().toISOString(),
       entries,
       diaries,

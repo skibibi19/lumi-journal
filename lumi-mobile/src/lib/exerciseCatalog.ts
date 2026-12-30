@@ -178,18 +178,26 @@ export function suggestExercises(
 
 /** Epley 1RM formula: weight * (1 + reps / 30). */
 export function estimate1RM(weightKg: number, reps: number): number {
-  if (weightKg <= 0 || reps <= 0) return 0;
+  if (!Number.isFinite(weightKg) || !Number.isFinite(reps) || weightKg <= 0 || reps <= 0) return 0;
   if (reps === 1) return Math.round(weightKg * 10) / 10;
   return Math.round(weightKg * (1 + reps / 30) * 10) / 10;
 }
 
 export function computeExerciseVolume(sets: Array<{ weightKg: number; reps: number }>): number {
-  return Math.round(sets.reduce((s, st) => s + Math.max(0, st.weightKg) * Math.max(0, st.reps), 0));
+  return Math.round(
+    sets.reduce((s, st) => {
+      const w = Number.isFinite(st.weightKg) ? Math.max(0, st.weightKg) : 0;
+      const r = Number.isFinite(st.reps) ? Math.max(0, st.reps) : 0;
+      return s + w * r;
+    }, 0)
+  );
 }
 
 export function estimateStrengthCalories(durationMin: number, totalVolumeKg: number): number {
-  const durPart = Math.max(10, durationMin || 45) * 5.2;
-  const volPart = Math.min(220, (totalVolumeKg || 0) * 0.025);
+  const safeDur = Number.isFinite(durationMin) && durationMin > 0 ? durationMin : 45;
+  const safeVol = Number.isFinite(totalVolumeKg) && totalVolumeKg > 0 ? totalVolumeKg : 0;
+  const durPart = Math.max(10, safeDur) * 5.2;
+  const volPart = Math.min(220, safeVol * 0.025);
   return Math.round(durPart + volPart);
 }
 
@@ -237,11 +245,11 @@ export function estimateCardioCalories(
   cardio?: CardioMetrics
 ): number {
   if (!cardio) return 0;
-  if (cardio.caloriesBurned && cardio.caloriesBurned > 0) {
+  if (cardio.caloriesBurned && Number.isFinite(cardio.caloriesBurned) && cardio.caloriesBurned > 0) {
     return Math.round(cardio.caloriesBurned);
   }
-  const dur = Math.max(0, cardio.durationMin ?? 0);
-  const dist = Math.max(0, cardio.distanceKm ?? 0);
+  const dur = Number.isFinite(cardio.durationMin) ? Math.max(0, cardio.durationMin ?? 0) : 0;
+  const dist = Number.isFinite(cardio.distanceKm) ? Math.max(0, cardio.distanceKm ?? 0) : 0;
   if (dur <= 0 && dist <= 0) return 0;
 
   if (exerciseId === 'treadmill_run') {
