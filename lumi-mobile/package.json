@@ -1,6 +1,6 @@
 {
   "name": "lumi-mobile",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/be-vietnam-pro": "^0.4.1",

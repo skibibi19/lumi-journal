@@ -18,6 +18,7 @@ import {
   type EntryType,
   type LayoutMode,
   type LogEntry,
+  type StrengthSession,
   type UserSettings,
 } from '../types';
 import { formatDateKey, formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
@@ -26,6 +27,7 @@ import { COLORS, DISPLAY, DISPLAY_BLACK, MONO, useTheme } from '../theme';
 import { CalorieRing } from '../components/CalorieRing';
 import { EntryVisual } from '../components/EntryVisual';
 import { AltLayoutView } from '../components/LayoutHeroes';
+import { AnimeLayoutView } from '../components/AnimeLayoutView';
 import { GlassCard } from '../components/LiquidGlass';
 import {
   AnimatedBar,
@@ -41,6 +43,8 @@ interface TodayScreenProps {
   onChangeDate: (date: string) => void;
   entries: LogEntry[];
   diary?: DiaryEntry;
+  diariesCount?: number;
+  strengthSessions?: StrengthSession[];
   todayPlan?: DaySplitPlan;
   settings: UserSettings;
   onOpenCapture: (type: EntryType) => void;
@@ -60,6 +64,8 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   onChangeDate,
   entries,
   diary,
+  diariesCount = 0,
+  strengthSessions = [],
   todayPlan,
   settings,
   onOpenCapture,
@@ -91,6 +97,34 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   const fat = meals.reduce((sum, m) => sum + (m.macros?.fat ?? 0), 0);
 
   const targets = computeDailyTargets(settings, burned);
+
+  // Layouts #8 -> #10: Live Animated Anime RPG HUDs (Jujutsu / Black Clover / Breathing Blade)
+  if (layoutMode === 'jujutsu' || layoutMode === 'clover' || layoutMode === 'slayer') {
+    return (
+      <AnimeLayoutView
+        layoutMode={layoutMode}
+        selectedDate={selectedDate}
+        onChangeDate={onChangeDate}
+        allEntries={entries}
+        dayEntries={dayEntries}
+        diary={diary}
+        diariesCount={diariesCount}
+        strengthSessions={strengthSessions}
+        settings={settings}
+        eaten={eaten}
+        burned={burned}
+        protein={protein}
+        carbs={carbs}
+        fat={fat}
+        targets={targets}
+        todayPlan={todayPlan}
+        onOpenStrengthToday={onOpenStrengthToday}
+        onOpenCapture={onOpenCapture}
+        onEditEntry={onEditEntry}
+        onGoToDiary={onGoToDiary}
+      />
+    );
+  }
 
   // Layouts #2 Kinfolk -> #7 Thermal Receipt render their own distinct Liquid Glass architecture
   if (layoutMode !== 'field') {

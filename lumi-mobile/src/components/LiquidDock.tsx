@@ -41,7 +41,17 @@ interface SlidingDockRailProps {
   onSwitchTab: (tab: ActiveTab) => void;
   centerButton?: React.ReactNode;
   centerAfterIndex?: number; // insert centerButton after this tab index (e.g. 1 => 2 left, +, 2 right)
-  variant: 'field' | 'kinfolk' | 'apple' | 'metro' | 'darkroom' | 'transit' | 'receipt';
+  variant:
+    | 'field'
+    | 'kinfolk'
+    | 'apple'
+    | 'metro'
+    | 'darkroom'
+    | 'transit'
+    | 'receipt'
+    | 'jujutsu'
+    | 'clover'
+    | 'slayer';
   containerStyle?: object;
 }
 
@@ -330,6 +340,36 @@ const SlidingDockRail: React.FC<SlidingDockRailProps> = ({
           glowOpacity: 0.22,
           isUnderline: false,
         };
+      case 'jujutsu':
+        return {
+          bg: 'rgba(109,74,255,0.34)',
+          border: '#00E5FF',
+          radius: 16,
+          insetY: 7,
+          glowColor: '#6D4AFF',
+          glowOpacity: 0.55,
+          isUnderline: false,
+        };
+      case 'clover':
+        return {
+          bg: 'rgba(201,24,46,0.34)',
+          border: '#F4B942',
+          radius: 16,
+          insetY: 7,
+          glowColor: '#E11D38',
+          glowOpacity: 0.55,
+          isUnderline: false,
+        };
+      case 'slayer':
+        return {
+          bg: 'rgba(255,79,23,0.34)',
+          border: '#FFB800',
+          radius: 16,
+          insetY: 7,
+          glowColor: '#FF4F17',
+          glowOpacity: 0.55,
+          isUnderline: false,
+        };
     }
   })();
 
@@ -382,6 +422,24 @@ const SlidingDockRail: React.FC<SlidingDockRailProps> = ({
             {tab.label}
           </Text>
         );
+      case 'jujutsu':
+        return (
+          <Text style={[styles.animeTxt, active && { color: '#00E5FF' }]}>
+            {tab.label}
+          </Text>
+        );
+      case 'clover':
+        return (
+          <Text style={[styles.animeTxt, active && { color: '#F4B942' }]}>
+            {tab.label}
+          </Text>
+        );
+      case 'slayer':
+        return (
+          <Text style={[styles.animeTxt, active && { color: '#FFB800' }]}>
+            {tab.label}
+          </Text>
+        );
     }
   };
 
@@ -398,7 +456,9 @@ const SlidingDockRail: React.FC<SlidingDockRailProps> = ({
               ? styles.drItem
               : variant === 'transit'
                 ? styles.trPill
-                : styles.rcTab;
+                : variant === 'jujutsu' || variant === 'clover' || variant === 'slayer'
+                  ? styles.animeTab
+                  : styles.rcTab;
 
   const nodes: React.ReactNode[] = [];
   tabs.forEach((tab, idx) => {
@@ -652,6 +712,52 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
               <Pressable onPress={() => triggerCapture('meal')}>
                 <LinearGradient colors={['#FF743B', '#F04A00']} style={styles.trPlus}>
                   <Ionicons name="add" size={21} color="#FFFFFF" />
+                </LinearGradient>
+              </Pressable>
+            }
+          />
+        </GlassCard>
+      </View>
+    );
+  }
+
+  if (layoutMode === 'jujutsu' || layoutMode === 'clover' || layoutMode === 'slayer') {
+    const plusColors: [string, string] =
+      layoutMode === 'jujutsu'
+        ? ['#6D4AFF', '#00E5FF']
+        : layoutMode === 'clover'
+          ? ['#E11D38', '#F4B942']
+          : ['#FF4F17', '#FFB800'];
+    const labels =
+      layoutMode === 'jujutsu'
+        ? { today: 'HUD', moments: 'CAM', diary: 'SỔ', ai: 'AI' }
+        : layoutMode === 'clover'
+          ? { today: 'RPG', moments: 'ẢNH', diary: 'SỔ', ai: 'AI' }
+          : { today: 'HUD', moments: 'ẢNH', diary: 'TẬP', ai: 'AI' };
+    return (
+      <View style={[styles.floatWrap, { bottom: bottomOffset }]}>
+        <GlassCard variant="pill-dark" radius={24}>
+          <SlidingDockRail
+            variant={layoutMode}
+            activeTab={activeTab}
+            onSwitchTab={onSwitchTab}
+            centerAfterIndex={1}
+            tabs={[
+              { id: 'today', label: labels.today },
+              { id: 'moments', label: labels.moments },
+              { id: 'diary', label: labels.diary },
+              { id: 'ai', label: labels.ai },
+            ]}
+            containerStyle={styles.fieldBar}
+            centerButton={
+              <Pressable onPress={() => triggerCapture('meal')}>
+                <LinearGradient
+                  colors={plusColors}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.animePlus}
+                >
+                  <Ionicons name="add" size={23} color="#FFFFFF" />
                 </LinearGradient>
               </Pressable>
             }
@@ -935,6 +1041,30 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 3,
+  },
+  animeTab: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  animeTxt: {
+    fontFamily: MONO,
+    fontSize: 10.5,
+    color: 'rgba(255,255,255,0.68)',
+    letterSpacing: 0.8,
+  },
+  animePlus: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.42)',
     zIndex: 3,
   },
 });

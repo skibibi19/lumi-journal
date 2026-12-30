@@ -521,7 +521,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <View style={styles.rowBetween}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Ionicons name="layers-outline" size={18} color={lp.ink} />
-            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>Kiến trúc giao diện (7 kiểu)</Text>
+            <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>Kiến trúc giao diện (10 kiểu · 3 Anime)</Text>
           </View>
           <TapeLabel
             text={activeLayout.index}
@@ -531,7 +531,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           />
         </View>
         <Text style={[styles.desc, { fontFamily: lp.bodyFont, color: lp.muted }]}>
-          Soft Rounded × Liquid Glass — thay đổi hoàn toàn bố cục, chữ, đồng hồ đo, modal & thanh điều hướng trên TOÀN BỘ app:
+          Soft Rounded × Liquid Glass (`#1–#7`) + 3 bộ Anime Live RPG (`#8–#10`) có hào quang động, tàn lửa & bộ âm thanh riêng:
         </Text>
         <View style={{ gap: 8 }}>
           {LAYOUT_PRESETS.map((item) => {
@@ -580,7 +580,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Ionicons name="volume-high-outline" size={18} color={lp.ink} />
             <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
-              Âm thanh tương tác (7 bộ)
+              Âm thanh tương tác (10 bộ)
             </Text>
           </View>
           <Switch

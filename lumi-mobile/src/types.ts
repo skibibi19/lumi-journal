@@ -19,7 +19,10 @@ export type LayoutMode =
   | 'metro'
   | 'darkroom'
   | 'transit'
-  | 'receipt';
+  | 'receipt'
+  | 'jujutsu'
+  | 'clover'
+  | 'slayer';
 
 export interface MacroInfo {
   protein: number;

@@ -13,13 +13,13 @@ export interface LayoutPreset {
   glassMuted: string;
   accent: string;
   accentSoft: string;
-  dockStyle: 'dark-glass' | 'light-pill' | 'underline-pill' | 'word-glass' | 'shutter-glass' | 'route-pill' | 'stamp-top';
+  dockStyle: 'dark-glass' | 'light-pill' | 'underline-pill' | 'word-glass' | 'shutter-glass' | 'route-pill' | 'stamp-top' | 'cursed-dock' | 'grimoire-dock' | 'blade-dock';
+  isAnimeLive?: boolean;
   swatches: [string, string, string];
 }
 
 /**
- * 7 FINALIZED SOFT-ROUNDED × LIQUID GLASS UI ARCHITECTURES (#1 -> #7).
- * (#8 Night Cockpit, #9 Mosaic Grid, #10 Thermal Map removed per user choice.)
+ * 10 SOFT-ROUNDED × LIQUID GLASS + ANIME LIVE RPG ARCHITECTURES (#1 -> #10).
  */
 export const LAYOUT_PRESETS: LayoutPreset[] = [
   {
@@ -133,6 +133,57 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
     accentSoft: '#181C19',
     dockStyle: 'stamp-top',
     swatches: ['#161C19', '#F6F7F4', '#4ADE80'],
+  },
+  {
+    id: 'jujutsu',
+    index: '#8',
+    name: 'Cursed Domain',
+    subtitle: 'Jujutsu RPG · Hào quang chú lực động & âm thanh Lãnh Địa',
+    isDarkDefault: true,
+    isAnimeLive: true,
+    canvasBg: '#050508',
+    glassBg: 'rgba(15,15,28,0.84)',
+    glassBorder: 'rgba(109,74,255,0.42)',
+    glassText: '#F5F6FF',
+    glassMuted: '#A8ACC9',
+    accent: '#6D4AFF',
+    accentSoft: '#00E5FF',
+    dockStyle: 'cursed-dock',
+    swatches: ['#050508', '#6D4AFF', '#00E5FF'],
+  },
+  {
+    id: 'clover',
+    index: '#9',
+    name: 'Black Grimoire',
+    subtitle: 'Black Clover RPG · Lửa phản ma thuật động & kiếm đồng',
+    isDarkDefault: true,
+    isAnimeLive: true,
+    canvasBg: '#080707',
+    glassBg: 'rgba(24,14,16,0.84)',
+    glassBorder: 'rgba(255,31,54,0.42)',
+    glassText: '#FFF8F4',
+    glassMuted: '#C5B3AD',
+    accent: '#E11D38',
+    accentSoft: '#F4B942',
+    dockStyle: 'grimoire-dock',
+    swatches: ['#080707', '#E11D38', '#F4B942'],
+  },
+  {
+    id: 'slayer',
+    index: '#10',
+    name: 'Breathing Blade',
+    subtitle: 'Hỏa Thức RPG · Lửa mặt trời Ukiyo-e động & chuông đền',
+    isDarkDefault: true,
+    isAnimeLive: true,
+    canvasBg: '#070609',
+    glassBg: 'rgba(24,15,12,0.84)',
+    glassBorder: 'rgba(255,79,23,0.45)',
+    glassText: '#FFF8F2',
+    glassMuted: '#CBB8AC',
+    accent: '#FF4F17',
+    accentSoft: '#FFB800',
+    dockStyle: 'blade-dock',
+    swatches: ['#070609', '#FF4F17', '#FFB800'],
   },
 ];
 

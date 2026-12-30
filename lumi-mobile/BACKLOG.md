@@ -2,7 +2,7 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v2.4.0** (`Vault-v2.4.0-unsigned.ipa`, `buildNumber: 12`).
+> Phiên bản hiện tại: **v2.5.0** (`Vault-v2.5.0-unsigned.ipa`, `buildNumber: 13`).
 
 ## Bugs cần sửa
 - [x] **Sổ (`DayOverviewModal`) — Bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` bị văng app trên iOS (v2.3.3 hotfix):**
@@ -102,3 +102,9 @@
   - Nâng cấp **`LiquidDock.tsx`** (`SlidingDockRail`) cho đủ **7 thanh điều hướng** (`#1 Field` → `#7 Thermal Receipt`): viên kính mờ trượt mượt đàn hồi (có stretch + specular rim lift), hỗ trợ cả **chạm** lẫn **giữ & vuốt trượt liên tục ngang thanh dock** kèm rung `haptics` & tiếng tick ở mỗi tab.
   - Tạo **`SlidingSegmented.tsx`** (GPU `translateX` + `scaleX` stretch + kéo trượt ngón tay) và áp dụng toàn app: `DiaryScreen` (`VIẾT`/`TẬP TẠ`), `CaptureModal` (`Món ăn`/`Tập luyện`/`Ảnh`), `AIScreen` (`Nhanh`/`Tư duy`/`Web`), `ProgressScreen` (`7D`/`14D`/`30D`), `MomentsScreen` (`Tất cả`/`Ảnh`/`Món`/`Tập` + `Stack`/`Grid`), và `SettingsScreen` (âm lượng `Nhẹ`/`Vừa`/`Rõ`).
   - Tổng hợp mới **28 file `.wav` offline** (`assets/sounds/`, **178.3 KB**) cho 7 bộ âm thanh riêng (`OP-1 Mechanical`, `Cotton & Cedar`, `Liquid Glass`, `FM Transit Blip`, `Leica M Shutter`, `Shinkansen Chime`, `Thermal Register`) × 4 cues (`tap`, `switch`, `capture`, `success`), chạy qua **`soundEngine.ts`** (`expo-audio`, `mixWithOthers`, tự tạm ngưng khi `REC VOICE`, tôn trọng công tắc im lặng iPhone) + mục nghe thử trực tiếp trong Cài đặt.
+- `2026-12-30` — **v2.5.0** (Run #16, `buildNumber: 13`) — **3 Anime Live RPG Layouts (`#8`–`#10`) + Hào quang động + 3 bộ Sound FX mới + Cài skill GitHub (`ui-ux-pro-max`, `design`, `ui-animation`, `animate`):**
+  - **`#8 Cursed Domain` (Jujutsu Kaisen):** tím chàm `#6D4AFF` + cyan `#00E5FF` + tia crimson, vòng Lãnh Địa xoay chậm, hào quang thở, nhân vật gốc cel-shaded + âm thanh `Domain Resonance`.
+  - **`#9 Black Grimoire` (Black Clover):** đỏ phản phép `#E11D38` + vàng cổ `#F4B942`, ấn ma pháp lục giác xoay, lửa phản ma thuật động + âm thanh `Grimoire & Iron`.
+  - **`#10 Breathing Blade` (Hơi Thở Mặt Trời / Demon Slayer):** lửa cam `#FF4F17` + vàng hổ phách `#FFB800` + sương nước `#38BDF8`, vòng ấn 8 cánh xoay, tàn lửa bay lên động + âm thanh `Nichirin Flame`.
+  - **`AnimeLayoutView.tsx`:** HUD chuẩn RPG (`DAY / 66`, streak/trophy/XP thật từ dữ liệu Vault, `LV` + thanh XP 10 vạch, 5 chỉ số `CON/FOC/DIS/STR/WIS`, Rank Crest, `DAILY QUEST` & thẻ nhiệm vụ full-bleed ảnh có scrim đọc rõ chữ).
+  - Thêm 3 bộ WAV anime (**12 file, 110.8 KB**) + 3 tranh gốc tối ưu (**204 KB**) + hình nền hạt lửa/năng lượng bay động trên `LayoutMeshBackdrop`.

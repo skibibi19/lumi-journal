@@ -946,7 +946,12 @@ function LumiApp() {
   // - #4 Metro & #5 Darkroom use dark smoked-glass cards -> pair with dark `obsidian` theme tokens.
   // - #7 Thermal Receipt renders an elevated LIGHT paper roll (#FAFBF8) over a dark table canvas ->
   //   pair inner card/text theme tokens with a crisp light preset (`minimal`) so text is ALWAYS dark on paper!
-  const isDarkCards = activeLayout.id === 'metro' || activeLayout.id === 'darkroom';
+  const isDarkCards =
+    activeLayout.id === 'metro' ||
+    activeLayout.id === 'darkroom' ||
+    activeLayout.id === 'jujutsu' ||
+    activeLayout.id === 'clover' ||
+    activeLayout.id === 'slayer';
   const activeTheme =
     isDarkCards && !baseTheme.isDark
       ? getThemePreset('obsidian')
@@ -1160,6 +1165,8 @@ function LumiApp() {
             onChangeDate={setSelectedDate}
             entries={entries}
             diary={todayDiary}
+            diariesCount={diaries.length}
+            strengthSessions={strengthSessions}
             todayPlan={todayPlan}
             settings={settings}
             onOpenCapture={openCapture}

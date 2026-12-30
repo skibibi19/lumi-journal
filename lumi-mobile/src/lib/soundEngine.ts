@@ -19,6 +19,9 @@ export const SOUND_PACK_META: Record<
   darkroom: { name: 'Leica M Shutter', vibe: 'Vòng khẩu độ đồng & màn trập cơ' },
   transit: { name: 'Shinkansen Chime', vibe: 'Bấm vé & chuông tàu Nhật 3 nốt' },
   receipt: { name: 'Thermal Register', vibe: 'Đầu in nhiệt & chuông két tiền' },
+  jujutsu: { name: 'Domain Resonance', vibe: 'Xung chú lực trầm, tia sét tím & chuông Lãnh Địa' },
+  clover: { name: 'Grimoire & Iron', vibe: 'Giở sách ma thuật, kiếm phản phép & kèn đồng' },
+  slayer: { name: 'Nichirin Flame', vibe: 'Phách gỗ hyōshigi, rút katana & koto đền cổ' },
 };
 
 const SOUND_SOURCES: Record<LayoutMode, Record<SoundCue, AudioSource>> = {
@@ -63,6 +66,24 @@ const SOUND_SOURCES: Record<LayoutMode, Record<SoundCue, AudioSource>> = {
     switch: require('../../assets/sounds/receipt_switch.wav'),
     capture: require('../../assets/sounds/receipt_capture.wav'),
     success: require('../../assets/sounds/receipt_success.wav'),
+  },
+  jujutsu: {
+    tap: require('../../assets/sounds/jujutsu_tap.wav'),
+    switch: require('../../assets/sounds/jujutsu_switch.wav'),
+    capture: require('../../assets/sounds/jujutsu_capture.wav'),
+    success: require('../../assets/sounds/jujutsu_success.wav'),
+  },
+  clover: {
+    tap: require('../../assets/sounds/clover_tap.wav'),
+    switch: require('../../assets/sounds/clover_switch.wav'),
+    capture: require('../../assets/sounds/clover_capture.wav'),
+    success: require('../../assets/sounds/clover_success.wav'),
+  },
+  slayer: {
+    tap: require('../../assets/sounds/slayer_tap.wav'),
+    switch: require('../../assets/sounds/slayer_switch.wav'),
+    capture: require('../../assets/sounds/slayer_capture.wav'),
+    success: require('../../assets/sounds/slayer_success.wav'),
   },
 };
 

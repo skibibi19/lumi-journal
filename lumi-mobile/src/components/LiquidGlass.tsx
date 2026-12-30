@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Animated,
+  Easing,
   Platform,
   StyleSheet,
   View,
@@ -187,9 +189,114 @@ const LAYOUT_MESH: Record<LayoutMode, MeshDef> = {
     orb2: '#55A894',
     orb2Pos: ['82%', '80%'],
   },
+  jujutsu: {
+    base: '#050508',
+    orb1: '#6D4AFF',
+    orb1Pos: ['78%', '18%'],
+    orb2: '#00E5FF',
+    orb2Pos: ['18%', '64%'],
+    orb3: '#F43F5E',
+    orb3Pos: ['82%', '88%'],
+  },
+  clover: {
+    base: '#080707',
+    orb1: '#E11D38',
+    orb1Pos: ['76%', '18%'],
+    orb2: '#F4B942',
+    orb2Pos: ['20%', '72%'],
+    orb3: '#9F1239',
+    orb3Pos: ['85%', '86%'],
+  },
+  slayer: {
+    base: '#070609',
+    orb1: '#FF4F17',
+    orb1Pos: ['74%', '20%'],
+    orb2: '#FFB800',
+    orb2Pos: ['22%', '68%'],
+    orb3: '#0EA5E9',
+    orb3Pos: ['84%', '88%'],
+  },
 };
 
-/** Vivid ambient chromatic mesh behind frosted Liquid Glass cards for crisp refraction depth. */
+const ANIME_SPARK_PALETTE: Partial<Record<LayoutMode, [string, string]>> = {
+  jujutsu: ['#00E5FF', '#A78BFA'],
+  clover: ['#FF2E43', '#F4B942'],
+  slayer: ['#FF6A1A', '#FFD166'],
+};
+
+const SPARK_SEEDS = [
+  { left: '12%', size: 4, dur: 4600, delay: 0, drift: 14 },
+  { left: '26%', size: 3, dur: 5400, delay: 900, drift: -10 },
+  { left: '42%', size: 5, dur: 4200, delay: 1700, drift: 18 },
+  { left: '58%', size: 3, dur: 5800, delay: 400, drift: -16 },
+  { left: '72%', size: 4, dur: 4900, delay: 1200, drift: 10 },
+  { left: '84%', size: 5, dur: 5100, delay: 2300, drift: -12 },
+  { left: '34%', size: 3, dur: 6100, delay: 2800, drift: 12 },
+  { left: '66%', size: 3, dur: 4700, delay: 3200, drift: -8 },
+];
+
+const RisingSpark: React.FC<{
+  left: string;
+  size: number;
+  dur: number;
+  delay: number;
+  drift: number;
+  color: string;
+}> = ({ left, size, dur, delay, drift, color }) => {
+  const prog = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    prog.setValue(0);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(prog, {
+          toValue: 1,
+          duration: dur,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [delay, dur, prog]);
+
+  const translateY = prog.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -520],
+  });
+  const translateX = prog.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [0, drift, drift * 0.3],
+  });
+  const opacity = prog.interpolate({
+    inputRange: [0, 0.14, 0.72, 1],
+    outputRange: [0, 0.85, 0.45, 0],
+  });
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        bottom: 60,
+        left: left as `${number}%`,
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: color,
+        opacity,
+        transform: [{ translateY }, { translateX }],
+        shadowColor: color,
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.9,
+        shadowRadius: 6,
+      }}
+    />
+  );
+};
+
+/** Vivid ambient chromatic mesh + live rising anime aura embers on #8-#10. */
 export const LayoutMeshBackdrop: React.FC<{
   layoutMode: LayoutMode;
   overrideBg?: string;
@@ -198,36 +305,94 @@ export const LayoutMeshBackdrop: React.FC<{
   const m = LAYOUT_MESH[layoutMode] ?? LAYOUT_MESH.field;
   const baseColor = useThemeBg && overrideBg ? overrideBg : m.base;
   const isDark =
-    layoutMode === 'metro' || layoutMode === 'darkroom' || layoutMode === 'receipt';
-  const alpha1 = isDark ? 0.36 : 0.30;
+    layoutMode === 'metro' ||
+    layoutMode === 'darkroom' ||
+    layoutMode === 'receipt' ||
+    layoutMode === 'jujutsu' ||
+    layoutMode === 'clover' ||
+    layoutMode === 'slayer';
+  const alpha1 = isDark ? 0.38 : 0.30;
   const alpha2 = isDark ? 0.30 : 0.24;
+  const sparkPair = ANIME_SPARK_PALETTE[layoutMode];
+
+  const breathe = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!sparkPair) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, {
+          toValue: 1,
+          duration: 3200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(breathe, {
+          toValue: 0,
+          duration: 3200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [sparkPair, breathe]);
+
+  const orbScale = breathe.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.09],
+  });
+  const orbOpacity = breathe.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.82, 1],
+  });
 
   return (
     <View
       pointerEvents="none"
-      style={[StyleSheet.absoluteFill, { backgroundColor: baseColor }]}
+      style={[StyleSheet.absoluteFill, { backgroundColor: baseColor, overflow: 'hidden' }]}
     >
-      <Svg width="100%" height="100%">
-        <Defs>
-          <RadialGradient id="lgOrb1" cx={m.orb1Pos[0]} cy={m.orb1Pos[1]} r="50%">
-            <Stop offset="0%" stopColor={m.orb1} stopOpacity={alpha1} />
-            <Stop offset="100%" stopColor={m.orb1} stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient id="lgOrb2" cx={m.orb2Pos[0]} cy={m.orb2Pos[1]} r="52%">
-            <Stop offset="0%" stopColor={m.orb2} stopOpacity={alpha2} />
-            <Stop offset="100%" stopColor={m.orb2} stopOpacity={0} />
-          </RadialGradient>
-          {m.orb3 && m.orb3Pos && (
-            <RadialGradient id="lgOrb3" cx={m.orb3Pos[0]} cy={m.orb3Pos[1]} r="50%">
-              <Stop offset="0%" stopColor={m.orb3} stopOpacity={0.22} />
-              <Stop offset="100%" stopColor={m.orb3} stopOpacity={0} />
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          sparkPair ? { opacity: orbOpacity, transform: [{ scale: orbScale }] } : undefined,
+        ]}
+      >
+        <Svg width="100%" height="100%">
+          <Defs>
+            <RadialGradient id="lgOrb1" cx={m.orb1Pos[0]} cy={m.orb1Pos[1]} r="52%">
+              <Stop offset="0%" stopColor={m.orb1} stopOpacity={alpha1} />
+              <Stop offset="100%" stopColor={m.orb1} stopOpacity={0} />
             </RadialGradient>
-          )}
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#lgOrb1)" />
-        <Rect width="100%" height="100%" fill="url(#lgOrb2)" />
-        {m.orb3 && <Rect width="100%" height="100%" fill="url(#lgOrb3)" />}
-      </Svg>
+            <RadialGradient id="lgOrb2" cx={m.orb2Pos[0]} cy={m.orb2Pos[1]} r="52%">
+              <Stop offset="0%" stopColor={m.orb2} stopOpacity={alpha2} />
+              <Stop offset="100%" stopColor={m.orb2} stopOpacity={0} />
+            </RadialGradient>
+            {m.orb3 && m.orb3Pos && (
+              <RadialGradient id="lgOrb3" cx={m.orb3Pos[0]} cy={m.orb3Pos[1]} r="50%">
+                <Stop offset="0%" stopColor={m.orb3} stopOpacity={0.24} />
+                <Stop offset="100%" stopColor={m.orb3} stopOpacity={0} />
+              </RadialGradient>
+            )}
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#lgOrb1)" />
+          <Rect width="100%" height="100%" fill="url(#lgOrb2)" />
+          {m.orb3 && <Rect width="100%" height="100%" fill="url(#lgOrb3)" />}
+        </Svg>
+      </Animated.View>
+
+      {sparkPair &&
+        SPARK_SEEDS.map((sp, i) => (
+          <RisingSpark
+            key={`${layoutMode}-sp-${i}`}
+            left={sp.left}
+            size={sp.size}
+            dur={sp.dur}
+            delay={sp.delay}
+            drift={sp.drift}
+            color={i % 2 === 0 ? sparkPair[0] : sparkPair[1]}
+          />
+        ))}
     </View>
   );
 };
