@@ -242,9 +242,14 @@ const RisingSpark: React.FC<{
   delay: number;
   drift: number;
   color: string;
-}> = ({ left, size, dur, delay, drift, color }) => {
+  paused?: boolean;
+}> = ({ left, size, dur, delay, drift, color, paused }) => {
   const prog = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    if (paused) {
+      prog.stopAnimation();
+      return;
+    }
     prog.setValue(0);
     const loop = Animated.loop(
       Animated.sequence([
@@ -259,7 +264,7 @@ const RisingSpark: React.FC<{
     );
     loop.start();
     return () => loop.stop();
-  }, [delay, dur, prog]);
+  }, [delay, dur, prog, paused]);
 
   const translateY = prog.interpolate({
     inputRange: [0, 1],
@@ -301,7 +306,8 @@ export const LayoutMeshBackdrop: React.FC<{
   layoutMode: LayoutMode;
   overrideBg?: string;
   useThemeBg?: boolean;
-}> = ({ layoutMode, overrideBg, useThemeBg }) => {
+  paused?: boolean;
+}> = ({ layoutMode, overrideBg, useThemeBg, paused }) => {
   const m = LAYOUT_MESH[layoutMode] ?? LAYOUT_MESH.field;
   const baseColor = useThemeBg && overrideBg ? overrideBg : m.base;
   const isDark =
@@ -317,7 +323,10 @@ export const LayoutMeshBackdrop: React.FC<{
 
   const breathe = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (!sparkPair) return;
+    if (!sparkPair || paused) {
+      breathe.stopAnimation();
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(breathe, {
@@ -336,7 +345,7 @@ export const LayoutMeshBackdrop: React.FC<{
     );
     loop.start();
     return () => loop.stop();
-  }, [sparkPair, breathe]);
+  }, [sparkPair, breathe, paused]);
 
   const orbScale = breathe.interpolate({
     inputRange: [0, 1],
@@ -382,6 +391,7 @@ export const LayoutMeshBackdrop: React.FC<{
       </Animated.View>
 
       {sparkPair &&
+        !paused &&
         SPARK_SEEDS.map((sp, i) => (
           <RisingSpark
             key={`${layoutMode}-sp-${i}`}
@@ -391,6 +401,7 @@ export const LayoutMeshBackdrop: React.FC<{
             delay={sp.delay}
             drift={sp.drift}
             color={i % 2 === 0 ? sparkPair[0] : sparkPair[1]}
+            paused={paused}
           />
         ))}
     </View>

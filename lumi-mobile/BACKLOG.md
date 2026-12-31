@@ -2,7 +2,22 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v3.0.0** (`Vault-v3.0.0-unsigned.ipa`, `buildNumber: 16`).
+> Phiên bản hiện tại: **v3.1.0** (`Vault-v3.1.0-unsigned.ipa`, `buildNumber: 17`).
+
+## Lộ trình Phát triển Tối ưu 3 Chặng (Roadmap v3.1 → v3.3)
+- [x] **Phase 1 — `v3.1.0` (Tốc độ thao tác + Lõi `VaultMotion` 60/120fps + Khiên bảo vệ 7 ngày):**
+  1. **Lõi `VaultMotion`:** chuyển `AnimatedBar` sang GPU `transform: [{ scaleX }]` (`useNativeDriver: true`), cổng `isFocused` tự dừng animation nền (`HeroSceneLayers`, `LayoutMeshBackdrop`) khi rời Trang chủ hoặc mở Modal, `DirectionalSlideView` lướt đúng chiều không gian, `RollingNumber` lật số mượt `160ms`, tự tôn trọng cài đặt **Reduce Motion** trên iOS.
+  2. **`CaptureModal` hợp nhất (0 thêm modal rời):** thêm ngăn **`⚡ Nhanh (Omni-Capture)`** (nhấn giữ nút `+` ở dock mở thẳng vào `⚡ Nhanh`, gõ/dán 1 câu tự tách thành *Bữa ăn + Cân sáng + Tập luyện + Dòng nhật ký*, có parser offline dự phòng), nút **`Đọc nhãn Nutrition Facts`** (Gemini Vision OCR cho đồ đóng gói/whey), và dải **`Combo bữa quen`** 1 chạm.
+  3. **`Gym Co-Pilot` kiểu Dynamic Island (gọn hơn cũ):** gỡ thẻ `REST TIMER` tĩnh chiếm chỗ, thay bằng **viên thuốc nổi `RestTimerIsland`** chỉ trượt từ mép trên xuống khi đang nghỉ (`targetEndMs` chống trôi giờ khi khóa màn hình + thông báo local + chuông đúng sound pack + tự cộng giờ khi `RPE ≥ 8.5`); chạm tiêu đề `KG` mở khay **`Plate Calculator & Warm-up Ramp`** (đĩa tạ mỗi bên đòn `20kg` + 1 chạm chèn 3 hiệp khởi động); gợi ý **Progressive Overload 1 chạm** tự điền số kg.
+  4. **Sideload 7-Day Shield & Local Notifications (`expo-notifications` local-only, 0 `aps-environment`):** đánh thức `workoutPlan.reminderTime` theo đúng giáo án trong tuần, nhắc viết nhật ký tối thông minh (tự hủy nếu đã viết), đếm ngược **7 ngày `iloader` / SideStore** (ẩn 5 ngày đầu, chỉ hiện huy hiệu `6D/7D` vào ngày 6–7 + nút *"Đã gia hạn 7 ngày"* trong `CFG`).
+  5. **Khóa Face ID / Passcode (`expo-local-authentication`):** tùy chọn khóa riêng tư cho ngăn **`SỔ → VIẾT`** (giữ `LOG`, `+` và `TẬP TẠ` mở tức thì 0 giây).
+- [ ] **Phase 2 — `v3.2.0` (Thế giới sống & Hiểu cơ thể — gọn trong `STAT` 3 ngăn trượt):**
+  1. **`Reactive Atmosphere Engine`:** hào quang, mưa, vòng cổ ngữ và âm thanh của 10 layout phản ứng trực tiếp với PR mới trong ngày, mốc kỷ luật `7 / 21 / 66` ngày (*Awakened tier*), và tâm trạng nhật ký (`Hơi mệt` dịu nhịp mưa/đèn).
+  2. **Ngăn `STAT → Cơ thể & Tuần`:** Bản đồ phục hồi nhóm cơ **SVG mặt trước/sau** (`Sẵn sàng / Đang hồi / Mỏi` từ volume & giờ nghỉ thực tế) + **Ngân sách Calo tuần (`Cheat Day Shield`)** tự san nhẹ `±80–120 kcal/ngày`.
+  3. **Ngăn `STAT → Khám phá`:** **`Personal Correlation Engine`** chạy thuần local trên 30–60 ngày dữ liệu thật, chỉ hiện top 3 quy luật có `n ≥ 5` kèm độ lệch `%` và nút chạm mở thẳng `DayOverviewModal` của các ngày dẫn chứng.
+- [ ] **Phase 3 — `v3.3.0` (Di sản cá nhân — gọn trong `SỔ → KỶ VẬT` & Poster Tháng):**
+  1. **Ngăn `SỔ → KỶ VẬT`:** **Hộp Thời Gian (`Time Capsule`)** khóa thư & ảnh mục tiêu `30 / 90 / 180 / 365` ngày (mở ra đối chiếu *Before vs After* cân nặng, 1RM, ảnh), gom hành trình theo **Chương Đời (`Arcs`)**, và chấm sáng kỷ niệm *Ngày này kỳ trước*.
+  2. **Poster Tổng Kết Tháng `9:16` + Thanh trượt Trước/Sau:** xuất PNG offline qua `react-native-view-shot` đúng chất từng layout (`Thermal Receipt` hóa đơn tháng dài, `35mm Darkroom` tờ contact sheet, `#8–#10` thẻ S-Rank Evaluation) + thanh kéo so sánh hình thể 1:1 theo ngón tay.
 
 ## Bugs cần sửa
 - [x] **Sổ (`DayOverviewModal`) — Bấm `CHỈNH SỬA` / `MỞ TẬP TẠ` bị văng app trên iOS (v2.3.3 hotfix):**
@@ -22,6 +37,10 @@
 - [x] **Round 2 QA — `parseStrengthLocally` cắt nhầm dấu phẩy thập phân tiếng Việt (`"squat 82,5kg"`, `"chạy bộ 5,2km"`):** Đổi bộ tách từ `/[\n,;]+/` sang `/[\n;]+|(?<!\d),|,(?!\d)/g` để bảo toàn hoàn toàn số thập phân có dấu phẩy kiểu Việt Nam.
 - [x] **CaptureModal / AI nhận diện ảnh:** Reset tên món ăn cũ khi chụp/chọn ảnh mới và luôn cập nhật theo kết quả AI mới ở chế độ nhận diện hình ảnh.
 - [x] **MomentsScreen / Instant Stack gesture:** Animation **vuốt ngang lúc xem ảnh bị dính với vuốt dọc xuống (ScrollView)** gây khựng — đã khóa `scrollEnabled={!stackDragging}` và ưu tiên capture gesture ngang (`onMoveShouldSetPanResponderCapture`).
+- [ ] **2026-12-31 · [P0] Toàn app (`OLED Night` dark mode — `CFG`, `CaptureModal`, `CAM`, `JRN`, `AI`, `STAT`):** Bật theme `OLED Night` trong `CFG` gây lỗi tương phản nặng (chữ tối trên nền tối & chữ trắng trên thẻ/modal sáng) do `App.tsx` đổi `activeTheme` sang `obsidian` (`tc.bg = #0E1016`, `tc.ink = #F2F3F7`) nhưng `layoutSpec` (`LayoutContext`) vẫn giữ bộ màu sáng của `#1 Field Instrument` (`lp.cardBg`, `lp.modalBg`, `lp.ink = #0F0F0D`). Tái hiện: `CFG → Phong cách giao diện → OLED Night`, sau đó mở `CFG`, `CaptureModal` (`Món ăn`/`Tập luyện`), `CAM`, `JRN`, `AI`, `STAT`.
+- [ ] **2026-12-31 · [P1] `STAT` (`ProgressScreen.tsx`):** Biểu đồ `7 ngày` / `14 ngày` / `30 ngày` hiển thị trắng trơn kèm lỗi console `Error: <svg> attribute width: A negative value is not valid. ("-58")` (cả Light & `OLED Night`). Nguyên nhân: `CHART_WIDTH` tính 1 lần ở module scope bằng `Math.min(Dimensions.get('window').width, 430) - 58`, ra `-58` khi web mount lúc `window.width = 0`. Tái hiện: mở `http://localhost:8081` → chuyển sang tab `STAT`.
+- [ ] **2026-12-31 · [P1] `CAM` (`MomentsScreen.tsx` — chế độ `Stack`):** Thẻ Polaroid trong `Stack` đè lên thanh `FRAME 01 / 06` và nút `PREV` / `NEXT`, che mất dòng caption của thẻ (do `stackStage` cao `STACK_WIDTH + 104` nhỏ hơn chiều cao thực tế của `stackCard`; chế độ `Grid` bình thường). Tái hiện: mở tab `CAM` ở chế độ `Stack` trên viewport `430×932`.
+- [ ] **2026-12-31 · [P1] `JRN → TẬP TẠ` (`StrengthJournalTab.tsx`) & `STAT` (`ProgressScreen.tsx`):** Tràn ngang & cắt mép trên Web (`430×932`) vì các `TextInput` trong hàng ngang (`setInput` KG/REPS/RPE, `sessionTitleInput`/`durInput`, `stepsInput`, `weightInput`) thiếu `minWidth: 0`, khiến trình duyệt giữ bề rộng mặc định `~180–289px`, đẩy `50 phút` / `RPE` / `✓` ra khỏi mép phải và làm toàn bộ viewport lệch sang trái. Tái hiện: mở `JRN → TẬP TẠ` (thêm bài tập) hoặc `STAT` (ô `Bước chân` / `Cân nặng`).
 
 ## Tính năng / Cải tiến muốn thêm
 - [x] **Vault v3.0.0 — 4.000 Testcase, Kiểm toán Supabase & Nâng cấp Tốc độ Lưu trữ / Loading:**

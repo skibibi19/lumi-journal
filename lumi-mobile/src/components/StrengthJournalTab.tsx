@@ -44,6 +44,13 @@ import {
 } from '../lib/exerciseCatalog';
 import { parseStrengthWithAI, type ParsedStrengthExerciseItem } from '../lib/aiService';
 import { playSound, setSoundRecordingSuspended } from '../lib/soundEngine';
+import {
+  computeSmartRestSeconds,
+  suggestProgressiveOverload,
+  type WarmupSetSpec,
+} from '../lib/gymHelpers';
+import { startGlobalRestTimer } from './RestTimerIsland';
+import { PlateWarmupModal } from './PlateWarmupModal';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { GlassCard } from './LiquidGlass';
 import { ExercisePickerModal } from './ExercisePickerModal';
@@ -179,12 +186,9 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const voiceBusyRef = useRef(false);
 
-  // OLED Rest Timer
-  const [restTotal, setRestTotal] = useState(90);
-  const [restLeft, setRestLeft] = useState(0);
-  const [restActive, setRestActive] = useState(false);
-
-  // Modals
+  // Modals (Plate Calculator & Warm-up tray + Exercise Picker + Weekly Split)
+  const [plateModalOpen, setPlateModalOpen] = useState(false);
+  const [plateTargetIdx, setPlateTargetIdx] = useState<number>(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTargetIdx, setPickerTargetIdx] = useState<number | null>(null);
   const [pickerRawQuery, setPickerRawQuery] = useState('');
@@ -240,22 +244,6 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     }
     setSavedFlag(false);
   }, [selectedDate, autoLoadTodaySplit]);
-
-  // Countdown tick for Rest Timer
-  useEffect(() => {
-    if (!restActive || restLeft <= 0) return;
-    const id = setInterval(() => {
-      setRestLeft((prev) => {
-        if (prev <= 1) {
-          setRestActive(false);
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [restActive, restLeft]);
 
   useEffect(() => {
     return () => {
@@ -573,15 +561,70 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   };
 
   const toggleCheckSet = (exIdx: number, setIdx: number) => {
-    const target = exercises[exIdx]?.sets[setIdx];
+    const exItem = exercises[exIdx];
+    const target = exItem?.sets[setIdx];
     const nextCompleted = !target?.completed;
     updateSet(exIdx, setIdx, { completed: nextCompleted });
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    playSound(nextCompleted ? 'tap' : 'switch');
-    if (nextCompleted) {
-      setRestLeft(restTotal);
-      setRestActive(true);
+    if (nextCompleted && exItem && target) {
+      const def = catalog.find((c) => c.id === exItem.exerciseId);
+      const hist = getExerciseHistory(exItem.exerciseId, sessions, existing?.id);
+      const rm = estimate1RM(target.weightKg, target.reps);
+      const isPR = rm > 0 && hist.best1RM > 0 && rm > hist.best1RM;
+      if (isPR) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        playSound('success');
+      } else {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        playSound('tap');
+      }
+      const restSec = computeSmartRestSeconds(def, target.rpe);
+      startGlobalRestTimer({
+        seconds: restSec,
+        label: exItem.name,
+        isPR,
+      });
+    } else {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      playSound('switch');
     }
+  };
+
+  const openPlateCalcFor = (exIdx: number) => {
+    Haptics.selectionAsync();
+    playSound('tap');
+    setPlateTargetIdx(exIdx);
+    setPlateModalOpen(true);
+  };
+
+  const handleApplyPlateWeight = (weightKg: number) => {
+    setExercises((prev) =>
+      prev.map((ex, idx) =>
+        idx === plateTargetIdx
+          ? {
+              ...ex,
+              sets: ex.sets.map((st) => (st.completed ? st : { ...st, weightKg })),
+            }
+          : ex
+      )
+    );
+  };
+
+  const handleInsertWarmups = (warmups: WarmupSetSpec[]) => {
+    if (warmups.length === 0) return;
+    setExercises((prev) =>
+      prev.map((ex, idx) =>
+        idx === plateTargetIdx
+          ? {
+              ...ex,
+              sets: [
+                ...warmups.map((w) => ({ ...makeSet(w.weightKg, w.reps), rpe: 6 })),
+                ...ex.sets,
+              ],
+            }
+          : ex
+      )
+    );
+    setNotice(`Đã chèn ${warmups.length} hiệp khởi động lên đầu bài!`);
   };
 
   const updateCardio = (exIdx: number, patch: Partial<CardioMetrics>) => {
@@ -761,7 +804,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   };
 
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 12, width: '100%', minWidth: 0 }}>
       {/* Today Split Banner + Quick Load */}
       <LayoutCard contentStyle={{ padding: 13, gap: 9 }} routeColor={lp.accent3}>
         <View style={styles.rowBetween}>
@@ -891,7 +934,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
             onChangeText={setSessionTitle}
             placeholder="Tên buổi tập..."
             placeholderTextColor="#7D7B73"
-            style={[styles.sessionTitleInput, { flex: 1 }]}
+            style={[styles.sessionTitleInput, { flex: 1, minWidth: 0 }]}
           />
           <View style={styles.durBox}>
             <TextInput
@@ -1049,54 +1092,6 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         </View>
       </LayoutCard>
 
-      {/* Floating OLED Rest Timer */}
-      <GlassCard variant="dark" radius={20} contentStyle={styles.restCard}>
-        <View>
-          <Text style={{ fontFamily: MONO, fontSize: 8.5, color: '#A2A29B' }}>REST TIMER // OLED</Text>
-          <Text style={[styles.restDigits, restActive && { color: '#D4FF00' }]}>
-            {formatTimer(restActive ? restLeft : restTotal)}
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
-          {[60, 90, 120].map((s) => (
-            <Pressable
-              key={s}
-              onPress={() => {
-                setRestTotal(s);
-                setRestLeft(s);
-                setRestActive(true);
-                Haptics.selectionAsync();
-              }}
-              style={[
-                styles.restChip,
-                restTotal === s && restActive && { backgroundColor: '#D4FF00' },
-              ]}
-            >
-              <Text
-                style={{
-                  fontFamily: MONO,
-                  fontSize: 9.5,
-                  color: restTotal === s && restActive ? '#111111' : '#ECEBE4',
-                }}
-              >
-                {s}s
-              </Text>
-            </Pressable>
-          ))}
-          {restActive ? (
-            <Pressable
-              onPress={() => {
-                setRestActive(false);
-                setRestLeft(0);
-              }}
-              style={[styles.restChip, { backgroundColor: '#FF4D00' }]}
-            >
-              <Ionicons name="close" size={14} color="#111" />
-            </Pressable>
-          ) : null}
-        </View>
-      </GlassCard>
-
       {/* Exercise Cards */}
       {exercises.map((ex, exIdx) => {
         const def = catalog.find((c) => c.id === ex.exerciseId);
@@ -1194,11 +1189,37 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                 {hist.lastCardio.avgHr ? ` · ${hist.lastCardio.avgHr} bpm` : ''}
               </Text>
             )}
-            {!cardioMode && hist.lastSets.length > 0 && (
-              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.accent3 }}>
-                ↗ Lần trước ({hist.lastDate?.slice(5)}): {hist.lastSets[0].weightKg}kg × {hist.lastSets[0].reps} · Best 1RM {hist.best1RM}kg
-              </Text>
-            )}
+            {!cardioMode && hist.lastSets.length > 0 && (() => {
+              const overload = suggestProgressiveOverload(hist.lastSets, def?.equipment);
+              return (
+                <Pressable
+                  onPress={() => {
+                    if (!overload) return;
+                    Haptics.selectionAsync();
+                    playSound('tap');
+                    setExercises((prev) =>
+                      prev.map((it, idx) =>
+                        idx === exIdx
+                          ? {
+                              ...it,
+                              sets: it.sets.map((st) =>
+                                st.completed
+                                  ? st
+                                  : { ...st, weightKg: overload.weightKg, reps: overload.reps }
+                              ),
+                            }
+                          : it
+                      )
+                    );
+                  }}
+                >
+                  <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.accent3 }}>
+                    ↗ Lần trước ({hist.lastDate?.slice(5)}): {hist.lastSets[0].weightKg}kg×{hist.lastSets[0].reps}
+                    {overload ? ` · ${overload.headline}` : ` · 1RM ${hist.best1RM}kg`}
+                  </Text>
+                </Pressable>
+              );
+            })()}
 
             {cardioMode ? (
               <View style={{ gap: 8 }}>
@@ -1215,7 +1236,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                       placeholderTextColor={lp.tertiary}
                       onChangeNumber={(v) => updateCardio(exIdx, { durationMin: v })}
                       style={[
-                        styles.setInput,
+                        styles.setInputBase,
                         styles.cardioInput,
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
@@ -1231,7 +1252,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                       placeholderTextColor={lp.tertiary}
                       onChangeNumber={(v) => updateCardio(exIdx, { distanceKm: v })}
                       style={[
-                        styles.setInput,
+                        styles.setInputBase,
                         styles.cardioInput,
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
@@ -1247,7 +1268,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                       placeholderTextColor={lp.tertiary}
                       onChangeText={(v) => updateCardio(exIdx, { pace: v })}
                       style={[
-                        styles.setInput,
+                        styles.setInputBase,
                         styles.cardioInput,
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
@@ -1270,7 +1291,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                         updateCardio(exIdx, { avgHr: v ? Math.min(230, v) : undefined })
                       }
                       style={[
-                        styles.setInput,
+                        styles.setInputBase,
                         styles.cardioInput,
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
@@ -1287,7 +1308,7 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                       placeholderTextColor={lp.tertiary}
                       onChangeNumber={(v) => updateCardio(exIdx, { caloriesBurned: v })}
                       style={[
-                        styles.setInput,
+                        styles.setInputBase,
                         styles.cardioInput,
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
@@ -1327,13 +1348,22 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
               </View>
             ) : (
               <>
-                {/* Sets Header */}
+                {/* Sets Header — tap KG to open Plate Calculator & Auto Warm-up Ramp! */}
                 <View style={styles.setHeaderRow}>
                   <Text style={[styles.setColLbl, { width: 28, color: lp.tertiary, fontFamily: lp.monoFont }]}>SET</Text>
-                  <Text style={[styles.setColLbl, { flex: 1, color: lp.tertiary, fontFamily: lp.monoFont }]}>KG</Text>
-                  <Text style={[styles.setColLbl, { flex: 1, color: lp.tertiary, fontFamily: lp.monoFont }]}>REPS</Text>
-                  <Text style={[styles.setColLbl, { width: 46, color: lp.tertiary, fontFamily: lp.monoFont }]}>RPE</Text>
-                  <Text style={[styles.setColLbl, { width: 34, textAlign: 'center', color: lp.tertiary, fontFamily: lp.monoFont }]}>✓</Text>
+                  <Pressable
+                    onPress={() => openPlateCalcFor(exIdx)}
+                    style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }}
+                    hitSlop={6}
+                  >
+                    <Text style={[styles.setColLbl, { color: lp.accent3, fontFamily: lp.monoFont }]}>
+                      KG · ĐĨA
+                    </Text>
+                    <Ionicons name="calculator-outline" size={11} color={lp.accent3} />
+                  </Pressable>
+                  <Text style={[styles.setColLbl, { flex: 1, minWidth: 0, textAlign: 'center', color: lp.tertiary, fontFamily: lp.monoFont }]}>REPS</Text>
+                  <Text style={[styles.setColLbl, { width: 48, flexShrink: 0, textAlign: 'center', color: lp.tertiary, fontFamily: lp.monoFont }]}>RPE</Text>
+                  <Text style={[styles.setColLbl, { width: 34, flexShrink: 0, textAlign: 'center', color: lp.tertiary, fontFamily: lp.monoFont }]}>✓</Text>
                 </View>
 
                 {ex.sets.map((st, setIdx) => (
@@ -1345,7 +1375,8 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                       placeholderTextColor={lp.tertiary}
                       onChangeNumber={(v) => updateSet(exIdx, setIdx, { weightKg: v ?? 0 })}
                       style={[
-                        styles.setInput,
+                        styles.setInputBase,
+                        styles.setInputFlex,
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
                     />
@@ -1356,7 +1387,8 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                         updateSet(exIdx, setIdx, { reps: Math.max(0, Number(v) || 0) })
                       }
                       style={[
-                        styles.setInput,
+                        styles.setInputBase,
+                        styles.setInputFlex,
                         { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
                     />
@@ -1370,8 +1402,9 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
                         })
                       }
                       style={[
-                        styles.setInput,
-                        { flex: 0, width: 46, backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
+                        styles.setInputBase,
+                        styles.setInputRpe,
+                        { backgroundColor: lp.surfaceAlt, borderColor: lp.border, color: lp.ink, fontFamily: lp.monoFont },
                       ]}
                     />
                     <Pressable
@@ -1471,6 +1504,17 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         apiKey={apiKey}
         onClose={() => setSplitOpen(false)}
         onSave={onSavePlan}
+      />
+
+      <PlateWarmupModal
+        visible={plateModalOpen}
+        exerciseName={exercises[plateTargetIdx]?.name ?? 'Tính đĩa tạ'}
+        initialWeightKg={
+          exercises[plateTargetIdx]?.sets.find((s) => s.weightKg > 0)?.weightKg ?? 60
+        }
+        onClose={() => setPlateModalOpen(false)}
+        onApplyWeight={handleApplyPlateWeight}
+        onInsertWarmups={handleInsertWarmups}
       />
     </View>
   );
@@ -1574,11 +1618,12 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   cardioRow: { flexDirection: 'row', gap: 7 },
-  cardioField: { flex: 1, gap: 4 },
+  cardioField: { flex: 1, minWidth: 0, gap: 4 },
   cardioLbl: { fontFamily: MONO, fontSize: 8.5, letterSpacing: 0.4 },
-  cardioInput: { flex: 0, width: '100%' as const, paddingHorizontal: 8, paddingVertical: 8 },
+  cardioInput: { width: '100%' as const, minWidth: 0, paddingHorizontal: 8, paddingVertical: 8 },
   cardioDoneBtn: {
     flex: 1.05,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1589,19 +1634,28 @@ const styles = StyleSheet.create({
   },
   setHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 },
   setColLbl: { fontFamily: MONO, fontSize: 9 },
-  setRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  setIdxTxt: { fontFamily: MONO, fontSize: 11, width: 28, textAlign: 'center' },
-  setInput: {
-    flex: 1,
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 6, width: '100%' },
+  setIdxTxt: { fontFamily: MONO, fontSize: 11, width: 28, textAlign: 'center', flexShrink: 0 },
+  setInputBase: {
     borderWidth: 1,
     borderRadius: 10,
     paddingVertical: 7,
+    paddingHorizontal: 4,
     textAlign: 'center',
     fontFamily: MONO,
     fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  checkBtn: { width: 34, height: 34, borderRadius: 10, borderWidth: 1.2, alignItems: 'center', justifyContent: 'center' },
+  setInputFlex: {
+    flex: 1,
+    minWidth: 0,
+  },
+  setInputRpe: {
+    width: 48,
+    minWidth: 0,
+    flexShrink: 0,
+  },
+  checkBtn: { width: 34, height: 34, flexShrink: 0, borderRadius: 10, borderWidth: 1.2, alignItems: 'center', justifyContent: 'center' },
   miniActBtn: { flex: 1, alignItems: 'center', paddingVertical: 7, borderWidth: 1, borderRadius: 10 },
   addExBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.2, borderStyle: 'dashed', borderRadius: 18, paddingVertical: 12 },
   saveBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1.5, borderRadius: 20, paddingVertical: 14 },

@@ -43,7 +43,12 @@ import { HeroPortraitModal } from '../components/HeroPortraitModal';
 import { isValidCustomHero, resolveHeroPalette } from '../lib/heroThemes';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
+import * as LocalAuthentication from 'expo-local-authentication';
+import {
+  computeSideloadStatus,
+  requestLocalNotificationPermission,
+} from '../lib/notificationGuardian';
 
 interface SettingsScreenProps {
   settings: UserSettings;
@@ -143,6 +148,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [testing, setTesting] = useState(false);
   const [keyMsg, setKeyMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [deletingAcc, setDeletingAcc] = useState(false);
+  const [sideloadResetAck, setSideloadResetAck] = useState(false);
   const [heroStudioOpen, setHeroStudioOpen] = useState(false);
   const [heroStudioSlot, setHeroStudioSlot] = useState<AnimeLayoutId>('jujutsu');
 
@@ -766,6 +772,171 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </View>
         </View>
       </View>
+
+      {/* ============ SIDELOAD 7-DAY SHIELD, LOCAL REMINDERS & FACE ID ============ */}
+      {(() => {
+        const shield = computeSideloadStatus(settings.sideloadRefreshedAt);
+        const notifOn = Boolean(settings.notificationsEnabled);
+        const diaryNotifOn = Boolean(settings.diaryReminderEnabled);
+        const lockOn = Boolean(settings.diaryLockEnabled);
+
+        const toggleNotifications = async (next: boolean) => {
+          Haptics.selectionAsync();
+          if (next) {
+            const granted = await requestLocalNotificationPermission();
+            if (!granted && Platform.OS !== 'web') {
+              Alert.alert(
+                'Cần quyền thông báo',
+                'Hãy bật Thông báo cho Vault trong Cài đặt iPhone để nhận nhắc lịch tập & hạn 7 ngày.'
+              );
+              return;
+            }
+          }
+          onSaveSettings({
+            ...settings,
+            notificationsEnabled: next,
+            sideloadRefreshedAt: settings.sideloadRefreshedAt ?? new Date().toISOString(),
+          });
+        };
+
+        const toggleDiaryLock = async (next: boolean) => {
+          Haptics.selectionAsync();
+          if (Platform.OS === 'web') {
+            Alert.alert('Face ID trên iPhone', 'Khóa Face ID hoạt động trên bản cài iPhone / Android.');
+            return;
+          }
+          try {
+            const hasHw = await LocalAuthentication.hasHardwareAsync();
+            const enrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false;
+            if (!hasHw || !enrolled) {
+              Alert.alert('Chưa thiết lập Face ID', 'Hãy bật Face ID hoặc mật mã trong Cài đặt máy trước.');
+              return;
+            }
+            const auth = await LocalAuthentication.authenticateAsync({
+              promptMessage: next ? 'Xác nhận bật khóa Sổ Nhật Ký' : 'Xác nhận tắt khóa Sổ Nhật Ký',
+              disableDeviceFallback: false,
+            });
+            if (!auth.success) return;
+          } catch {
+            return;
+          }
+          onSaveSettings({ ...settings, diaryLockEnabled: next });
+        };
+
+        return (
+          <View style={[styles.card, cardStyle]}>
+            <View style={styles.rowBetween}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+                <Ionicons name="shield-checkmark-outline" size={18} color={lp.ink} />
+                <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink, flexShrink: 1 }]} numberOfLines={1}>
+                  Bảo vệ 7 ngày & Riêng tư
+                </Text>
+              </View>
+              <TapeLabel
+                text={`CÒN ${shield.daysRemaining}/7D`}
+                bg={shield.isUrgent ? lp.danger : shield.showWarningBadge ? '#F59E0B' : lp.accent2}
+                color={shield.isUrgent ? '#FFFFFF' : lp.onAccent2}
+                style={{ borderRadius: lp.chipRadius, flexShrink: 0 }}
+              />
+            </View>
+
+            <Text style={[styles.desc, { fontFamily: lp.bodyFont, color: lp.muted }]}>
+              {shield.detailText}
+            </Text>
+
+            <Pressable
+              onPress={() => {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                playSound('success', activeLayout.id);
+                onSaveSettings({
+                  ...settings,
+                  sideloadRefreshedAt: new Date().toISOString(),
+                });
+                setSideloadResetAck(true);
+                setTimeout(() => setSideloadResetAck(false), 2600);
+              }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                paddingVertical: 10,
+                paddingHorizontal: 10,
+                borderRadius: lp.innerRadius,
+                borderWidth: 1,
+                borderColor: sideloadResetAck ? lp.accent : lp.border,
+                backgroundColor: lp.surfaceAlt,
+              }}
+            >
+              <Ionicons
+                name={sideloadResetAck ? 'checkmark-circle' : 'refresh-circle-outline'}
+                size={17}
+                color={lp.accent}
+              />
+              <Text style={{ fontFamily: lp.boldFont, fontSize: 12.5, color: lp.ink }}>
+                {sideloadResetAck
+                  ? 'Đã đặt lại bộ đếm 7 ngày an toàn!'
+                  : 'Tôi vừa gia hạn iloader / SideStore (Reset 7 ngày)'}
+              </Text>
+            </Pressable>
+
+            <View style={{ gap: 10, marginTop: 2 }}>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: lp.boldFont, fontSize: 13, color: lp.ink }}>
+                    Nhắc lịch tập & hạn 7 ngày
+                  </Text>
+                  <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
+                    Thông báo local lúc 17:30 + báo trước 24h khi sắp hết 7 ngày
+                  </Text>
+                </View>
+                <Switch
+                  value={notifOn}
+                  onValueChange={toggleNotifications}
+                  trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
+                />
+              </View>
+
+              {notifOn && (
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontFamily: lp.boldFont, fontSize: 13, color: lp.ink }}>
+                      Nhắc viết sổ 21:30 tối
+                    </Text>
+                    <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
+                      Tự động bỏ qua nếu hôm nay bạn đã viết sổ
+                    </Text>
+                  </View>
+                  <Switch
+                    value={diaryNotifOn}
+                    onValueChange={(v) => {
+                      Haptics.selectionAsync();
+                      onSaveSettings({ ...settings, diaryReminderEnabled: v });
+                    }}
+                    trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
+                  />
+                </View>
+              )}
+
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: lp.boldFont, fontSize: 13, color: lp.ink }}>
+                    Khóa Face ID cho Sổ viết
+                  </Text>
+                  <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
+                    Chỉ khóa mục Viết nhật ký; mục Tập tạ & ghi Calo vẫn mở tức thì
+                  </Text>
+                </View>
+                <Switch
+                  value={lockOn}
+                  onValueChange={toggleDiaryLock}
+                  trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
+                />
+              </View>
+            </View>
+          </View>
+        );
+      })()}
 
       {/* ============ 5 THEME PICKER ============ */}
       <View style={[styles.card, cardStyle]}>

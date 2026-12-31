@@ -22,6 +22,7 @@ interface LiquidDockProps {
   activeTab: ActiveTab;
   onSwitchTab: (tab: ActiveTab) => void;
   onOpenCapture: (type: EntryType) => void;
+  onOpenOmni?: () => void;
   position?: 'bottom' | 'top';
 }
 
@@ -544,12 +545,20 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
   activeTab,
   onSwitchTab,
   onOpenCapture,
+  onOpenOmni,
   position = 'bottom',
 }) => {
   const triggerCapture = (type: EntryType = 'meal') => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     playSound('capture');
     onOpenCapture(type);
+  };
+
+  const triggerOmni = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    playSound('switch');
+    if (onOpenOmni) onOpenOmni();
+    else onOpenCapture('meal');
   };
 
   if (layoutMode === 'receipt') {
@@ -569,7 +578,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
             ]}
             containerStyle={styles.receiptBar}
             centerButton={
-              <Pressable onPress={() => triggerCapture('meal')} style={styles.rcPlus}>
+              <Pressable onPress={() => triggerCapture('meal')} delayLongPress={320} onLongPress={triggerOmni} style={styles.rcPlus}>
                 <Ionicons name="add" size={18} color="#0C1F12" />
               </Pressable>
             }
@@ -600,7 +609,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
             ]}
             containerStyle={styles.kinfolkBar}
             centerButton={
-              <Pressable onPress={() => triggerCapture('meal')} style={styles.kfPlus}>
+              <Pressable onPress={() => triggerCapture('meal')} delayLongPress={320} onLongPress={triggerOmni} style={styles.kfPlus}>
                 <Ionicons name="add" size={18} color="#FAF9F6" />
               </Pressable>
             }
@@ -627,7 +636,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
             ]}
             containerStyle={styles.appleBar}
             centerButton={
-              <Pressable onPress={() => triggerCapture('meal')}>
+              <Pressable onPress={() => triggerCapture('meal')} delayLongPress={320} onLongPress={triggerOmni}>
                 <LinearGradient colors={['#389BFF', '#007AFF']} style={styles.apPlus}>
                   <Ionicons name="add" size={24} color="#FFFFFF" />
                 </LinearGradient>
@@ -655,7 +664,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
             ]}
             containerStyle={styles.metroBar}
             centerButton={
-              <Pressable onPress={() => triggerCapture('meal')} style={styles.metroPlus}>
+              <Pressable onPress={() => triggerCapture('meal')} delayLongPress={320} onLongPress={triggerOmni} style={styles.metroPlus}>
                 <Ionicons name="add" size={20} color="#003CC7" />
               </Pressable>
             }
@@ -682,7 +691,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
             ]}
             containerStyle={styles.darkroomBar}
             centerButton={
-              <Pressable onPress={() => triggerCapture('moment')} style={styles.shutterOuter}>
+              <Pressable onPress={() => triggerCapture('moment')} delayLongPress={320} onLongPress={triggerOmni} style={styles.shutterOuter}>
                 <LinearGradient colors={['#FF6673', '#DC2638']} style={styles.shutterInner} />
               </Pressable>
             }
@@ -709,7 +718,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
             ]}
             containerStyle={styles.transitBar}
             centerButton={
-              <Pressable onPress={() => triggerCapture('meal')}>
+              <Pressable onPress={() => triggerCapture('meal')} delayLongPress={320} onLongPress={triggerOmni}>
                 <LinearGradient colors={['#FF743B', '#F04A00']} style={styles.trPlus}>
                   <Ionicons name="add" size={21} color="#FFFFFF" />
                 </LinearGradient>
@@ -750,7 +759,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
             ]}
             containerStyle={styles.fieldBar}
             centerButton={
-              <Pressable onPress={() => triggerCapture('meal')}>
+              <Pressable onPress={() => triggerCapture('meal')} delayLongPress={320} onLongPress={triggerOmni}>
                 <LinearGradient
                   colors={plusColors}
                   start={{ x: 0, y: 0 }}
@@ -784,7 +793,7 @@ export const LiquidDock: React.FC<LiquidDockProps> = ({
           ]}
           containerStyle={styles.fieldBar}
           centerButton={
-            <Pressable onPress={() => triggerCapture('meal')}>
+            <Pressable onPress={() => triggerCapture('meal')} delayLongPress={320} onLongPress={triggerOmni}>
               <LinearGradient colors={['#FF6E33', '#FF4D00']} style={styles.fiPlus}>
                 <Ionicons name="add" size={24} color="#111111" />
               </LinearGradient>

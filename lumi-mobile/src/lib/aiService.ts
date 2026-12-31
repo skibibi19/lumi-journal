@@ -1417,3 +1417,182 @@ export async function generateWeeklyCoachWithAI(opts: {
     usedLiveAI: false,
   };
 }
+
+/**
+ * Gemini Vision OCR dedicated to packaged food Nutrition Facts tables (whey, yogurt, bars, drinks).
+ * Reads exact per-serving calories & P/C/F instead of eyeballing food volume.
+ */
+export async function readNutritionLabelWithAI(opts: {
+  imageBase64?: string;
+  mimeType?: string;
+  portionNote?: string;
+  apiKey?: string;
+}): Promise<EstimatedMealResult> {
+  const key = opts.apiKey?.trim();
+  if (!opts.imageBase64) {
+    throw new Error('Hãy chụp hoặc chọn ảnh bảng thành phần dinh dưỡng (Nutrition Facts) trên bao bì trước nhé.');
+  }
+  if (!key) {
+    throw new Error('Cần gắn Gemini API Key trong Cài đặt để đọc chữ trên bảng Nutrition Facts.');
+  }
+
+  const noteHint = opts.portionNote?.trim()
+    ? `Người dùng ghi chú khẩu phần ăn thực tế: "${opts.portionNote.trim()}" (hãy nhân/chia đúng tỷ lệ khẩu phần này so với Serving Size trên nhãn!).`
+    : 'Tính đúng cho 1 khẩu phần (1 serving) ghi trên nhãn.';
+
+  const prompt = `Đọc chính xác bảng Nutrition Facts / Thành phần dinh dưỡng trên bao bì trong ảnh.
+${noteHint}
+Trả lời DUY NHẤT JSON hợp lệ, không markdown:
+{"title":"tên sản phẩm + khẩu phần (VD: Whey Gold 1 muỗng 30g)","calories":number,"protein":number,"carbs":number,"fat":number,"note":"ghi rõ Serving Size đọc được từ nhãn"}`;
+
+  const { json, model } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: prompt },
+            {
+              inline_data: {
+                mime_type: opts.mimeType || 'image/jpeg',
+                data: opts.imageBase64,
+              },
+            },
+          ],
+        },
+      ],
+      generationConfig: { temperature: 0.05, responseMimeType: 'application/json' },
+    }),
+    false,
+    false
+  );
+
+  const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(cands[0]?.content?.parts ?? []));
+  return {
+    title: String(parsed.title || 'Thực phẩm đóng gói'),
+    calories: Math.max(0, Math.round(Number(parsed.calories) || 0)),
+    protein: Math.max(0, Math.round(Number(parsed.protein) || 0)),
+    carbs: Math.max(0, Math.round(Number(parsed.carbs) || 0)),
+    fat: Math.max(0, Math.round(Number(parsed.fat) || 0)),
+    note: String(parsed.note || `Đã đọc nhãn dinh dưỡng bằng ${model}.`),
+    usedLiveAI: true,
+    modelUsed: model,
+  };
+}
+
+/**
+ * Gemini multi-intent Omni-Capture parser (with seamless local fallback when offline or key empty).
+ */
+export async function parseOmniWithGemini(opts: {
+  text: string;
+  imageBase64?: string;
+  mimeType?: string;
+  apiKey?: string;
+}): Promise<{
+  meals: Array<{
+    title: string;
+    mealCategory: 'breakfast' | 'lunch' | 'dinner' | 'snack';
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  }>;
+  weightKg?: number;
+  workouts: Array<{
+    title: string;
+    sport: 'run' | 'swim' | 'cycle' | 'gym' | 'other';
+    durationMin?: number;
+    distanceKm?: number;
+    pace?: string;
+    avgHr?: number;
+    caloriesBurned: number;
+  }>;
+  diary?: { noteLine: string; mood: 'happy' | 'calm' | 'focused' | 'tired' | 'grateful' };
+  modelUsed: string;
+}> {
+  const key = opts.apiKey?.trim();
+  if (!key) {
+    throw new Error('Chưa có Gemini API Key — dùng bộ tách tức thì trên máy.');
+  }
+  const prompt = `Tách câu nhật ký tổng hợp của người dùng thành các mục dữ liệu riêng biệt (chỉ tạo mục nào thực sự được nhắc tới hoặc có trong ảnh):
+Câu nhập: "${opts.text.trim() || '(phân tích ảnh đính kèm)'}"
+
+Trả lời DUY NHẤT JSON hợp lệ, không markdown:
+{
+  "meals":[{"title":"...","mealCategory":"breakfast"|"lunch"|"dinner"|"snack","calories":450,"protein":25,"carbs":50,"fat":14}],
+  "weightKg": null,
+  "workouts":[{"title":"...","sport":"run"|"swim"|"cycle"|"gym"|"other","durationMin":30,"distanceKm":5,"pace":"5:30","avgHr":150,"caloriesBurned":320}],
+  "diary": null
+}
+Lưu ý: "weightKg" chỉ điền khi người dùng nói về cân nặng cơ thể (25-250), KHÔNG lấy mức tạ bài tập. "diary" có dạng {"noteLine":"...","mood":"happy"|"calm"|"focused"|"tired"|"grateful"} nếu có cảm xúc/tâm sự.`;
+
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  if (opts.imageBase64) {
+    parts.push({
+      inline_data: {
+        mime_type: opts.mimeType || 'image/jpeg',
+        data: opts.imageBase64,
+      },
+    });
+  }
+
+  const { json, model } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0.12, responseMimeType: 'application/json' },
+    }),
+    false,
+    false
+  );
+  const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(cands[0]?.content?.parts ?? []));
+  const validCats = ['breakfast', 'lunch', 'dinner', 'snack'];
+  const validSports = ['run', 'swim', 'cycle', 'gym', 'other'];
+  const validMoods = ['happy', 'calm', 'focused', 'tired', 'grateful'];
+
+  const meals = Array.isArray(parsed.meals)
+    ? (parsed.meals as Array<Record<string, unknown>>).map((m) => ({
+        title: String(m.title || 'Bữa ăn'),
+        mealCategory: (validCats.includes(String(m.mealCategory))
+          ? String(m.mealCategory)
+          : 'lunch') as 'breakfast' | 'lunch' | 'dinner' | 'snack',
+        calories: Math.max(0, Math.round(Number(m.calories) || 0)),
+        protein: Math.max(0, Math.round(Number(m.protein) || 0)),
+        carbs: Math.max(0, Math.round(Number(m.carbs) || 0)),
+        fat: Math.max(0, Math.round(Number(m.fat) || 0)),
+      }))
+    : [];
+
+  const rawW = Number(parsed.weightKg);
+  const weightKg = Number.isFinite(rawW) && rawW > 25 && rawW < 250 ? Number(rawW.toFixed(2)) : undefined;
+
+  const workouts = Array.isArray(parsed.workouts)
+    ? (parsed.workouts as Array<Record<string, unknown>>).map((w) => ({
+        title: String(w.title || 'Tập luyện'),
+        sport: (validSports.includes(String(w.sport))
+          ? String(w.sport)
+          : 'other') as 'run' | 'swim' | 'cycle' | 'gym' | 'other',
+        durationMin: Number(w.durationMin) > 0 ? Math.round(Number(w.durationMin)) : undefined,
+        distanceKm: Number(w.distanceKm) > 0 ? Number(Number(w.distanceKm).toFixed(2)) : undefined,
+        pace: w.pace ? String(w.pace) : undefined,
+        avgHr: Number(w.avgHr) > 0 ? Math.round(Number(w.avgHr)) : undefined,
+        caloriesBurned: Math.max(20, Math.round(Number(w.caloriesBurned) || 200)),
+      }))
+    : [];
+
+  const rawD = parsed.diary && typeof parsed.diary === 'object' ? (parsed.diary as Record<string, unknown>) : null;
+  const diary =
+    rawD && rawD.noteLine && String(rawD.noteLine).trim()
+      ? {
+          noteLine: String(rawD.noteLine).trim(),
+          mood: (validMoods.includes(String(rawD.mood))
+            ? String(rawD.mood)
+            : 'calm') as 'happy' | 'calm' | 'focused' | 'tired' | 'grateful',
+        }
+      : undefined;
+
+  return { meals, weightKg, workouts, diary, modelUsed: model };
+}

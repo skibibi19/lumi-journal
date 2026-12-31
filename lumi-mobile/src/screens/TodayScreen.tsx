@@ -58,6 +58,7 @@ interface TodayScreenProps {
   onOpenStrengthToday: () => void;
   onGoToAI: () => void;
   onGoToMoments: () => void;
+  paused?: boolean;
   onSaveCustomHero?: (
     slot: AnimeLayoutId,
     hero: CustomHeroConfig | null,
@@ -84,6 +85,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   onOpenStrengthToday,
   onGoToAI,
   onGoToMoments,
+  paused,
   onSaveCustomHero,
 }) => {
   const { theme } = useTheme();
@@ -142,6 +144,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         onOpenCapture={onOpenCapture}
         onEditEntry={onEditEntry}
         onGoToDiary={onGoToDiary}
+        paused={paused}
         onSaveCustomHero={onSaveCustomHero}
       />
     );

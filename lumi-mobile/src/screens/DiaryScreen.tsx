@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as LocalAuthentication from 'expo-local-authentication';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -29,8 +31,8 @@ import {
   shiftDateKey,
 } from '../lib/dateUtils';
 import { persistPhotoToDocuments } from '../lib/photoHelpers';
-import { COLORS, DISPLAY, MONO, useTheme } from '../theme';
-import { animateLayout } from '../components/AppleMotion';
+import { COLORS, DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
+import { DirectionalSlideView, animateLayout } from '../components/AppleMotion';
 import { TapeLabel } from '../components/ArtElements';
 import { StrengthJournalTab } from '../components/StrengthJournalTab';
 import { EntryVisual } from '../components/EntryVisual';
@@ -100,6 +102,42 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   const [savedFlag, setSavedFlag] = useState(false);
   const [overviewDate, setOverviewDate] = useState<string | null>(null);
   const [overviewOpen, setOverviewOpen] = useState(false);
+  const [writeUnlocked, setWriteUnlocked] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+
+  const lockActive = Boolean(settings.diaryLockEnabled) && Platform.OS !== 'web';
+
+  const requestDiaryUnlock = async () => {
+    if (!lockActive || writeUnlocked || unlocking) return;
+    setUnlocking(true);
+    try {
+      const hasHw = await LocalAuthentication.hasHardwareAsync();
+      const enrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false;
+      if (!hasHw || !enrolled) {
+        setWriteUnlocked(true);
+        return;
+      }
+      const res = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Mở khóa Sổ Nhật Ký Vault',
+        cancelLabel: 'Để sau',
+        disableDeviceFallback: false,
+      });
+      if (res.success) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setWriteUnlocked(true);
+      }
+    } catch {
+      // keep locked until user retries
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  useEffect(() => {
+    if (lockActive && mode === 'write' && !writeUnlocked) {
+      requestDiaryUnlock();
+    }
+  }, [lockActive, mode]);
 
   const openDayOverview = (dateKey: string) => {
     setOverviewDate(dateKey);
@@ -299,6 +337,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         })}
       </LayoutCard>
 
+      <DirectionalSlideView activeIndex={mode === 'write' ? 0 : 1} style={{ gap: 13 }}>
       {mode === 'strength' ? (
         <StrengthJournalTab
           selectedDate={selectedDate}
@@ -311,6 +350,56 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
           onUpdateCatalog={onUpdateCatalog}
           onSavePlan={onSaveWorkoutPlan}
         />
+      ) : lockActive && !writeUnlocked ? (
+        <LayoutCard contentStyle={{ padding: 26, alignItems: 'center', gap: 11 }} routeColor={lp.accent}>
+          <View
+            style={{
+              width: 54,
+              height: 54,
+              borderRadius: 27,
+              backgroundColor: lp.surfaceAlt,
+              borderWidth: 1,
+              borderColor: lp.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="lock-closed-outline" size={24} color={lp.accent} />
+          </View>
+          <Text style={{ fontFamily: lp.cardTitleFont, fontSize: 17, color: lp.ink }}>
+            Sổ Nhật Ký Đang Khóa Riêng Tư
+          </Text>
+          <Text
+            style={{
+              fontFamily: SANS,
+              fontSize: 12.5,
+              color: lp.muted,
+              textAlign: 'center',
+              lineHeight: 18,
+            }}
+          >
+            Nhật ký viết được bảo vệ bằng Face ID / mật mã máy. Mục Tập tạ vẫn mở tự do để bạn ghi nhanh ở phòng gym.
+          </Text>
+          <Pressable
+            onPress={requestDiaryUnlock}
+            disabled={unlocking}
+            style={{
+              marginTop: 4,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 7,
+              paddingHorizontal: 18,
+              paddingVertical: 11,
+              borderRadius: lp.buttonRadius,
+              backgroundColor: lp.accent,
+            }}
+          >
+            <Ionicons name="scan-outline" size={16} color={lp.onAccent} />
+            <Text style={{ fontFamily: SANS_BOLD, fontSize: 13, color: lp.onAccent }}>
+              {unlocking ? 'Đang xác thực...' : 'Mở khóa bằng Face ID'}
+            </Text>
+          </Pressable>
+        </LayoutCard>
       ) : (
         <>
       {/* Editor Card */}
@@ -638,6 +727,7 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       </View>
         </>
       )}
+      </DirectionalSlideView>
       </LayoutPaperShell>
     </ScrollView>
 

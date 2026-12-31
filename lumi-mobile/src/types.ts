@@ -207,6 +207,15 @@ export type DailyWeightMap = Record<string, number>;
 
 import type { ThemeId } from './lib/themePresets';
 
+export interface SavedMealCombo {
+  id: string;
+  name: string;
+  mealCategory: MealCategory;
+  calories: number;
+  macros: MacroInfo;
+  createdAt: string;
+}
+
 export interface UserSettings {
   name: string;
   dailyCalorieGoal: number;
@@ -222,6 +231,12 @@ export interface UserSettings {
   soundEnabled?: boolean;
   soundVolume?: number; // 0.0 -> 1.0
   customHeroes?: Partial<Record<AnimeLayoutId, CustomHeroConfig>>;
+  /** v3.1.0: Saved 1-tap meal combos, local notification reminders, 7-day sideload tracker, Face ID diary lock */
+  savedCombos?: SavedMealCombo[];
+  notificationsEnabled?: boolean;
+  diaryReminderEnabled?: boolean;
+  sideloadRefreshedAt?: string; // ISO date when user installed/refreshed IPA via iloader/SideStore
+  diaryLockEnabled?: boolean;
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';

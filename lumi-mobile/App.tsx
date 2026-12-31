@@ -39,6 +39,7 @@ import {
   type EntryType,
   type ExerciseDef,
   type LogEntry,
+  type SavedMealCombo,
   type StrengthSession,
   type UserSettings,
   type WeekdayKey,
@@ -57,6 +58,13 @@ import { formatDateKey } from './src/lib/dateUtils';
 import { COLORS, DISPLAY, MONO, ThemeContext, applyThemeToColors } from './src/theme';
 import { getThemePreset, type ThemeId } from './src/lib/themePresets';
 import { configureSoundEngine, playSound } from './src/lib/soundEngine';
+import {
+  computeSideloadStatus,
+  syncStandingLocalReminders,
+} from './src/lib/notificationGuardian';
+import type { OmniParsedItem } from './src/lib/omniParser';
+import { SPORT_META } from './src/types';
+import { RestTimerIsland } from './src/components/RestTimerIsland';
 import { TodayScreen } from './src/screens/TodayScreen';
 import { MomentsScreen } from './src/screens/MomentsScreen';
 import { DiaryScreen } from './src/screens/DiaryScreen';
@@ -102,6 +110,7 @@ function LumiApp() {
 
   const [captureOpen, setCaptureOpen] = useState(false);
   const [captureType, setCaptureType] = useState<EntryType>('meal');
+  const [captureOmni, setCaptureOmni] = useState(false);
   const [editingEntry, setEditingEntry] = useState<LogEntry | null>(null);
   const [diaryMode, setDiaryMode] = useState<'write' | 'strength'>('write');
   const [autoLoadSplit, setAutoLoadSplit] = useState(false);
@@ -153,6 +162,12 @@ function LumiApp() {
           ]);
           boot = { ...boot, seeded: true, entries: seed.entries, diaries: seed.diaries, chats: seed.chats };
         }
+        const ensuredSettings: UserSettings = boot.settings.sideloadRefreshedAt
+          ? boot.settings
+          : { ...boot.settings, sideloadRefreshedAt: new Date().toISOString() };
+        if (!boot.settings.sideloadRefreshedAt) {
+          storage.saveSettings(ensuredSettings).catch(() => {});
+        }
         setEntries(boot.entries);
         setDiaries(boot.diaries);
         setChats(boot.chats);
@@ -161,7 +176,7 @@ function LumiApp() {
         setStrengthSessions(boot.strengthSessions);
         setWorkoutPlan(boot.workoutPlan);
         setWeightsMap(boot.dailyWeights);
-        setSettings(boot.settings);
+        setSettings(ensuredSettings);
         setReady(true);
 
         // Non-blocking background cloud restore & daily backup check
@@ -490,14 +505,118 @@ function LumiApp() {
 
   const openCapture = (type: EntryType) => {
     setEditingEntry(null);
+    setCaptureOmni(false);
     setCaptureType(type);
+    setCaptureOpen(true);
+  };
+
+  const openOmniCapture = () => {
+    setEditingEntry(null);
+    setCaptureOmni(true);
+    setCaptureType('meal');
     setCaptureOpen(true);
   };
 
   const openEditEntry = (entry: LogEntry) => {
     setEditingEntry(entry);
+    setCaptureOmni(false);
     setCaptureType(entry.type);
     setCaptureOpen(true);
+  };
+
+  const handleSaveCombo = async (combo: SavedMealCombo) => {
+    const existingList = settings.savedCombos ?? [];
+    const nextCombos = [
+      combo,
+      ...existingList.filter((c) => c.name.toLowerCase() !== combo.name.toLowerCase()),
+    ].slice(0, 14);
+    await handleSaveSettings({ ...settings, savedCombos: nextCombos });
+  };
+
+  const handleDeleteCombo = async (id: string) => {
+    const nextCombos = (settings.savedCombos ?? []).filter((c) => c.id !== id);
+    await handleSaveSettings({ ...settings, savedCombos: nextCombos });
+  };
+
+  const handleSaveOmniBatch = async (
+    items: OmniParsedItem[],
+    photoUri?: string,
+    photoBase64?: string
+  ) => {
+    playSound('success');
+    let usedPhoto = false;
+    for (const item of items) {
+      if (item.kind === 'weight') {
+        await handleUpdateWeight(selectedDate, item.weightKg);
+      } else if (item.kind === 'meal') {
+        const attachPhoto = !usedPhoto && photoUri ? photoUri : undefined;
+        const attachB64 = attachPhoto ? photoBase64 : undefined;
+        if (attachPhoto) usedPhoto = true;
+        await handleSaveEntry(
+          {
+            id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            type: 'meal',
+            date: selectedDate,
+            createdAt: new Date().toISOString(),
+            title: item.title,
+            photoUri: attachPhoto,
+            calories: item.calories,
+            mealCategory: item.mealCategory,
+            macros: {
+              protein: item.protein,
+              carbs: item.carbs,
+              fat: item.fat,
+            },
+            aiEstimated: true,
+          },
+          attachB64
+        );
+      } else if (item.kind === 'workout') {
+        const attachPhoto = !usedPhoto && photoUri ? photoUri : undefined;
+        const attachB64 = attachPhoto ? photoBase64 : undefined;
+        if (attachPhoto) usedPhoto = true;
+        await handleSaveEntry(
+          {
+            id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            type: 'workout',
+            date: selectedDate,
+            createdAt: new Date().toISOString(),
+            title: item.title,
+            photoUri: attachPhoto,
+            accentEmoji: SPORT_META[item.sport].icon,
+            accentBg1: '#EBF3FF',
+            accentBg2: '#D9E8FF',
+            calories: item.caloriesBurned,
+            workout: {
+              sport: item.sport,
+              durationMin: item.durationMin,
+              distanceKm: item.distanceKm,
+              pace: item.pace,
+              avgHr: item.avgHr,
+              caloriesBurned: item.caloriesBurned,
+              source: 'ai',
+            },
+          },
+          attachB64
+        );
+      } else if (item.kind === 'diary') {
+        const existingDiary = diariesRef.current.find((d) => d.date === selectedDate);
+        const mergedContent = existingDiary?.content
+          ? `${existingDiary.content}\n• ${item.noteLine}`
+          : item.noteLine;
+        await handleSaveDiary({
+          id: existingDiary?.id ?? `diary-${selectedDate}`,
+          date: selectedDate,
+          updatedAt: new Date().toISOString(),
+          title: existingDiary?.title || `Nhật ký ${selectedDate}`,
+          content: mergedContent,
+          mood: item.mood,
+          tag: existingDiary?.tag ?? 'Hằng ngày',
+          highlight: existingDiary?.highlight,
+          photoUri: existingDiary?.photoUri,
+        });
+      }
+    }
   };
 
   const handleUpdateWeight = async (date: string, weightKg: number) => {
@@ -1042,6 +1161,36 @@ function LumiApp() {
     [diaries, selectedDate]
   );
 
+  const hasDiaryToday = useMemo(
+    () => diaries.some((d) => d.date === todayKey && Boolean(d.content?.trim() || d.title?.trim())),
+    [diaries, todayKey]
+  );
+
+  const sideloadShield = useMemo(
+    () => computeSideloadStatus(settings.sideloadRefreshedAt),
+    [settings.sideloadRefreshedAt, todayKey]
+  );
+
+  useEffect(() => {
+    if (!ready) return;
+    syncStandingLocalReminders({
+      enabled: Boolean(settings.notificationsEnabled),
+      diaryReminderEnabled: Boolean(settings.diaryReminderEnabled),
+      hasDiaryToday,
+      workoutPlan,
+      sideloadRefreshedAt: settings.sideloadRefreshedAt,
+    }).catch(() => {});
+  }, [
+    ready,
+    settings.notificationsEnabled,
+    settings.diaryReminderEnabled,
+    hasDiaryToday,
+    workoutPlan,
+    settings.sideloadRefreshedAt,
+  ]);
+
+  const homeBackdropPaused = activeTab !== 'today' || captureOpen || authOpen;
+
   if (!ready || !fontsLoaded) {
     return (
       <View style={[styles.loading, { backgroundColor: activeLayout.canvasBg }]}>
@@ -1060,7 +1209,11 @@ function LumiApp() {
         layoutMode={activeLayout.id}
         overrideBg={tc.bg}
         useThemeBg={activeLayout.id === 'field'}
+        paused={homeBackdropPaused}
       />
+
+      {/* Dynamic Island Floating Rest Timer (only appears when actively resting!) */}
+      <RestTimerIsland />
 
       {/* Refined Soft Glass Top Rail */}
       <View
@@ -1085,6 +1238,37 @@ function LumiApp() {
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {/* Day 6-7 Sideload Shield Warning Badge (invisible on Days 1-5!) */}
+          {sideloadShield.showWarningBadge && (
+            <Pressable
+              onPress={() => switchTab('settings')}
+              style={[
+                styles.syncPill,
+                {
+                  borderColor: sideloadShield.isUrgent ? '#EF4444' : '#F59E0B',
+                  backgroundColor: sideloadShield.isUrgent
+                    ? 'rgba(239,68,68,0.2)'
+                    : 'rgba(245,158,11,0.2)',
+                },
+              ]}
+            >
+              <Ionicons
+                name="shield-outline"
+                size={10}
+                color={sideloadShield.isUrgent ? '#EF4444' : '#F59E0B'}
+              />
+              <Text
+                style={{
+                  fontFamily: MONO,
+                  fontSize: 8.5,
+                  color: isDarkLayout ? '#FFFFFF' : '#151513',
+                }}
+              >
+                {sideloadShield.badgeText}
+              </Text>
+            </Pressable>
+          )}
+
           {/* Cloud Sync Status Dot (tap to retry pending local photos) */}
           <Pressable
             onPress={() => {
@@ -1183,6 +1367,7 @@ function LumiApp() {
         activeTab={activeTab}
         onSwitchTab={switchTab}
         onOpenCapture={openCapture}
+        onOpenOmni={openOmniCapture}
         position="top"
       />
 
@@ -1238,6 +1423,7 @@ function LumiApp() {
             }}
             onGoToAI={() => switchTab('ai')}
             onGoToMoments={() => switchTab('moments')}
+            paused={homeBackdropPaused}
             onSaveCustomHero={handleSaveCustomHero}
           />
         )}
@@ -1342,18 +1528,26 @@ function LumiApp() {
         activeTab={activeTab}
         onSwitchTab={switchTab}
         onOpenCapture={openCapture}
+        onOpenOmni={openOmniCapture}
         position="bottom"
       />
 
       <CaptureModal
         visible={captureOpen}
         initialType={captureType}
+        initialOmni={captureOmni}
         editingEntry={editingEntry}
         dateKey={selectedDate}
         apiKey={settings.geminiApiKey}
+        catalog={catalog}
+        savedCombos={settings.savedCombos}
+        onSaveCombo={handleSaveCombo}
+        onDeleteCombo={handleDeleteCombo}
+        onSaveOmniBatch={handleSaveOmniBatch}
         onClose={() => {
           setCaptureOpen(false);
           setEditingEntry(null);
+          setCaptureOmni(false);
         }}
         onSave={handleSaveEntry}
       />

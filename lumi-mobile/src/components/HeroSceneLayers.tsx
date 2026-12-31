@@ -38,6 +38,8 @@ export interface HeroSceneLayersProps {
   customHero?: CustomHeroConfig | null;
   /** Preview height tweak for Studio modal; defaults to 212 */
   compact?: boolean;
+  /** Pause GPU loops when Home screen is occluded or off-tab */
+  paused?: boolean;
 }
 
 const EMBER_SEEDS = [
@@ -244,6 +246,7 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
   palette,
   defaultAssets,
   customHero,
+  paused,
 }) => {
   const usingCustom = isValidCustomHero(customHero);
   const intensity = getHeroIntensityParams(usingCustom ? customHero.intensity : 'medium');
@@ -272,6 +275,15 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
   const lightning = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (paused) {
+      auraPulse.stopAnimation();
+      heroFloat.stopAnimation();
+      chainSway.stopAnimation();
+      ringSpin.stopAnimation();
+      shockwave.stopAnimation();
+      lightning.stopAnimation();
+      return;
+    }
     const pLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(auraPulse, {
@@ -380,6 +392,7 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
     showRuneRing,
     motion,
     showLightning,
+    paused,
   ]);
 
   const activeParticles = intensity.particleCount;
@@ -710,7 +723,8 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
       ) : null}
 
       {/* Layer 6: Atmospheric Particle System */}
-      {motion === 'rain'
+      {!paused &&
+        (motion === 'rain'
         ? RAIN_SEEDS.slice(0, activeParticles).map((rd, i) => (
             <RainStreak
               key={`r-${i}`}
@@ -735,7 +749,7 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
                 color={idx % 2 === 0 ? palette.auraInner : palette.auraWisp}
                 alpha={glowScale}
               />
-            ))}
+            )))}
 
       {/* Optional Lightning Flash */}
       {showLightning ? (

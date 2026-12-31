@@ -116,6 +116,7 @@ export interface AnimeLayoutViewProps {
   onOpenCapture: (type: EntryType) => void;
   onEditEntry: (entry: LogEntry) => void;
   onGoToDiary: () => void;
+  paused?: boolean;
   onSaveCustomHero?: (
     slot: AnimeLayoutId,
     hero: CustomHeroConfig | null,
@@ -146,6 +147,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
   onOpenCapture,
   onEditEntry,
   onGoToDiary,
+  paused,
   onSaveCustomHero,
 }) => {
   const meta = ANIME_CHARACTER_META[layoutMode];
@@ -337,6 +339,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           palette={pal}
           defaultAssets={meta.assets}
           customHero={customHero}
+          paused={paused || studioOpen}
         />
 
         {/* LEFT RPG HUD STATS */}

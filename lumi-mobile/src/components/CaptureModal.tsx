@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -23,23 +23,44 @@ import {
   MOOD_META,
   SPORT_META,
   type EntryType,
+  type ExerciseDef,
   type LogEntry,
   type MealCategory,
   type MoodType,
+  type SavedMealCombo,
   type SportType,
 } from '../types';
-import { estimateMealWithAI, estimateWorkoutWithAI } from '../lib/aiService';
-import { COLORS, useTheme } from '../theme';
-import { animateLayout } from './AppleMotion';
+import {
+  estimateMealWithAI,
+  estimateWorkoutWithAI,
+  parseOmniWithGemini,
+  readNutritionLabelWithAI,
+} from '../lib/aiService';
+import { parseOmniTextLocally, type OmniParsedItem } from '../lib/omniParser';
+import { DEFAULT_EXERCISES } from '../lib/exerciseCatalog';
+import { COLORS, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
+import { DirectionalSlideView } from './AppleMotion';
 import { SlidingSegmented } from './SlidingSegmented';
 import { useLayout } from '../lib/layoutContext';
+
+export type CaptureTabMode = 'omni' | EntryType;
 
 interface CaptureModalProps {
   visible: boolean;
   initialType: EntryType;
+  initialOmni?: boolean;
   editingEntry?: LogEntry | null;
   dateKey: string;
   apiKey: string;
+  catalog?: ExerciseDef[];
+  savedCombos?: SavedMealCombo[];
+  onSaveCombo?: (combo: SavedMealCombo) => void;
+  onDeleteCombo?: (id: string) => void;
+  onSaveOmniBatch?: (
+    items: OmniParsedItem[],
+    photoUri?: string,
+    photoBase64?: string
+  ) => void;
   onClose: () => void;
   onSave: (entry: LogEntry, photoBase64?: string) => void;
 }
@@ -47,16 +68,24 @@ interface CaptureModalProps {
 export const CaptureModal: React.FC<CaptureModalProps> = ({
   visible,
   initialType,
+  initialOmni = false,
   editingEntry,
   dateKey,
   apiKey,
+  catalog = DEFAULT_EXERCISES,
+  savedCombos = [],
+  onSaveCombo,
+  onDeleteCombo,
+  onSaveOmniBatch,
   onClose,
   onSave,
 }) => {
   const { theme } = useTheme();
   const lp = useLayout();
   const tc = theme.colors;
-  const [type, setType] = useState<EntryType>(initialType);
+  const [tabMode, setTabMode] = useState<CaptureTabMode>(initialOmni ? 'omni' : initialType);
+  const type: EntryType = tabMode === 'omni' ? 'meal' : tabMode;
+  const setType = (next: EntryType) => setTabMode(next);
   const [title, setTitle] = useState('');
   const [portionDescription, setPortionDescription] = useState('');
   const [note, setNote] = useState('');
@@ -81,7 +110,13 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   const [aiEstimated, setAiEstimated] = useState(false);
   const [titleFromAI, setTitleFromAI] = useState(false);
   const [estimating, setEstimating] = useState(false);
+  const [readingLabel, setReadingLabel] = useState(false);
   const [notice, setNotice] = useState('');
+  // Omni-Capture state
+  const [omniText, setOmniText] = useState('');
+  const [omniItems, setOmniItems] = useState<OmniParsedItem[]>([]);
+  const [omniBusy, setOmniBusy] = useState(false);
+  const [omniAiDone, setOmniAiDone] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -116,7 +151,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       setNotice('Đang ở chế độ chỉnh sửa — lưu sẽ giữ nguyên ngày & giờ gốc.');
       return;
     }
-    setType(initialType);
+    setTabMode(initialOmni ? 'omni' : initialType);
     setTitle('');
     setPortionDescription('');
     setNote('');
@@ -141,7 +176,157 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
     setAiEstimated(false);
     setTitleFromAI(false);
     setNotice('');
-  }, [visible, initialType, editingEntry]);
+    setOmniText('');
+    setOmniItems([]);
+    setOmniAiDone(false);
+  }, [visible, initialType, initialOmni, editingEntry]);
+
+  // Live instant offline Omni parsing as user types (unless Gemini already parsed this exact draft)
+  useEffect(() => {
+    if (tabMode !== 'omni' || omniAiDone) return;
+    const res = parseOmniTextLocally(omniText, catalog);
+    setOmniItems(res.items);
+  }, [omniText, tabMode, catalog, omniAiDone]);
+
+  const handleOmniAnalyzeAI = async () => {
+    if (!omniText.trim() && !photoBase64) {
+      setNotice('Nhập 1 câu tổng hợp hoặc chọn ảnh trước nhé.');
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setOmniBusy(true);
+    setNotice('');
+    try {
+      const res = await parseOmniWithGemini({
+        text: omniText,
+        imageBase64: photoBase64,
+        mimeType: 'image/jpeg',
+        apiKey,
+      });
+      const built: OmniParsedItem[] = [];
+      if (res.weightKg) built.push({ kind: 'weight', weightKg: res.weightKg });
+      for (const m of res.meals) {
+        built.push({
+          kind: 'meal',
+          title: m.title,
+          mealCategory: m.mealCategory,
+          calories: m.calories,
+          protein: m.protein,
+          carbs: m.carbs,
+          fat: m.fat,
+        });
+      }
+      for (const w of res.workouts) {
+        built.push({
+          kind: 'workout',
+          title: w.title,
+          sport: w.sport,
+          durationMin: w.durationMin,
+          distanceKm: w.distanceKm,
+          pace: w.pace,
+          avgHr: w.avgHr,
+          caloriesBurned: w.caloriesBurned,
+        });
+      }
+      if (res.diary) {
+        built.push({
+          kind: 'diary',
+          noteLine: res.diary.noteLine,
+          mood: res.diary.mood,
+        });
+      }
+      if (built.length > 0) {
+        setOmniItems(built);
+        setOmniAiDone(true);
+        setNotice(`AI (${res.modelUsed}) đã tách ${built.length} mục sẵn sàng lưu!`);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } else {
+        setNotice('AI chưa tìm thấy dữ liệu cụ thể — bạn gõ rõ hơn một chút nhé.');
+      }
+    } catch (err) {
+      const local = parseOmniTextLocally(omniText, catalog);
+      setOmniItems(local.items);
+      setNotice(
+        local.items.length > 0
+          ? local.summary
+          : err instanceof Error
+            ? err.message
+            : 'Chưa tách được lúc này.'
+      );
+    } finally {
+      setOmniBusy(false);
+    }
+  };
+
+  const handleCommitOmni = () => {
+    if (omniItems.length === 0 || !onSaveOmniBatch) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const permanentUri = photoUri
+      ? persistPhotoToDocuments(photoUri, `omni-${Date.now()}`)
+      : undefined;
+    onSaveOmniBatch(omniItems, permanentUri, photoBase64);
+    onClose();
+  };
+
+  const handleReadNutritionLabel = async () => {
+    if (!photoBase64) {
+      setNotice('Chụp hoặc chọn ảnh bảng Nutrition Facts trên bao bì trước nhé.');
+      return;
+    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setReadingLabel(true);
+    setNotice('');
+    try {
+      const res = await readNutritionLabelWithAI({
+        imageBase64: photoBase64,
+        mimeType: 'image/jpeg',
+        portionNote: portionDescription,
+        apiKey,
+      });
+      setTitle(res.title);
+      setTitleFromAI(true);
+      setCalories(String(res.calories));
+      setProtein(String(res.protein));
+      setCarbs(String(res.carbs));
+      setFat(String(res.fat));
+      setAiEstimated(true);
+      setNotice(`Nhãn bao bì: ${res.note}`);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Chưa đọc được nhãn dinh dưỡng.');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setReadingLabel(false);
+    }
+  };
+
+  const handleSaveAsCombo = () => {
+    if (!onSaveCombo) return;
+    const cleanName = title.trim() || MEAL_META[mealCategory].label;
+    onSaveCombo({
+      id: `combo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      mealCategory,
+      calories: Math.max(0, Math.round(Number(calories) || 0)),
+      macros: {
+        protein: Math.max(0, Math.round(Number(protein) || 0)),
+        carbs: Math.max(0, Math.round(Number(carbs) || 0)),
+        fat: Math.max(0, Math.round(Number(fat) || 0)),
+      },
+      createdAt: new Date().toISOString(),
+    });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setNotice(`Đã lưu "${cleanName}" vào dải Bữa quen 1 chạm!`);
+  };
+
+  const sortedCombos = useMemo(() => {
+    if (savedCombos.length === 0) return [];
+    return [...savedCombos].sort((a, b) => {
+      const aMatch = a.mealCategory === mealCategory ? 0 : 1;
+      const bMatch = b.mealCategory === mealCategory ? 0 : 1;
+      return aMatch - bMatch;
+    });
+  }, [savedCombos, mealCategory]);
 
   const pickPhoto = async (fromCamera: boolean) => {
     Haptics.selectionAsync();
@@ -383,15 +568,23 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
           {/* Sheet Header */}
           <View style={[styles.header, { backgroundColor: lp.isDark ? 'rgba(20,22,28,0.92)' : lp.modalBg, borderBottomColor: lp.border }]}>
             <SlidingSegmented
-              options={[
-                { key: 'meal', label: 'Món ăn' },
-                { key: 'workout', label: 'Tập luyện' },
-                { key: 'moment', label: 'Ảnh' },
-              ]}
-              value={type}
+              options={
+                editingEntry
+                  ? [
+                      { key: 'meal', label: 'Món ăn' },
+                      { key: 'workout', label: 'Tập luyện' },
+                      { key: 'moment', label: 'Ảnh' },
+                    ]
+                  : [
+                      { key: 'omni', label: '⚡ Nhanh' },
+                      { key: 'meal', label: 'Món' },
+                      { key: 'workout', label: 'Tập' },
+                      { key: 'moment', label: 'Ảnh' },
+                    ]
+              }
+              value={editingEntry ? type : tabMode}
               onChange={(next) => {
-                animateLayout();
-                setType(next);
+                setTabMode(next as CaptureTabMode);
               }}
               trackBg={lp.surfaceAlt}
               trackBorder={lp.border}
@@ -419,6 +612,287 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
+            <DirectionalSlideView
+              activeIndex={
+                tabMode === 'omni' ? 0 : tabMode === 'meal' ? 1 : tabMode === 'workout' ? 2 : 3
+              }
+              style={{ gap: 15 }}
+            >
+            {tabMode === 'omni' && !editingEntry ? (
+              <View style={{ gap: 13 }}>
+                <View style={{ gap: 6 }}>
+                  <Text style={[styles.label, { color: tc.ink }]}>
+                    Ghi 1 câu cho cả ngày (Omni-Capture)
+                  </Text>
+                  <TextInput
+                    value={omniText}
+                    onChangeText={(v) => {
+                      setOmniText(v);
+                      setOmniAiDone(false);
+                    }}
+                    multiline
+                    placeholder={'VD: Sáng cân 68.2kg, ăn phở bò tái 2 trứng, chiều chạy 5km 28p sảng khoái...'}
+                    placeholderTextColor={tc.inkTertiary}
+                    style={[
+                      styles.input,
+                      {
+                        minHeight: 96,
+                        textAlignVertical: 'top',
+                        backgroundColor: lp.surfaceAlt,
+                        borderColor: lp.border,
+                        borderRadius: lp.inputRadius,
+                        color: lp.ink,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    onPress={() => pickPhoto(true)}
+                    style={[
+                      styles.omniSubBtn,
+                      { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.innerRadius },
+                    ]}
+                  >
+                    <Ionicons name="camera-outline" size={16} color={lp.ink} />
+                    <Text style={{ fontFamily: SANS_BOLD, fontSize: 12, color: lp.ink }}>
+                      {photoUri ? 'Đổi ảnh' : 'Đính ảnh'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => pickPhoto(false)}
+                    style={[
+                      styles.omniSubBtn,
+                      { backgroundColor: lp.surfaceAlt, borderColor: lp.border, borderRadius: lp.innerRadius },
+                    ]}
+                  >
+                    <Ionicons name="images-outline" size={16} color={lp.ink} />
+                    <Text style={{ fontFamily: SANS_BOLD, fontSize: 12, color: lp.ink }}>Thư viện</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleOmniAnalyzeAI}
+                    disabled={omniBusy}
+                    style={[
+                      styles.omniSubBtn,
+                      {
+                        flex: 1.35,
+                        backgroundColor: lp.accent2,
+                        borderColor: 'transparent',
+                        borderRadius: lp.innerRadius,
+                      },
+                    ]}
+                  >
+                    {omniBusy ? (
+                      <ActivityIndicator size="small" color={lp.onAccent2} />
+                    ) : (
+                      <>
+                        <Ionicons name="sparkles" size={15} color={lp.onAccent2} />
+                        <Text style={{ fontFamily: SANS_BOLD, fontSize: 12, color: lp.onAccent2 }}>
+                          AI tách chuẩn
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                </View>
+
+                {photoUri ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Image source={{ uri: photoUri }} style={{ width: 54, height: 54, borderRadius: 12 }} />
+                    <Text style={{ flex: 1, fontFamily: SANS, fontSize: 12, color: lp.muted }}>
+                      Ảnh sẽ tự đính vào món ăn hoặc buổi tập đầu tiên được tách ra.
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        setPhotoUri(undefined);
+                        setPhotoBase64(undefined);
+                      }}
+                    >
+                      <Ionicons name="close-circle" size={20} color={lp.muted} />
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {notice ? (
+                  <Text style={[styles.notice, { backgroundColor: lp.surfaceAlt, color: lp.ink, borderColor: lp.accent3, borderRadius: lp.innerRadius }]}>
+                    {notice}
+                  </Text>
+                ) : null}
+
+                {/* Live Parsed Preview Cards */}
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontFamily: MONO, fontSize: 10, color: lp.muted, letterSpacing: 0.7 }}>
+                    XEM TRƯỚC CÁC MỤC TỰ TÁCH ({omniItems.length})
+                  </Text>
+                  {omniItems.length === 0 ? (
+                    <View
+                      style={{
+                        padding: 16,
+                        borderRadius: lp.innerRadius,
+                        borderWidth: 1,
+                        borderStyle: 'dashed',
+                        borderColor: lp.border,
+                        backgroundColor: lp.surfaceAlt,
+                      }}
+                    >
+                      <Text style={{ fontFamily: SANS, fontSize: 12.5, color: lp.muted, lineHeight: 18 }}>
+                        Gõ tự nhiên 1 câu ở trên — Vault tự nhận cân sáng, món ăn Việt, chạy/bơi/tạ và cả tâm trạng nhật ký ngay trên máy (không cần mạng).
+                      </Text>
+                    </View>
+                  ) : (
+                    omniItems.map((it, idx) => {
+                      const badge =
+                        it.kind === 'weight'
+                          ? '⚖️ CÂN SÁNG'
+                          : it.kind === 'meal'
+                            ? `${MEAL_META[it.mealCategory].icon} ${MEAL_META[it.mealCategory].short.toUpperCase()}`
+                            : it.kind === 'workout'
+                              ? `${SPORT_META[it.sport].icon} ${SPORT_META[it.sport].short}`
+                              : `${MOOD_META[it.mood].emoji} NHẬT KÝ`;
+                      const headline =
+                        it.kind === 'weight'
+                          ? `${it.weightKg} kg`
+                          : it.kind === 'meal'
+                            ? `${it.title} · ${it.calories} kcal`
+                            : it.kind === 'workout'
+                              ? `${it.title} · +${it.caloriesBurned} kcal`
+                              : it.noteLine;
+                      const sub =
+                        it.kind === 'meal'
+                          ? `P:${it.protein}g · C:${it.carbs}g · F:${it.fat}g`
+                          : it.kind === 'workout'
+                            ? [
+                                it.durationMin ? `${it.durationMin}p` : '',
+                                it.distanceKm ? `${it.distanceKm} km` : '',
+                                it.pace ?? '',
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                            : it.kind === 'diary'
+                              ? `Tâm trạng: ${MOOD_META[it.mood].label} (nối vào sổ hôm nay)`
+                              : 'Cập nhật vào biểu đồ cân nặng & Adaptive TDEE';
+                      return (
+                        <View
+                          key={`${it.kind}-${idx}`}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: 12,
+                            borderRadius: lp.innerRadius,
+                            borderWidth: 1,
+                            borderColor: lp.border,
+                            backgroundColor: lp.surfaceAlt,
+                          }}
+                        >
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={{ fontFamily: MONO, fontSize: 9.5, color: lp.accent3 }}>
+                              {badge}
+                            </Text>
+                            <Text style={{ fontFamily: SANS_BOLD, fontSize: 13.5, color: lp.ink }} numberOfLines={1}>
+                              {headline}
+                            </Text>
+                            {sub ? (
+                              <Text style={{ fontFamily: SANS, fontSize: 11.5, color: lp.muted }} numberOfLines={1}>
+                                {sub}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Pressable
+                            onPress={() => {
+                              Haptics.selectionAsync();
+                              setOmniItems((prev) => prev.filter((_, i) => i !== idx));
+                            }}
+                            hitSlop={8}
+                          >
+                            <Ionicons name="close-circle-outline" size={20} color={lp.muted} />
+                          </Pressable>
+                        </View>
+                      );
+                    })
+                  )}
+                </View>
+
+                <Pressable
+                  onPress={handleCommitOmni}
+                  disabled={omniItems.length === 0}
+                  style={[
+                    styles.saveBtn,
+                    {
+                      backgroundColor: lp.accent,
+                      borderColor: 'transparent',
+                      borderRadius: lp.buttonRadius,
+                      opacity: omniItems.length === 0 ? 0.45 : 1,
+                    },
+                  ]}
+                >
+                  <Ionicons name="flash" size={18} color={lp.onAccent} />
+                  <Text style={[styles.saveBtnText, { fontFamily: lp.monoFont, color: lp.onAccent }]}>
+                    {omniItems.length > 0
+                      ? `Lưu tất cả (${omniItems.length} mục)`
+                      : 'Nhập câu ở trên để tách'}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <>
+            {/* 1-Line Saved Combos Strip (Progressive disclosure: only visible when meals & >=1 combo saved!) */}
+            {type === 'meal' && !editingEntry && sortedCombos.length > 0 && (
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontFamily: MONO, fontSize: 9.5, color: lp.muted, letterSpacing: 0.6 }}>
+                  BỮA QUEN 1 CHẠM (NHẤN GIỮ ĐỂ XÓA)
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 7 }}
+                >
+                  {sortedCombos.map((cb) => (
+                    <Pressable
+                      key={cb.id}
+                      onPress={() => {
+                        Haptics.selectionAsync();
+                        setTitle(cb.name);
+                        setMealCategory(cb.mealCategory);
+                        setCalories(String(cb.calories));
+                        setProtein(String(cb.macros.protein));
+                        setCarbs(String(cb.macros.carbs));
+                        setFat(String(cb.macros.fat));
+                        setNotice(`Đã điền "${cb.name}" (${cb.calories} kcal) — bấm Lưu bữa ăn là xong!`);
+                      }}
+                      onLongPress={() => {
+                        if (!onDeleteCombo) return;
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        Alert.alert('Xóa bữa quen?', `Gỡ "${cb.name}" khỏi danh sách nhanh?`, [
+                          { text: 'Hủy', style: 'cancel' },
+                          { text: 'Xóa', style: 'destructive', onPress: () => onDeleteCombo(cb.id) },
+                        ]);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingHorizontal: 11,
+                        paddingVertical: 8,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: lp.border,
+                        backgroundColor: lp.surfaceAlt,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13 }}>{MEAL_META[cb.mealCategory].icon}</Text>
+                      <Text style={{ fontFamily: SANS_BOLD, fontSize: 12, color: lp.ink }}>
+                        {cb.name}
+                      </Text>
+                      <Text style={{ fontFamily: MONO, fontSize: 10, color: lp.accent }}>
+                        {cb.calories}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+
             {/* Locket Square Camera Frame */}
             <View style={styles.photoArea}>
               <Pressable
@@ -655,28 +1129,50 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                   placeholderTextColor={tc.inkTertiary}
                   style={[styles.input, styles.descArea, { backgroundColor: tc.surface, borderColor: tc.line, color: tc.ink }]}
                 />
-                <Pressable
-                  onPress={handleAIEstimate}
-                  disabled={estimating}
-                  style={[
-                    styles.aiFullBtn,
-                    { backgroundColor: tc.volt, borderColor: tc.line },
-                    estimating && { opacity: 0.65 },
-                  ]}
-                >
-                  {estimating ? (
-                    <ActivityIndicator size="small" color={tc.onVolt} />
-                  ) : (
-                    <>
-                      <Ionicons name="sparkles" size={16} color={tc.onVolt} />
-                      <Text style={[styles.aiBtnText, { color: tc.onVolt }]}>
-                        {portionDescription.trim()
-                          ? 'AI tính theo mô tả định lượng'
-                          : 'AI ước lượng theo tên / hình ảnh'}
-                      </Text>
-                    </>
-                  )}
-                </Pressable>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    onPress={handleAIEstimate}
+                    disabled={estimating || readingLabel}
+                    style={[
+                      styles.aiFullBtn,
+                      { flex: 1.25, backgroundColor: tc.volt, borderColor: tc.line },
+                      estimating && { opacity: 0.65 },
+                    ]}
+                  >
+                    {estimating ? (
+                      <ActivityIndicator size="small" color={tc.onVolt} />
+                    ) : (
+                      <>
+                        <Ionicons name="sparkles" size={16} color={tc.onVolt} />
+                        <Text style={[styles.aiBtnText, { color: tc.onVolt }]}>
+                          {portionDescription.trim()
+                            ? 'AI tính theo định lượng'
+                            : 'AI đoán món / ảnh'}
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                  <Pressable
+                    onPress={handleReadNutritionLabel}
+                    disabled={readingLabel || estimating}
+                    style={[
+                      styles.aiFullBtn,
+                      { flex: 0.95, backgroundColor: tc.surfaceAlt, borderColor: tc.line },
+                      readingLabel && { opacity: 0.65 },
+                    ]}
+                  >
+                    {readingLabel ? (
+                      <ActivityIndicator size="small" color={tc.ink} />
+                    ) : (
+                      <>
+                        <Ionicons name="barcode-outline" size={16} color={tc.ink} />
+                        <Text style={[styles.aiBtnText, { color: tc.ink, fontSize: 12 }]}>
+                          Đọc nhãn bao bì
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                </View>
                 {notice ? (
                   <Text style={[styles.notice, { backgroundColor: tc.surface, color: tc.ink, borderColor: tc.cobalt }]}>
                     {notice}
@@ -766,6 +1262,28 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                     />
                   </View>
                 </View>
+                {onSaveCombo && !editingEntry && (
+                  <Pressable
+                    onPress={handleSaveAsCombo}
+                    style={{
+                      alignSelf: 'flex-end',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: lp.border,
+                      backgroundColor: lp.surfaceAlt,
+                    }}
+                  >
+                    <Ionicons name="bookmark-outline" size={13} color={lp.accent} />
+                    <Text style={{ fontFamily: SANS_BOLD, fontSize: 11.5, color: lp.ink }}>
+                      Lưu làm bữa quen 1 chạm
+                    </Text>
+                  </Pressable>
+                )}
               </>
             )}
 
@@ -840,6 +1358,9 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                       : 'Lưu khoảnh khắc'}
               </Text>
             </Pressable>
+              </>
+            )}
+            </DirectionalSlideView>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -994,6 +1515,15 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   aiBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.ink },
+  omniSubBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderWidth: 1,
+  },
   notice: {
     fontSize: 12.5,
     color: COLORS.ink,
