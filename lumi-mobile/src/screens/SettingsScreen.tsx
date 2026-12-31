@@ -49,6 +49,7 @@ import {
   computeSideloadStatus,
   requestLocalNotificationPermission,
 } from '../lib/notificationGuardian';
+import { APP_BUNDLE_ID, formatVersionStamp } from '../lib/versionInfo';
 
 interface SettingsScreenProps {
   settings: UserSettings;
@@ -64,6 +65,7 @@ interface SettingsScreenProps {
   onRestoredBackup: () => Promise<void>;
   onSyncStrava: () => Promise<void>;
   syncingStrava: boolean;
+  onReplayBootIntro?: () => void;
 }
 
 const MACRO_PRESETS = [
@@ -87,6 +89,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onRestoredBackup,
   onSyncStrava,
   syncingStrava,
+  onReplayBootIntro,
 }) => {
   const { theme, setThemeId } = useTheme();
   const lp = useLayout();
@@ -1760,6 +1763,47 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <Text style={[styles.secBtnText, { color: '#E60023' }]}>Dữ liệu mẫu</Text>
           </Pressable>
         </View>
+      </View>
+
+      {/* ============ FIRMWARE VERSION STAMP & BOOT INTRO PREVIEW ============ */}
+      <View
+        style={{
+          alignItems: 'center',
+          gap: 8,
+          paddingVertical: 10,
+          opacity: 0.9,
+        }}
+      >
+        <Text style={{ fontFamily: lp.monoFont, fontSize: 10.5, color: lp.muted, letterSpacing: 1 }}>
+          {formatVersionStamp('full')}
+        </Text>
+        <Text style={{ fontFamily: lp.monoFont, fontSize: 9, color: lp.tertiary, letterSpacing: 0.7 }}>
+          {`BUNDLE: ${APP_BUNDLE_ID} · ${activeLayout.index} ${activeLayout.name.toUpperCase()}`}
+        </Text>
+        {onReplayBootIntro && (
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync();
+              onReplayBootIntro();
+            }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+              borderRadius: lp.chipRadius,
+              borderWidth: 1,
+              borderColor: lp.border,
+              backgroundColor: lp.surfaceAlt,
+            }}
+          >
+            <Ionicons name="play-outline" size={13} color={lp.accent} />
+            <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.ink }}>
+              XEM THỬ HIỆU ỨNG MỞ APP
+            </Text>
+          </Pressable>
+        )}
       </View>
       </LayoutPaperShell>
     </ScrollView>

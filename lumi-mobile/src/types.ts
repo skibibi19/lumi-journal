@@ -237,6 +237,8 @@ export interface UserSettings {
   diaryReminderEnabled?: boolean;
   sideloadRefreshedAt?: string; // ISO date when user installed/refreshed IPA via iloader/SideStore
   diaryLockEnabled?: boolean;
+  /** v3.2.0: Gentle weekly calorie rebalance (Cheat Day Shield) */
+  calorieShieldEnabled?: boolean;
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';

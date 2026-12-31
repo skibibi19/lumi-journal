@@ -12,6 +12,7 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import type { LayoutMode } from '../types';
+import type { ReactiveAtmosphereState } from '../lib/atmosphereEngine';
 
 interface GlassCardProps {
   children: React.ReactNode;
@@ -307,7 +308,8 @@ export const LayoutMeshBackdrop: React.FC<{
   overrideBg?: string;
   useThemeBg?: boolean;
   paused?: boolean;
-}> = ({ layoutMode, overrideBg, useThemeBg, paused }) => {
+  atmosphere?: ReactiveAtmosphereState;
+}> = ({ layoutMode, overrideBg, useThemeBg, paused, atmosphere }) => {
   const m = LAYOUT_MESH[layoutMode] ?? LAYOUT_MESH.field;
   const baseColor = useThemeBg && overrideBg ? overrideBg : m.base;
   const isDark =
@@ -317,9 +319,16 @@ export const LayoutMeshBackdrop: React.FC<{
     layoutMode === 'jujutsu' ||
     layoutMode === 'clover' ||
     layoutMode === 'slayer';
-  const alpha1 = isDark ? 0.38 : 0.30;
-  const alpha2 = isDark ? 0.30 : 0.24;
+  const boost = atmosphere?.meshBoost ?? 1;
+  const tempo = atmosphere?.tempoScale ?? 1;
+  const alpha1 = Math.min(0.62, (isDark ? 0.38 : 0.30) * boost);
+  const alpha2 = Math.min(0.52, (isDark ? 0.30 : 0.24) * boost);
   const sparkPair = ANIME_SPARK_PALETTE[layoutMode];
+  const sparkCount = Math.max(
+    3,
+    Math.min(SPARK_SEEDS.length, 6 + (atmosphere?.particleDelta ?? 0))
+  );
+  const breatheDur = Math.round(3200 / Math.max(0.62, tempo));
 
   const breathe = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -331,13 +340,13 @@ export const LayoutMeshBackdrop: React.FC<{
       Animated.sequence([
         Animated.timing(breathe, {
           toValue: 1,
-          duration: 3200,
+          duration: breatheDur,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(breathe, {
           toValue: 0,
-          duration: 3200,
+          duration: breatheDur,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
@@ -345,7 +354,7 @@ export const LayoutMeshBackdrop: React.FC<{
     );
     loop.start();
     return () => loop.stop();
-  }, [sparkPair, breathe, paused]);
+  }, [sparkPair, breathe, paused, breatheDur]);
 
   const orbScale = breathe.interpolate({
     inputRange: [0, 1],
@@ -392,12 +401,12 @@ export const LayoutMeshBackdrop: React.FC<{
 
       {sparkPair &&
         !paused &&
-        SPARK_SEEDS.map((sp, i) => (
+        SPARK_SEEDS.slice(0, sparkCount).map((sp, i) => (
           <RisingSpark
             key={`${layoutMode}-sp-${i}`}
             left={sp.left}
             size={sp.size}
-            dur={sp.dur}
+            dur={Math.round(sp.dur / Math.max(0.65, tempo))}
             delay={sp.delay}
             drift={sp.drift}
             color={i % 2 === 0 ? sparkPair[0] : sparkPair[1]}

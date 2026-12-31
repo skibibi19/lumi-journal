@@ -62,6 +62,9 @@ import {
   computeSideloadStatus,
   syncStandingLocalReminders,
 } from './src/lib/notificationGuardian';
+import { computeReactiveAtmosphere } from './src/lib/atmosphereEngine';
+import { formatVersionStamp } from './src/lib/versionInfo';
+import { BootIntroOverlay } from './src/components/BootIntroOverlay';
 import type { OmniParsedItem } from './src/lib/omniParser';
 import { SPORT_META } from './src/types';
 import { RestTimerIsland } from './src/components/RestTimerIsland';
@@ -119,6 +122,7 @@ function LumiApp() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [syncingStrava, setSyncingStrava] = useState(false);
+  const [introReplayNonce, setIntroReplayNonce] = useState(0);
 
   const [fontsLoaded] = useFonts({
     ...Ionicons.font,
@@ -1171,6 +1175,18 @@ function LumiApp() {
     [settings.sideloadRefreshedAt, todayKey]
   );
 
+  const reactiveAtmosphere = useMemo(
+    () =>
+      computeReactiveAtmosphere({
+        entries,
+        diaries,
+        strengthSessions,
+        todayKey,
+        selectedDate,
+      }),
+    [entries, diaries, strengthSessions, todayKey, selectedDate]
+  );
+
   useEffect(() => {
     if (!ready) return;
     syncStandingLocalReminders({
@@ -1195,7 +1211,16 @@ function LumiApp() {
     return (
       <View style={[styles.loading, { backgroundColor: activeLayout.canvasBg }]}>
         <LumiBrandMark size={52} />
-        <ActivityIndicator color={tc.signal} style={{ marginTop: 14 }} />
+        <Text
+          style={{
+            marginTop: 18,
+            fontSize: 10,
+            letterSpacing: 1.2,
+            color: isDarkLayout ? 'rgba(255,255,255,0.68)' : 'rgba(21,21,19,0.58)',
+          }}
+        >
+          {formatVersionStamp('full')}
+        </Text>
       </View>
     );
   }
@@ -1210,6 +1235,15 @@ function LumiApp() {
         overrideBg={tc.bg}
         useThemeBg={activeLayout.id === 'field'}
         paused={homeBackdropPaused}
+        atmosphere={reactiveAtmosphere}
+      />
+
+      {/* Cold-launch Layout-Specific Boot Intro (Phương án B, ~580ms, tap-to-skip 0ms) */}
+      <BootIntroOverlay
+        layoutMode={activeLayout.id}
+        appDisplayName={settings.appDisplayName}
+        customHeroes={settings.customHeroes}
+        replayNonce={introReplayNonce}
       />
 
       {/* Dynamic Island Floating Rest Timer (only appears when actively resting!) */}
@@ -1424,6 +1458,7 @@ function LumiApp() {
             onGoToAI={() => switchTab('ai')}
             onGoToMoments={() => switchTab('moments')}
             paused={homeBackdropPaused}
+            atmosphere={reactiveAtmosphere}
             onSaveCustomHero={handleSaveCustomHero}
           />
         )}
@@ -1475,6 +1510,8 @@ function LumiApp() {
         {activeTab === 'progress' && (
           <ProgressScreen
             entries={entries}
+            diaries={diaries}
+            catalog={catalog}
             stepsMap={stepsMap}
             weightsMap={weightsMap}
             strengthSessions={strengthSessions}
@@ -1484,8 +1521,22 @@ function LumiApp() {
             onUpdateSteps={handleUpdateSteps}
             onUpdateWeight={handleUpdateWeight}
             onApplyAdaptiveTDEE={handleApplyAdaptiveTDEE}
+            onSaveSettings={handleSaveSettings}
             onSyncStrava={handleSyncStrava}
             onOpenCapture={openCapture}
+            onEditEntry={openEditEntry}
+            onJumpToDiaryDate={(dKey) => {
+              setSelectedDate(dKey);
+              setDiaryMode('write');
+              setAutoLoadSplit(false);
+              switchTab('diary');
+            }}
+            onJumpToStrengthDate={(dKey) => {
+              setSelectedDate(dKey);
+              setDiaryMode('strength');
+              setAutoLoadSplit(false);
+              switchTab('diary');
+            }}
             onGoToSettings={() => switchTab('settings')}
           />
         )}
@@ -1502,6 +1553,7 @@ function LumiApp() {
             onOpenAuth={() => setAuthOpen(true)}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}
+            onReplayBootIntro={() => setIntroReplayNonce((n) => n + 1)}
             onPushCloud={async () => {
               if (userId) await pushAllToCloud(userId);
             }}

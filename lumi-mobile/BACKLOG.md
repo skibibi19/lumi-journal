@@ -2,7 +2,7 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v3.1.0** (`Vault-v3.1.0-unsigned.ipa`, `buildNumber: 17`).
+> Phiên bản hiện tại: **v3.2.0** (`Vault-v3.2.0-unsigned.ipa`, `buildNumber: 18`).
 
 ## Lộ trình Phát triển Tối ưu 3 Chặng (Roadmap v3.1 → v3.3)
 - [x] **Phase 1 — `v3.1.0` (Tốc độ thao tác + Lõi `VaultMotion` 60/120fps + Khiên bảo vệ 7 ngày):**
@@ -11,10 +11,11 @@
   3. **`Gym Co-Pilot` kiểu Dynamic Island (gọn hơn cũ):** gỡ thẻ `REST TIMER` tĩnh chiếm chỗ, thay bằng **viên thuốc nổi `RestTimerIsland`** chỉ trượt từ mép trên xuống khi đang nghỉ (`targetEndMs` chống trôi giờ khi khóa màn hình + thông báo local + chuông đúng sound pack + tự cộng giờ khi `RPE ≥ 8.5`); chạm tiêu đề `KG` mở khay **`Plate Calculator & Warm-up Ramp`** (đĩa tạ mỗi bên đòn `20kg` + 1 chạm chèn 3 hiệp khởi động); gợi ý **Progressive Overload 1 chạm** tự điền số kg.
   4. **Sideload 7-Day Shield & Local Notifications (`expo-notifications` local-only, 0 `aps-environment`):** đánh thức `workoutPlan.reminderTime` theo đúng giáo án trong tuần, nhắc viết nhật ký tối thông minh (tự hủy nếu đã viết), đếm ngược **7 ngày `iloader` / SideStore** (ẩn 5 ngày đầu, chỉ hiện huy hiệu `6D/7D` vào ngày 6–7 + nút *"Đã gia hạn 7 ngày"* trong `CFG`).
   5. **Khóa Face ID / Passcode (`expo-local-authentication`):** tùy chọn khóa riêng tư cho ngăn **`SỔ → VIẾT`** (giữ `LOG`, `+` và `TẬP TẠ` mở tức thì 0 giây).
-- [ ] **Phase 2 — `v3.2.0` (Thế giới sống & Hiểu cơ thể — gọn trong `STAT` 3 ngăn trượt):**
-  1. **`Reactive Atmosphere Engine`:** hào quang, mưa, vòng cổ ngữ và âm thanh của 10 layout phản ứng trực tiếp với PR mới trong ngày, mốc kỷ luật `7 / 21 / 66` ngày (*Awakened tier*), và tâm trạng nhật ký (`Hơi mệt` dịu nhịp mưa/đèn).
-  2. **Ngăn `STAT → Cơ thể & Tuần`:** Bản đồ phục hồi nhóm cơ **SVG mặt trước/sau** (`Sẵn sàng / Đang hồi / Mỏi` từ volume & giờ nghỉ thực tế) + **Ngân sách Calo tuần (`Cheat Day Shield`)** tự san nhẹ `±80–120 kcal/ngày`.
-  3. **Ngăn `STAT → Khám phá`:** **`Personal Correlation Engine`** chạy thuần local trên 30–60 ngày dữ liệu thật, chỉ hiện top 3 quy luật có `n ≥ 5` kèm độ lệch `%` và nút chạm mở thẳng `DayOverviewModal` của các ngày dẫn chứng.
+- [x] **Phase 2 — `v3.2.0` (Thế giới sống & Hiểu cơ thể — gọn trong `STAT` 3 ngăn trượt + Boot Intro theo từng Giao diện):**
+  1. **Boot Intro biến hình theo từng Giao diện (CHỐT PHƯƠNG ÁN B, `~580ms`) + Tự động in `vX.Y.Z · BUILD N`:** đọc version/build trực tiếp từ `expo-constants` trên màn mở đầu & chân trang `CFG`; dựng Trang chủ sẵn phía sau lớp màn mở theo đúng chất liệu của layout đang chọn (`#1/#4/#6` vạch LED/tuyến metro khởi động, `#2/#3` tờ giấy biên tập / dải sáng khúc xạ kính, `#5` lá khẩu máy ảnh Leica mở tiêu cự, `#7` mép hóa đơn nhiệt trượt lên in `FIRMWARE v3.2.0`, `#8/#9/#10` vòng cổ ngữ / khung `[SYSTEM v3.2.0 ONLINE]` / chớp dơi Gotham) kèm âm khởi động nhẹ; chỉ chạy khi Cold Launch, chạm 1 phát bỏ qua ngay (`0ms`) và tôn trọng `Reduce Motion`.
+  2. **`Reactive Atmosphere Engine`:** hào quang, mưa, vòng cổ ngữ và âm thanh của 10 layout phản ứng trực tiếp với PR mới trong ngày, mốc kỷ luật `7 / 21 / 66` ngày (*Awakened tier*), và tâm trạng nhật ký (`Hơi mệt` dịu nhịp mưa/đèn).
+  3. **Ngăn `STAT → Cơ thể & Tuần`:** Bản đồ phục hồi nhóm cơ **SVG mặt trước/sau** (`Sẵn sàng / Đang hồi / Mỏi` từ volume & giờ nghỉ thực tế) + **Ngân sách Calo tuần (`Cheat Day Shield`)** tự san nhẹ `±80–120 kcal/ngày`.
+  4. **Ngăn `STAT → Khám phá`:** **`Personal Correlation Engine`** chạy thuần local trên 30–60 ngày dữ liệu thật, chỉ hiện top 3 quy luật có `n ≥ 5` kèm độ lệch `%` và nút chạm mở thẳng `DayOverviewModal` của các ngày dẫn chứng.
 - [ ] **Phase 3 — `v3.3.0` (Di sản cá nhân — gọn trong `SỔ → KỶ VẬT` & Poster Tháng):**
   1. **Ngăn `SỔ → KỶ VẬT`:** **Hộp Thời Gian (`Time Capsule`)** khóa thư & ảnh mục tiêu `30 / 90 / 180 / 365` ngày (mở ra đối chiếu *Before vs After* cân nặng, 1RM, ảnh), gom hành trình theo **Chương Đời (`Arcs`)**, và chấm sáng kỷ niệm *Ngày này kỳ trước*.
   2. **Poster Tổng Kết Tháng `9:16` + Thanh trượt Trước/Sau:** xuất PNG offline qua `react-native-view-shot` đúng chất từng layout (`Thermal Receipt` hóa đơn tháng dài, `35mm Darkroom` tờ contact sheet, `#8–#10` thẻ S-Rank Evaluation) + thanh kéo so sánh hình thể 1:1 theo ngón tay.
@@ -38,11 +39,20 @@
 - [x] **CaptureModal / AI nhận diện ảnh:** Reset tên món ăn cũ khi chụp/chọn ảnh mới và luôn cập nhật theo kết quả AI mới ở chế độ nhận diện hình ảnh.
 - [x] **MomentsScreen / Instant Stack gesture:** Animation **vuốt ngang lúc xem ảnh bị dính với vuốt dọc xuống (ScrollView)** gây khựng — đã khóa `scrollEnabled={!stackDragging}` và ưu tiên capture gesture ngang (`onMoveShouldSetPanResponderCapture`).
 - [ ] **2026-12-31 · [P0] Toàn app (`OLED Night` dark mode — `CFG`, `CaptureModal`, `CAM`, `JRN`, `AI`, `STAT`):** Bật theme `OLED Night` trong `CFG` gây lỗi tương phản nặng (chữ tối trên nền tối & chữ trắng trên thẻ/modal sáng) do `App.tsx` đổi `activeTheme` sang `obsidian` (`tc.bg = #0E1016`, `tc.ink = #F2F3F7`) nhưng `layoutSpec` (`LayoutContext`) vẫn giữ bộ màu sáng của `#1 Field Instrument` (`lp.cardBg`, `lp.modalBg`, `lp.ink = #0F0F0D`). Tái hiện: `CFG → Phong cách giao diện → OLED Night`, sau đó mở `CFG`, `CaptureModal` (`Món ăn`/`Tập luyện`), `CAM`, `JRN`, `AI`, `STAT`.
-- [ ] **2026-12-31 · [P1] `STAT` (`ProgressScreen.tsx`):** Biểu đồ `7 ngày` / `14 ngày` / `30 ngày` hiển thị trắng trơn kèm lỗi console `Error: <svg> attribute width: A negative value is not valid. ("-58")` (cả Light & `OLED Night`). Nguyên nhân: `CHART_WIDTH` tính 1 lần ở module scope bằng `Math.min(Dimensions.get('window').width, 430) - 58`, ra `-58` khi web mount lúc `window.width = 0`. Tái hiện: mở `http://localhost:8081` → chuyển sang tab `STAT`.
+- [x] **2026-12-31 · [P1] `STAT` (`ProgressScreen.tsx`):** Đã chuyển sang `useWindowDimensions()` động (`Math.max(220, Math.min(rawWinWidth > 60 ? rawWinWidth : 390, 430) - 58)`), triệt tiêu hoàn toàn lỗi `<svg> width="-58"`.
 - [ ] **2026-12-31 · [P1] `CAM` (`MomentsScreen.tsx` — chế độ `Stack`):** Thẻ Polaroid trong `Stack` đè lên thanh `FRAME 01 / 06` và nút `PREV` / `NEXT`, che mất dòng caption của thẻ (do `stackStage` cao `STACK_WIDTH + 104` nhỏ hơn chiều cao thực tế của `stackCard`; chế độ `Grid` bình thường). Tái hiện: mở tab `CAM` ở chế độ `Stack` trên viewport `430×932`.
-- [ ] **2026-12-31 · [P1] `JRN → TẬP TẠ` (`StrengthJournalTab.tsx`) & `STAT` (`ProgressScreen.tsx`):** Tràn ngang & cắt mép trên Web (`430×932`) vì các `TextInput` trong hàng ngang (`setInput` KG/REPS/RPE, `sessionTitleInput`/`durInput`, `stepsInput`, `weightInput`) thiếu `minWidth: 0`, khiến trình duyệt giữ bề rộng mặc định `~180–289px`, đẩy `50 phút` / `RPE` / `✓` ra khỏi mép phải và làm toàn bộ viewport lệch sang trái. Tái hiện: mở `JRN → TẬP TẠ` (thêm bài tập) hoặc `STAT` (ô `Bước chân` / `Cân nặng`).
+- [x] **2026-12-31 · [P1] `JRN → TẬP TẠ` (`StrengthJournalTab.tsx`) & `STAT` (`ProgressScreen.tsx`):** Đã thêm `minWidth: 0` cho toàn bộ `TextInput` hàng ngang và cố định cột `RPE` `48px` (`flexShrink: 0`), không còn tràn ngang trên `375px–430px`.
 
 ## Tính năng / Cải tiến muốn thêm
+- [x] **Boot Screen hiển thị Version (`vX.Y.Z · Build N`) + Intro biến hình theo từng Giao diện (CHỐT PHƯƠNG ÁN B — gộp vào Phase 2 `v3.2.0`):**
+  - **Hiển thị Version tự động:** Đọc trực tiếp từ `expo-constants` (`Constants.expoConfig?.version` & `ios.buildNumber`) để hiển thị chuẩn xác trên màn hình khởi động (VD: `VAULT · v3.2.0 // BUILD 18`) và cố định ở cuối trang `CFG`, giúp kiểm chứng ngay sau khi nạp đè qua `iloader` / SideStore.
+  - **Kịch bản Intro theo từng nhóm Giao diện (`~580ms`, 100% GPU `transform` + `opacity`, dựng sẵn Trang chủ phía sau):**
+    1. **`#1 Field Instrument` / `#4 Metro Block` / `#6 Transit`:** dải LED VU-meter / thanh tuyến tàu sáng nhịp khởi động kèm mã máy `SYS.BOOT // v3.2.0 · B18` rồi tách mở sắc gọn.
+    2. **`#2 Kinfolk` / `#3 Apple Glass`:** thẻ giấy kem kẻ chỉ mảnh / vệt sáng khúc xạ qua mặt kính mờ trượt nhẹ lộ nội dung ngày mới.
+    3. **`#5 35mm Darkroom`:** lá khẩu ống kính máy ảnh (`6-blade aperture`) mở tiêu cự kèm khung đo sáng Leica `ISO 400 · FW v3.2.0`.
+    4. **`#7 Thermal Receipt`:** cuộn hóa đơn trắng trượt từ khe máy in lên với dòng chữ in nhiệt `VAULT REGISTER — FIRMWARE v3.2.0 (B18)`.
+    5. **`#8 Toji` / `#9 Jinwoo` / `#10 Batman`:** vòng cổ ngữ / khung hologram `[SYSTEM v3.2.0 ONLINE]` / tia chớp đỏ biểu tượng Gotham bừng sáng đồng bộ với hào quang nhân vật (hoặc màu chân dung tùy chỉnh của user).
+  - **3 quy tắc chống phiền:** (1) Chỉ chạy khi **Cold Launch**, quay lại từ nền (`AppState` resume) là **`0ms`**; (2) **Tap-to-skip** chạm bất kỳ đâu mở thẳng vào app ngay lập tức; (3) Tôn trọng `Reduce Motion` trên iOS & công tắc âm thanh.
 - [x] **Vault v3.0.0 — 4.000 Testcase, Kiểm toán Supabase & Nâng cấp Tốc độ Lưu trữ / Loading:**
   - **Sửa 6 lỗi gốc phát hiện từ 4.000 testcases (500 testcases × 8 mảng):**
     1. `tdee.ts`: chặn `macroSplit` âm gây mục tiêu gram âm (`p=-30`, `c=-79`) và `burnedCalories = Infinity/NaN` gây `effectiveCalories = Infinity`.
@@ -153,3 +163,6 @@
   - **`#9 Sung Jinwoo` (*Solo Leveling*):** ghép chuẩn `CHARSHEET.png` (`jinwoo_hero.png` — mắt vàng phát sáng + tóc + tay cầm dao găm), vòng cổ ngữ xoay 360° (`jinwoo_ring.png`), nền Shadow Energy (`jinwoo_bg.jpg`), đổi bảng màu tím-xanh Monarch + bộ âm thanh **`Solo Leveling · System`** (*ping hologram, chém dao bóng tối, Level Up*).
   - **`#10 The Batman 2022` (*Stand in Red*):** bóng Batman dơi đỏ (`batman_hero.png`), nền mưa đỏ Gotham (`batman_bg.jpg`), mưa rơi chéo liên tục + chớp sấm chớp lóe mỗi ~5s + bộ âm thanh **`Batman · Gotham Noir`** (*bước chân mưa, áo choàng, sấm rền & kèn đồng noir 2 nốt*).
   - *Giữ nguyên ID (`jujutsu`, `clover`, `slayer`) để không làm mất lựa chọn đã lưu trên iPhone!*
+- `2026-12-30` — **v2.7.0** (Run #18, `c2e7974`, `buildNumber: 15`) — **Hero Portrait Studio** (thêm ảnh chân dung bất kỳ cho `#8`–`#10`, bảo toàn PNG tách nền iPhone, vòng cổ ngữ SVG 60fps, 6 tông hào quang, 5 kiểu chuyển động) (`Vault-v2.7.0-unsigned-ipa`, 17.3 MB).
+- `2026-12-31` — **v3.0.0** (Run #19, `d5744b9`, `buildNumber: 16`) — **4.000 Testcases (`4000/4000 PASS`), Kiểm toán UI 10 Layout (`5/5 PASS`), Supabase `account-backup` v3 song song 5 luồng & Tăng tốc `AsyncStorage.multiGet` / non-blocking boot** (`Vault-v3.0.0-unsigned-ipa`, 17.4 MB).
+- `2026-12-31` — **v3.1.0** (Run #20, `53281c9`, `buildNumber: 17`) — **Phase 1: `VaultMotion` 120fps Core, `CaptureModal` hợp nhất (`⚡ Nhanh` Omni-Capture + OCR nhãn bao bì + Bữa quen 1 chạm), Dynamic Island `Gym Co-Pilot` (`RestTimerIsland` + `PlateWarmupModal`), Sideload 7-Day Shield & Face ID khóa Sổ viết (`5500/5500 PASS`)** (`Vault-v3.1.0-unsigned-ipa`, 17.6 MB).

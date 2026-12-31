@@ -28,6 +28,7 @@ import {
   shiftDateKey,
 } from '../lib/dateUtils';
 import type { DailyTargets } from '../lib/tdee';
+import type { ReactiveAtmosphereState } from '../lib/atmosphereEngine';
 import { isValidCustomHero, resolveHeroPalette } from '../lib/heroThemes';
 import { playSound } from '../lib/soundEngine';
 import { DISPLAY, DISPLAY_BLACK, MONO, SANS, SANS_BOLD } from '../theme';
@@ -117,6 +118,7 @@ export interface AnimeLayoutViewProps {
   onEditEntry: (entry: LogEntry) => void;
   onGoToDiary: () => void;
   paused?: boolean;
+  atmosphere?: ReactiveAtmosphereState;
   onSaveCustomHero?: (
     slot: AnimeLayoutId,
     hero: CustomHeroConfig | null,
@@ -148,6 +150,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
   onEditEntry,
   onGoToDiary,
   paused,
+  atmosphere,
   onSaveCustomHero,
 }) => {
   const meta = ANIME_CHARACTER_META[layoutMode];
@@ -263,6 +266,40 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
               {rpg.totalXP.toLocaleString('en-US')}
             </Text>
           </View>
+          {atmosphere?.badge && (
+            <View
+              style={[
+                styles.statPill,
+                {
+                  borderColor:
+                    atmosphere.badge.tone === 'pr'
+                      ? '#D4FF00'
+                      : atmosphere.badge.tone === 'calm'
+                        ? '#93C5FD'
+                        : pal.secondary,
+                  backgroundColor:
+                    atmosphere.badge.tone === 'pr'
+                      ? 'rgba(212,255,0,0.16)'
+                      : 'rgba(255,255,255,0.08)',
+                },
+              ]}
+            >
+              <Text
+                style={{
+                  fontFamily: MONO,
+                  fontSize: 8.5,
+                  color:
+                    atmosphere.badge.tone === 'pr'
+                      ? '#D4FF00'
+                      : atmosphere.badge.tone === 'calm'
+                        ? '#BFDBFE'
+                        : pal.secondary,
+                }}
+              >
+                {atmosphere.badge.text}
+              </Text>
+            </View>
+          )}
         </View>
 
         <View style={[styles.calBadge, { backgroundColor: `${pal.primary}30`, borderColor: pal.primary }]}>
@@ -340,6 +377,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           defaultAssets={meta.assets}
           customHero={customHero}
           paused={paused || studioOpen}
+          atmosphere={atmosphere}
         />
 
         {/* LEFT RPG HUD STATS */}

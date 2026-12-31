@@ -19,6 +19,7 @@ import {
   isValidCustomHero,
   type HeroPaletteSpec,
 } from '../lib/heroThemes';
+import type { ReactiveAtmosphereState } from '../lib/atmosphereEngine';
 
 export interface DefaultSceneAssets {
   heroImg: ImageSourcePropType;
@@ -40,6 +41,8 @@ export interface HeroSceneLayersProps {
   compact?: boolean;
   /** Pause GPU loops when Home screen is occluded or off-tab */
   paused?: boolean;
+  /** v3.2.0: Live aura/tempo/particle reactive modulation from PRs, streak & mood */
+  atmosphere?: ReactiveAtmosphereState;
 }
 
 const EMBER_SEEDS = [
@@ -247,6 +250,7 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
   defaultAssets,
   customHero,
   paused,
+  atmosphere,
 }) => {
   const usingCustom = isValidCustomHero(customHero);
   const intensity = getHeroIntensityParams(usingCustom ? customHero.intensity : 'medium');
@@ -274,6 +278,12 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
   const shockwave = useRef(new Animated.Value(0)).current;
   const lightning = useRef(new Animated.Value(0)).current;
 
+  const tempo = Math.max(0.62, Math.min(1.55, atmosphere?.tempoScale ?? 1));
+  const pulseDur = Math.round(2100 / tempo);
+  const floatDur = Math.round(2600 / Math.max(0.75, tempo));
+  const ringDur = Math.round(18000 / tempo);
+  const shockDur = Math.round(2400 / tempo);
+
   useEffect(() => {
     if (paused) {
       auraPulse.stopAnimation();
@@ -288,13 +298,13 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
       Animated.sequence([
         Animated.timing(auraPulse, {
           toValue: 1,
-          duration: 2100,
+          duration: pulseDur,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(auraPulse, {
           toValue: 0,
-          duration: 2100,
+          duration: pulseDur,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
@@ -304,13 +314,13 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
       Animated.sequence([
         Animated.timing(heroFloat, {
           toValue: 1,
-          duration: 2600,
+          duration: floatDur,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(heroFloat, {
           toValue: 0,
-          duration: 2600,
+          duration: floatDur,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
@@ -338,17 +348,17 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
       ? Animated.loop(
           Animated.timing(ringSpin, {
             toValue: 1,
-            duration: 18000,
+            duration: ringDur,
             easing: Easing.linear,
             useNativeDriver: true,
           })
         )
       : null;
-    const sLoop = motion === 'aura'
+    const sLoop = motion === 'aura' || atmosphere?.hasPRToday
       ? Animated.loop(
           Animated.timing(shockwave, {
             toValue: 1,
-            duration: 2400,
+            duration: shockDur,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           })
@@ -393,10 +403,18 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
     motion,
     showLightning,
     paused,
+    pulseDur,
+    floatDur,
+    ringDur,
+    shockDur,
+    atmosphere?.hasPRToday,
   ]);
 
-  const activeParticles = intensity.particleCount;
-  const glowScale = intensity.glow;
+  const activeParticles = Math.max(
+    2,
+    Math.min(11, intensity.particleCount + (atmosphere?.particleDelta ?? 0))
+  );
+  const glowScale = Math.min(1.55, intensity.glow * (atmosphere?.auraScale ?? 1));
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -543,8 +561,8 @@ const HeroSceneLayersInner: React.FC<HeroSceneLayersProps> = ({
         ]}
       />
 
-      {/* Optional Energy Shockwave Rings ('aura' mode) */}
-      {motion === 'aura' ? (
+      {/* Optional Energy Shockwave Rings ('aura' mode or PR Surge!) */}
+      {motion === 'aura' || atmosphere?.hasPRToday ? (
         <Animated.View
           style={[
             styles.shockRing,

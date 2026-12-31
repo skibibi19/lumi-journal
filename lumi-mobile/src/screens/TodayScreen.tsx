@@ -25,6 +25,8 @@ import {
 } from '../types';
 import { formatDateKey, formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
 import { computeDailyTargets } from '../lib/tdee';
+import { computeWeeklyCalorieShield } from '../lib/muscleRecovery';
+import type { ReactiveAtmosphereState } from '../lib/atmosphereEngine';
 import { COLORS, DISPLAY, DISPLAY_BLACK, MONO, useTheme } from '../theme';
 import { CalorieRing } from '../components/CalorieRing';
 import { EntryVisual } from '../components/EntryVisual';
@@ -59,6 +61,7 @@ interface TodayScreenProps {
   onGoToAI: () => void;
   onGoToMoments: () => void;
   paused?: boolean;
+  atmosphere?: ReactiveAtmosphereState;
   onSaveCustomHero?: (
     slot: AnimeLayoutId,
     hero: CustomHeroConfig | null,
@@ -86,6 +89,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   onGoToAI,
   onGoToMoments,
   paused,
+  atmosphere,
   onSaveCustomHero,
 }) => {
   const { theme } = useTheme();
@@ -118,7 +122,27 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
     return { eaten: eSum, burned: bSum, protein: pSum, carbs: cSum, fat: fSum };
   }, [dayEntries]);
 
-  const targets = useMemo(() => computeDailyTargets(settings, burned), [settings, burned]);
+  const targets = useMemo(() => {
+    const todayNow = formatDateKey(new Date());
+    if (settings.calorieShieldEnabled && selectedDate === todayNow) {
+      const shield = computeWeeklyCalorieShield({
+        entries,
+        settings,
+        todayKey: todayNow,
+      });
+      if (shield.dailyAdjustmentKcal !== 0) {
+        const adjustedBase = Math.max(
+          1200,
+          settings.dailyCalorieGoal + shield.dailyAdjustmentKcal
+        );
+        return computeDailyTargets(
+          { ...settings, dailyCalorieGoal: adjustedBase },
+          burned
+        );
+      }
+    }
+    return computeDailyTargets(settings, burned);
+  }, [settings, burned, entries, selectedDate]);
 
   // Layouts #8 -> #10: Live Animated Anime RPG HUDs (Jujutsu / Black Clover / Breathing Blade)
   if (layoutMode === 'jujutsu' || layoutMode === 'clover' || layoutMode === 'slayer') {
@@ -145,6 +169,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         onEditEntry={onEditEntry}
         onGoToDiary={onGoToDiary}
         paused={paused}
+        atmosphere={atmosphere}
         onSaveCustomHero={onSaveCustomHero}
       />
     );
@@ -223,12 +248,29 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             {dayNum}
           </Text>
           <View style={styles.dateMeta}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <TapeLabel
                 text={formatReadableDate(selectedDate).toUpperCase()}
                 bg={tc.darkPlate}
                 color={tc.volt}
               />
+              {atmosphere?.badge && (
+                <TapeLabel
+                  text={atmosphere.badge.text}
+                  bg={
+                    atmosphere.badge.tone === 'pr'
+                      ? tc.volt
+                      : atmosphere.badge.tone === 'calm'
+                        ? tc.cobalt
+                        : tc.signal
+                  }
+                  color={
+                    atmosphere.badge.tone === 'pr'
+                      ? tc.onVolt
+                      : '#FFFFFF'
+                  }
+                />
+              )}
               {selectedDate !== formatDateKey(new Date()) && (
                 <Text style={[styles.jumpTodayTxt, { color: tc.signal }]}>↺ HÔM NAY</Text>
               )}

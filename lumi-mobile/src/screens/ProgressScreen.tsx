@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Dimensions,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -18,23 +19,32 @@ import {
   SPORT_META,
   type DailyStepsMap,
   type DailyWeightMap,
+  type DiaryEntry,
   type EntryType,
+  type ExerciseDef,
   type LogEntry,
   type StrengthSession,
   type UserSettings,
 } from '../types';
 import { formatDateKey, getDayNumber, shiftDateKey } from '../lib/dateUtils';
 import { calculateTDEE, computeAdaptiveTDEE, computeDailyTargets, DEFAULT_BIOMETRICS } from '../lib/tdee';
+import { computeMuscleRecovery, computeWeeklyCalorieShield } from '../lib/muscleRecovery';
+import { discoverPersonalCorrelations } from '../lib/correlationEngine';
 import { estimateStepsFromImageWithAI, generateWeeklyCoachWithAI } from '../lib/aiService';
+import { playSound } from '../lib/soundEngine';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { HardwareKey, TapeLabel } from '../components/ArtElements';
-import { AnimatedBar, animateLayout } from '../components/AppleMotion';
+import { AnimatedBar, DirectionalSlideView, animateLayout } from '../components/AppleMotion';
 import { SlidingSegmented } from '../components/SlidingSegmented';
+import { MuscleMapCard } from '../components/MuscleMapCard';
+import { DayOverviewModal } from '../components/DayOverviewModal';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutPaperShell, LayoutScreenHeader } from '../components/LayoutPrimitives';
 
 interface ProgressScreenProps {
   entries: LogEntry[];
+  diaries?: DiaryEntry[];
+  catalog?: ExerciseDef[];
   stepsMap: DailyStepsMap;
   weightsMap: DailyWeightMap;
   strengthSessions: StrengthSession[];
@@ -44,19 +54,26 @@ interface ProgressScreenProps {
   onUpdateSteps: (date: string, count: number, source?: 'manual' | 'ai') => void;
   onUpdateWeight: (date: string, weightKg: number) => void;
   onApplyAdaptiveTDEE: (tdee: number) => void;
+  onSaveSettings?: (next: UserSettings) => void;
   onSyncStrava: () => Promise<void>;
   onOpenCapture: (type: EntryType) => void;
+  onEditEntry?: (entry: LogEntry) => void;
+  onJumpToDiaryDate?: (dateKey: string) => void;
+  onJumpToStrengthDate?: (dateKey: string) => void;
   onGoToSettings: () => void;
 }
 
 type PeriodDays = 7 | 14 | 30;
 type MetricTab = 'calories' | 'protein' | 'burned' | 'steps';
+type StatSection = 'overview' | 'body' | 'discover';
+const STAT_SECTIONS: StatSection[] = ['overview', 'body', 'discover'];
 
-const CHART_WIDTH = Math.min(Dimensions.get('window').width, 430) - 58;
 const CHART_HEIGHT = 152;
 
 export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   entries,
+  diaries = [],
+  catalog = [],
   stepsMap,
   weightsMap,
   strengthSessions,
@@ -66,15 +83,30 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   onUpdateSteps,
   onUpdateWeight,
   onApplyAdaptiveTDEE,
+  onSaveSettings,
   onSyncStrava,
   onOpenCapture,
+  onEditEntry,
+  onJumpToDiaryDate,
+  onJumpToStrengthDate,
   onGoToSettings,
 }) => {
   const { theme } = useTheme();
   const lp = useLayout();
   const tc = theme.colors;
+  const { width: rawWinWidth } = useWindowDimensions();
+  const chartWidth = Math.max(220, Math.min(rawWinWidth > 60 ? rawWinWidth : 390, 430) - 58);
+
+  const [section, setSection] = useState<StatSection>('overview');
   const [period, setPeriod] = useState<PeriodDays>(7);
   const [metric, setMetric] = useState<MetricTab>('calories');
+  const [evidenceDate, setEvidenceDate] = useState<string | null>(null);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
+
+  const handleSwitchSection = (next: StatSection) => {
+    if (next === section) return;
+    setSection(next);
+  };
 
   const todayKey = formatDateKey(new Date());
   const todayStepsValue = stepsMap[todayKey] ?? 0;
@@ -279,12 +311,47 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   const barGap = period <= 7 ? 8 : period <= 14 ? 4 : 2;
   const barW = Math.max(
     4,
-    (CHART_WIDTH - barGap * (dayStats.length - 1)) / Math.max(1, dayStats.length)
+    (chartWidth - barGap * (dayStats.length - 1)) / Math.max(1, dayStats.length)
   );
   const refY =
     refLineValue > 0
       ? CHART_HEIGHT - 22 - (refLineValue / maxChartVal) * (CHART_HEIGHT - 34)
       : null;
+
+  const muscleReport = useMemo(
+    () =>
+      computeMuscleRecovery({
+        strengthSessions,
+        catalog,
+        workouts: entries.filter((e) => e.type === 'workout'),
+        todayKey,
+      }),
+    [strengthSessions, catalog, entries, todayKey]
+  );
+
+  const shieldReport = useMemo(
+    () =>
+      computeWeeklyCalorieShield({
+        entries,
+        settings,
+        todayKey,
+      }),
+    [entries, settings, todayKey]
+  );
+
+  const correlationReport = useMemo(
+    () =>
+      discoverPersonalCorrelations({
+        entries,
+        diaries,
+        strengthSessions,
+        stepsMap,
+        weightsMap,
+        settings,
+        todayKey,
+      }),
+    [entries, diaries, strengthSessions, stepsMap, weightsMap, settings, todayKey]
+  );
 
   const handleSaveManualSteps = () => {
     const val = Math.max(0, Math.round(Number(stepsInput) || 0));
@@ -352,6 +419,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         };
 
   return (
+    <View style={styles.root}>
     <ScrollView
       style={styles.root}
       contentContainerStyle={styles.content}
@@ -360,34 +428,63 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
       <LayoutPaperShell>
       {/* Architecture-aware Header */}
       <LayoutScreenHeader
-        eyebrow={lp.id === 'kinfolk' ? 'Tổng quan tiến độ' : 'TELEMETRY // ANALYTICS v2'}
+        eyebrow={lp.id === 'kinfolk' ? 'Tổng quan tiến độ' : 'TELEMETRY // ANALYTICS v3.2'}
         title="Tiến độ"
         accentColor={lp.accent2}
         right={
-          <SlidingSegmented
-            options={[
-              { key: 7, label: '7D' },
-              { key: 14, label: '14D' },
-              { key: 30, label: '30D' },
-            ]}
-            value={period}
-            onChange={(next) => {
-              animateLayout();
-              setPeriod(next as PeriodDays);
-            }}
-            trackBg={lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.surfaceAlt}
-            trackBorder={lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border}
-            pillBg={lp.id === 'metro' ? '#FFFFFF' : lp.accent2}
-            activeColor={lp.id === 'metro' ? '#0030B4' : lp.onAccent2}
-            inactiveColor={lp.id === 'metro' ? '#FFFFFF' : lp.ink}
-            fontFamily={lp.monoFont}
-            fontSize={10.5}
-            height={32}
-            minOptionWidth={38}
-            radius={lp.chipRadius}
-          />
+          section === 'overview' ? (
+            <SlidingSegmented
+              options={[
+                { key: 7, label: '7D' },
+                { key: 14, label: '14D' },
+                { key: 30, label: '30D' },
+              ]}
+              value={period}
+              onChange={(next) => {
+                animateLayout();
+                setPeriod(next as PeriodDays);
+              }}
+              trackBg={lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.surfaceAlt}
+              trackBorder={lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border}
+              pillBg={lp.id === 'metro' ? '#FFFFFF' : lp.accent2}
+              activeColor={lp.id === 'metro' ? '#0030B4' : lp.onAccent2}
+              inactiveColor={lp.id === 'metro' ? '#FFFFFF' : lp.ink}
+              fontFamily={lp.monoFont}
+              fontSize={10.5}
+              height={32}
+              minOptionWidth={38}
+              radius={lp.chipRadius}
+            />
+          ) : undefined
         }
       />
+
+      {/* Phase 2 Anti-Clutter 3-Tab STAT Hub */}
+      <SlidingSegmented
+        options={[
+          { key: 'overview', label: 'Tổng quan' },
+          { key: 'body', label: 'Cơ thể & Tuần' },
+          { key: 'discover', label: 'Khám phá' },
+        ]}
+        value={section}
+        onChange={(v) => handleSwitchSection(v as StatSection)}
+        trackBg={lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.surfaceAlt}
+        trackBorder={lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border}
+        pillBg={lp.id === 'metro' ? '#FFFFFF' : lp.accent}
+        activeColor={lp.id === 'metro' ? '#0030B4' : lp.onAccent}
+        inactiveColor={lp.id === 'metro' ? '#FFFFFF' : lp.ink}
+        fontFamily={lp.monoFont}
+        fontSize={10.5}
+        height={38}
+        radius={lp.chipRadius}
+      />
+
+      <DirectionalSlideView
+        activeIndex={STAT_SECTIONS.indexOf(section)}
+        style={{ gap: 14 }}
+      >
+      {section === 'overview' && (
+        <>
 
       {/* Discipline / Kỷ luật Panel */}
       <View
@@ -485,12 +582,12 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         </View>
 
         <View style={{ alignItems: 'center', marginTop: 4 }}>
-          <Svg width={CHART_WIDTH} height={CHART_HEIGHT}>
+          <Svg width={chartWidth} height={CHART_HEIGHT}>
             {refY !== null && refY > 6 && (
               <Line
                 x1={0}
                 y1={refY}
-                x2={CHART_WIDTH}
+                x2={chartWidth}
                 y2={refY}
                 stroke={tc.inkSecondary}
                 strokeWidth={1}
@@ -721,14 +818,14 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
           const wChartH = 100;
           const toX = (i: number) =>
             weightSeries.length === 1
-              ? CHART_WIDTH / 2
-              : (i / (weightSeries.length - 1)) * (CHART_WIDTH - 20) + 10;
+              ? chartWidth / 2
+              : (i / (weightSeries.length - 1)) * (chartWidth - 20) + 10;
           const toY = (v: number) =>
             wChartH - 18 - ((v - minW) / span) * (wChartH - 28);
           const avgPoints = weightSeries.map((w, i) => `${toX(i)},${toY(w.avg7)}`).join(' ');
           return (
             <View style={{ alignItems: 'center' }}>
-              <Svg width={CHART_WIDTH} height={wChartH}>
+              <Svg width={chartWidth} height={wChartH}>
                 <Polyline
                   points={avgPoints}
                   fill="none"
@@ -904,8 +1001,295 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
           </View>
         )}
       </View>
+      </>
+      )}
+
+      {section === 'body' && (
+        <>
+          <MuscleMapCard report={muscleReport} cardStyle={cardStyle} />
+
+          {/* Weekly Calorie Bank — Cheat Day Shield */}
+          <View style={[styles.card, cardStyle]}>
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.muted, letterSpacing: 0.8 }}>
+                  WEEKLY CALORIE BANK // 7D
+                </Text>
+                <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
+                  Ngân sách Calo tuần (Cheat Day Shield)
+                </Text>
+              </View>
+              <TapeLabel
+                text={
+                  shieldReport.netDeltaKcal === 0
+                    ? 'CÂN BẰNG'
+                    : `${shieldReport.netDeltaKcal > 0 ? '+' : ''}${shieldReport.netDeltaKcal} KCAL`
+                }
+                bg={
+                  shieldReport.status === 'cushioning'
+                    ? '#F59E0B'
+                    : shieldReport.status === 'refuel'
+                      ? '#22C55E'
+                      : lp.accent2
+                }
+                color={shieldReport.status === 'balanced' ? lp.onAccent2 : '#111111'}
+                style={{ borderRadius: lp.chipRadius }}
+              />
+            </View>
+
+            <View
+              style={{
+                backgroundColor: lp.oledBg,
+                borderRadius: lp.innerRadius,
+                padding: 13,
+                gap: 6,
+              }}
+            >
+              <View style={styles.rowBetween}>
+                <View>
+                  <Text style={{ fontFamily: MONO, fontSize: 8.5, color: '#8E8C84' }}>
+                    MỤC TIÊU GỐC HÔM NAY
+                  </Text>
+                  <Text style={{ fontFamily: DISPLAY, fontSize: 20, color: '#F7F6F0' }}>
+                    {shieldReport.baseTodayTarget.toLocaleString('vi-VN')} kcal
+                  </Text>
+                </View>
+                <Ionicons name="arrow-forward" size={16} color="#D4FF00" />
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ fontFamily: MONO, fontSize: 8.5, color: '#D4FF00' }}>
+                    MỤC TIÊU SAU SAN NHẸ
+                  </Text>
+                  <Text style={{ fontFamily: DISPLAY, fontSize: 20, color: '#D4FF00' }}>
+                    {shieldReport.shieldTodayTarget.toLocaleString('vi-VN')} kcal
+                  </Text>
+                </View>
+              </View>
+              <Text style={{ fontFamily: lp.bodyFont, fontSize: 11.5, color: '#D6D4CC' }}>
+                {shieldReport.detail}
+              </Text>
+            </View>
+
+            {/* 7-day miniature balance bars */}
+            <View style={{ gap: 6 }}>
+              {shieldReport.dayBreakdown.map((d) => {
+                const ratio = d.logged ? d.consumed / Math.max(1, d.target) : 0;
+                const over = ratio > 1.12;
+                return (
+                  <View key={d.date} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={{ fontFamily: lp.monoFont, fontSize: 10, width: 42, color: lp.muted }}>
+                      {d.date === todayKey ? 'NAY' : d.date.slice(5)}
+                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <AnimatedBar
+                        ratio={Math.min(1.25, ratio) / 1.25}
+                        color={!d.logged ? lp.surfaceAlt : over ? '#F59E0B' : lp.accent3}
+                        trackColor={lp.surfaceAlt}
+                        height={7}
+                      />
+                    </View>
+                    <Text
+                      style={{
+                        fontFamily: lp.monoFont,
+                        fontSize: 9.5,
+                        width: 86,
+                        textAlign: 'right',
+                        color: d.logged ? lp.ink : lp.tertiary,
+                      }}
+                    >
+                      {d.logged ? `${d.consumed}/${d.target}` : 'Chưa ghi'}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+
+            {onSaveSettings && (
+              <View style={[styles.rowBetween, { paddingTop: 4 }]}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ fontFamily: lp.boldFont, fontSize: 12.5, color: lp.ink }}>
+                    Tự động bật lá chắn Cheat Day Shield
+                  </Text>
+                  <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
+                    Luôn giới hạn mức san êm ±80–150 kcal/ngày, không bao giờ ép dưới ngưỡng an toàn
+                  </Text>
+                </View>
+                <Switch
+                  value={Boolean(settings.calorieShieldEnabled)}
+                  onValueChange={(next) => {
+                    Haptics.selectionAsync();
+                    playSound('switch', lp.id);
+                    onSaveSettings({ ...settings, calorieShieldEnabled: next });
+                  }}
+                  trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
+                />
+              </View>
+            )}
+          </View>
+        </>
+      )}
+
+      {section === 'discover' && (
+        <>
+          <View style={[styles.card, cardStyle]}>
+            <View style={styles.rowBetween}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.muted, letterSpacing: 0.8 }}>
+                  ON-DEVICE CORRELATION ENGINE
+                </Text>
+                <Text style={[styles.cardTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
+                  Quy luật cơ thể của riêng bạn
+                </Text>
+              </View>
+              <TapeLabel
+                text={`${correlationReport.totalTrackedDays} NGÀY`}
+                bg={lp.accent2}
+                color={lp.onAccent2}
+                style={{ borderRadius: lp.chipRadius }}
+              />
+            </View>
+            <Text style={{ fontFamily: lp.bodyFont, fontSize: 12, color: lp.muted }}>
+              Phân tích 100% cục bộ trên máy từ dữ liệu thật 60 ngày gần nhất — chỉ mở khóa các quy luật đủ mẫu kiểm chứng (n ≥ 5) và cho phép chạm vào ngày dẫn chứng để đối chiếu.
+            </Text>
+          </View>
+
+          {correlationReport.insights.length > 0 ? (
+            correlationReport.insights.map((ins, idx) => (
+              <View key={ins.id} style={[styles.card, cardStyle]}>
+                <View style={styles.rowBetween}>
+                  <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.accent3 }}>
+                    #{idx + 1} · {ins.badge} (n={ins.sampleCount})
+                  </Text>
+                  <TapeLabel
+                    text={ins.deltaBadge}
+                    bg={lp.oledBg}
+                    color="#D4FF00"
+                    style={{ borderRadius: lp.chipRadius }}
+                  />
+                </View>
+
+                <Text style={{ fontFamily: lp.boldFont, fontSize: 14, color: lp.ink, lineHeight: 20 }}>
+                  {ins.title}
+                </Text>
+                <Text style={{ fontFamily: lp.bodyFont, fontSize: 12, color: lp.muted, lineHeight: 18 }}>
+                  {ins.explanation}
+                </Text>
+
+                {ins.evidenceDates.length > 0 && (
+                  <View style={{ gap: 6, marginTop: 2 }}>
+                    <Text style={{ fontFamily: lp.monoFont, fontSize: 9, color: lp.tertiary }}>
+                      NGÀY DẪN CHỨNG (CHẠM ĐỂ MỞ HỒ SƠ NGÀY):
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {ins.evidenceDates.map((dKey) => (
+                        <Pressable
+                          key={`${ins.id}-${dKey}`}
+                          onPress={() => {
+                            Haptics.selectionAsync();
+                            playSound('tap', lp.id);
+                            setEvidenceDate(dKey);
+                            setEvidenceOpen(true);
+                          }}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: lp.chipRadius,
+                            borderWidth: 1,
+                            borderColor: lp.border,
+                            backgroundColor: lp.surfaceAlt,
+                          }}
+                        >
+                          <Ionicons name="calendar-outline" size={12} color={lp.accent} />
+                          <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.ink }}>
+                            {dKey.slice(5)}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                )}
+              </View>
+            ))
+          ) : (
+            <View style={[styles.card, cardStyle]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Ionicons name="flask-outline" size={18} color={lp.accent} />
+                <Text style={{ fontFamily: lp.boldFont, fontSize: 14, color: lp.ink }}>
+                  Đang tích lũy đủ 5 mẫu để chống nhiễu thống kê
+                </Text>
+              </View>
+              <Text style={{ fontFamily: lp.bodyFont, fontSize: 12, color: lp.muted, lineHeight: 18 }}>
+                Vault không đoán mò khi dữ liệu còn ít. Khi từng nhóm bên dưới chạm mốc 5/5 ngày, top 3 quy luật mạnh nhất của cơ thể bạn sẽ tự động xuất hiện tại đây:
+              </Text>
+            </View>
+          )}
+
+          {/* Sample Maturity Progress Card */}
+          <View style={[styles.card, cardStyle]}>
+            <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.muted }}>
+              TIẾN ĐỘ MẪU KIỂM CHỨNG (MỞ KHÓA Ở 5/5)
+            </Text>
+            <View style={{ gap: 9 }}>
+              {correlationReport.trackers.map((trk) => {
+                const unlocked = trk.currentSamples >= trk.requiredSamples;
+                return (
+                  <View key={trk.id} style={{ gap: 4 }}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ fontFamily: lp.bodyFont, fontSize: 12, color: lp.ink }}>
+                        {trk.label}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: lp.monoFont,
+                          fontSize: 10,
+                          color: unlocked ? '#16A34A' : lp.muted,
+                        }}
+                      >
+                        {trk.currentSamples}/{trk.requiredSamples} {unlocked ? '✓' : ''}
+                      </Text>
+                    </View>
+                    <AnimatedBar
+                      ratio={trk.currentSamples / trk.requiredSamples}
+                      color={unlocked ? '#22C55E' : lp.accent3}
+                      trackColor={lp.surfaceAlt}
+                      height={7}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        </>
+      )}
+      </DirectionalSlideView>
       </LayoutPaperShell>
     </ScrollView>
+
+    <DayOverviewModal
+      visible={evidenceOpen}
+      dateKey={evidenceDate}
+      diary={diaries.find((d) => d.date === evidenceDate)}
+      entries={entries.filter((e) => e.date === evidenceDate)}
+      strengthSession={strengthSessions.find((s) => s.date === evidenceDate)}
+      catalog={catalog}
+      settings={settings}
+      onClose={() => setEvidenceOpen(false)}
+      onEditDiary={(dKey) => {
+        setEvidenceOpen(false);
+        onJumpToDiaryDate?.(dKey);
+      }}
+      onOpenStrength={(dKey) => {
+        setEvidenceOpen(false);
+        onJumpToStrengthDate?.(dKey);
+      }}
+      onEditEntry={(entry) => {
+        setEvidenceOpen(false);
+        onEditEntry?.(entry);
+      }}
+    />
+    </View>
   );
 };
 
@@ -963,6 +1347,7 @@ const styles = StyleSheet.create({
   stepsControls: { flexDirection: 'row', gap: 7 },
   stepsInput: {
     flex: 1,
+    minWidth: 0,
     borderWidth: 1.2,
     borderRadius: 6,
     paddingHorizontal: 11,
