@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -19,7 +20,7 @@ import type {
   ExerciseDef,
   WeeklyWorkoutPlan,
 } from '../types';
-import { askWorkoutCoachWithAI } from '../lib/aiService';
+import { askWorkoutCoachWithAI, getActiveAIProfile } from '../lib/aiService';
 import { playSound } from '../lib/soundEngine';
 import { useLayout } from '../lib/layoutContext';
 import { DISPLAY, MONO, SANS, SANS_BOLD } from '../theme';
@@ -28,6 +29,7 @@ interface CoachMsg {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  modelUsed?: string;
   suggestedPlan?: WeeklyWorkoutPlan;
   suggestedExerciseIds?: string[];
   appliedPlan?: boolean;
@@ -47,6 +49,7 @@ interface WorkoutCoachModalProps {
 }
 
 const STARTER_PROMPTS = [
+  'Lên lịch 4 buổi chạy (Long Run + Norwegian 4x4) + 4 buổi tạ',
   'Lên lịch 4 buổi tạ + 2 buổi bơi 1000m, thứ 5 nghỉ',
   'Nhóm cơ nào đang hồi tốt để tập hôm nay?',
   'Đau nhẹ vai thì thay bài đẩy ngực bằng bài nào?',
@@ -67,6 +70,8 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
   const lp = useLayout();
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const chatScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [messages, setMessages] = useState<CoachMsg[]>([
     {
       id: 'welcome-coach',
@@ -75,6 +80,36 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
         'Chào bạn! Mình là Trợ lý Huấn Luyện AI tích hợp ngay trong Nhật ký Tập Luyện. Mình có thể lên lịch tuần áp dụng 1 chạm, đổi bài theo độ mỏi cơ, và tự ghi nhớ thói quen tập của bạn qua từng tuần.',
     },
   ]);
+
+  const scrollToLatest = (delay = 90) => {
+    setTimeout(() => {
+      chatScrollRef.current?.scrollToEnd({ animated: true });
+    }, delay);
+  };
+
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardOpen(false);
+      return;
+    }
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKeyboardOpen(true);
+      scrollToLatest(110);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardOpen(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
+
+  useEffect(() => {
+    if (visible) scrollToLatest(80);
+  }, [messages.length, busy, visible]);
 
   const catMap = useMemo(
     () => new Map(catalog.map((c) => [c.id, c])),
@@ -114,6 +149,7 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
           id: `a-${Date.now()}`,
           role: 'assistant',
           content: res.reply,
+          modelUsed: res.modelUsed,
           suggestedPlan: res.suggestedPlan,
           suggestedExerciseIds: res.suggestedExerciseIds,
         },
@@ -156,17 +192,18 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
             { backgroundColor: lp.modalBg },
             Platform.OS === 'web' && { width: '100%', maxWidth: 430 },
           ]}
-          edges={['top', 'bottom']}
+          edges={keyboardOpen ? ['top'] : ['top', 'bottom']}
         >
           <KeyboardAvoidingView
             style={{ flex: 1 }}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 62 : 0}
           >
             {/* Header */}
             <View style={[styles.header, { borderBottomColor: lp.border }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.eyebrow, { fontFamily: lp.monoFont, color: lp.accent }]}>
-                  ADAPTIVE AI ARCHITECT · SELF-LEARNING
+                  AI ENGINE v2 · {getActiveAIProfile().toUpperCase()} · SELF-LEARNING
                 </Text>
                 <Text style={[styles.title, { fontFamily: lp.cardTitleFont, color: lp.ink }]}>
                   Trợ lý Huấn Luyện & Lịch Tập
@@ -223,9 +260,12 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
 
             {/* Chat Feed */}
             <ScrollView
+              ref={chatScrollRef}
               style={{ flex: 1 }}
               contentContainerStyle={{ padding: 14, gap: 11, paddingBottom: 24 }}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              onContentSizeChange={() => scrollToLatest(40)}
             >
               {messages.map((m) => {
                 const isUser = m.role === 'user';
@@ -257,6 +297,19 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
                     >
                       {m.content}
                     </Text>
+
+                    {!isUser && m.modelUsed ? (
+                      <Text
+                        style={{
+                          fontFamily: lp.monoFont,
+                          fontSize: 9,
+                          color: lp.tertiary,
+                          marginTop: 6,
+                        }}
+                      >
+                        ✦ {m.modelUsed}
+                      </Text>
+                    ) : null}
 
                     {/* 1-Tap Apply Suggested Weekly Plan */}
                     {m.suggestedPlan && (
@@ -336,19 +389,31 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 4 }}>
                   <ActivityIndicator size="small" color={lp.accent} />
                   <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.muted }}>
-                    Đang phân tích giáo án & trí nhớ tập luyện...
+                    AI Engine v2 đang thiết kế giáo án & phân tích lịch tập...
                   </Text>
                 </View>
               )}
             </ScrollView>
 
             {/* Input Bar */}
-            <View style={[styles.inputBar, { borderTopColor: lp.border, backgroundColor: lp.modalBg }]}>
+            <View
+              style={[
+                styles.inputBar,
+                {
+                  borderTopColor: lp.border,
+                  backgroundColor: lp.modalBg,
+                  paddingBottom: keyboardOpen ? 8 : 10,
+                },
+              ]}
+            >
               <TextInput
                 value={input}
                 onChangeText={setInput}
+                onFocus={() => scrollToLatest(120)}
                 placeholder="Hỏi lịch tập, đổi bài, nâng mức tạ hoặc bơi..."
                 placeholderTextColor={lp.tertiary}
+                multiline
+                blurOnSubmit={false}
                 style={[
                   styles.input,
                   {
@@ -435,7 +500,7 @@ const styles = StyleSheet.create({
   },
   inputBar: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -444,6 +509,8 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     minWidth: 0,
+    minHeight: 40,
+    maxHeight: 104,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 9,

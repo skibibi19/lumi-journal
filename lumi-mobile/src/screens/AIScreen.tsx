@@ -1,7 +1,8 @@
-import React, { useRef, useState, type ComponentRef } from 'react';
+import React, { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -60,7 +61,22 @@ export const AIScreen: React.FC<AIScreenProps> = ({
   const [mode, setMode] = useState<'standard' | 'thinking' | 'research'>('thinking');
   const [includeContext, setIncludeContext] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  useEffect(() => {
+    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEv, () => {
+      setKeyboardOpen(true);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+    });
+    const s2 = Keyboard.addListener(hideEv, () => setKeyboardOpen(false));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
 
   const hasLiveKey = Boolean(settings.geminiApiKey?.trim());
 
@@ -95,6 +111,7 @@ export const AIScreen: React.FC<AIScreenProps> = ({
         role: 'assistant',
         content: res.text,
         mode,
+        modelUsed: res.modelUsed,
         sources: res.sources,
         createdAt: new Date().toISOString(),
       });
@@ -117,10 +134,10 @@ export const AIScreen: React.FC<AIScreenProps> = ({
   return (
     <KeyboardAvoidingView
       style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 48 : 0}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 76 : 0}
     >
-      <View style={styles.inner}>
+      <View style={[styles.inner, keyboardOpen && { paddingBottom: 10 }]}>
         {/* Architecture-aware Header */}
         <LayoutScreenHeader
           eyebrow={lp.id === 'kinfolk' ? 'Trợ lý cá nhân' : 'ORACLE // TERMINAL v2'}
@@ -240,7 +257,14 @@ export const AIScreen: React.FC<AIScreenProps> = ({
                   {isUser ? (
                     <Text style={[styles.userText, { fontFamily: lp.bodyFont, color: lp.onAccent }]}>{msg.content}</Text>
                   ) : (
-                    <RichText text={msg.content} color={lp.ink} />
+                    <>
+                      <RichText text={msg.content} color={lp.ink} />
+                      {msg.modelUsed ? (
+                        <Text style={{ fontFamily: lp.monoFont, fontSize: 9, color: lp.tertiary, marginTop: 6 }}>
+                          ✦ {msg.modelUsed}
+                        </Text>
+                      ) : null}
+                    </>
                   )}
 
                   {msg.sources && msg.sources.length > 0 && (
@@ -306,9 +330,10 @@ export const AIScreen: React.FC<AIScreenProps> = ({
           <TextInput
             value={input}
             onChangeText={setInput}
+            onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120)}
             placeholder="> Hỏi Vault bất cứ điều gì..."
             placeholderTextColor="#8E8C84"
-            style={[styles.composerInput, { fontFamily: lp.bodyFont }]}
+            style={[styles.composerInput, { fontFamily: lp.bodyFont, minWidth: 0 }]}
             returnKeyType="send"
             onSubmitEditing={() => sendPrompt(input)}
           />

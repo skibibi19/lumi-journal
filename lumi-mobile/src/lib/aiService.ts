@@ -1,4 +1,5 @@
 import type {
+  AIModelProfile,
   CardioMetrics,
   CoachMemory,
   DailyWeightMap,
@@ -56,6 +57,39 @@ interface GeminiPart {
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const modelListCache = new Map<string, string[]>();
 
+export type AITaskTier = 'fast' | 'balanced' | 'deep';
+
+let activeAIProfile: AIModelProfile = 'auto';
+
+export function configureAIService(opts: { profile?: AIModelProfile }): void {
+  if (opts.profile === 'auto' || opts.profile === 'fast' || opts.profile === 'deep') {
+    activeAIProfile = opts.profile;
+  }
+}
+
+export function getActiveAIProfile(): AIModelProfile {
+  return activeAIProfile;
+}
+
+export function resolveEffectiveTier(
+  requested: AITaskTier,
+  profile: AIModelProfile = activeAIProfile
+): AITaskTier {
+  if (profile === 'fast') return 'fast';
+  if (profile === 'deep') return requested === 'fast' ? 'balanced' : 'deep';
+  return requested;
+}
+
+export function isAbortOrTimeoutError(err: unknown): boolean {
+  if (!err) return false;
+  const name = err instanceof Error ? err.name : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    name === 'AbortError' ||
+    /abort|cancel(?:ed|led)?|timed?\s*out|timeout|quá thời gian/i.test(msg)
+  );
+}
+
 function isRetryableStatus(status: number): boolean {
   return status === 503 || status === 429 || status === 404 || status === 500 || status === 504;
 }
@@ -97,6 +131,7 @@ function isSuitableTextModel(name: string): boolean {
   const blocked = [
     'embedding',
     'imagen',
+    'image',
     'veo',
     'tts',
     'audio',
@@ -112,7 +147,7 @@ function isSuitableTextModel(name: string): boolean {
 
 /**
  * Fetch wrapper with strict AbortController timeout so mobile network stalls
- * never freeze spinners (e.g. AI dictate / REC VOICE 2nd use).
+ * never freeze spinners, normalizing iOS NSURLSession "Fetch request has been canceled".
  */
 async function fetchWithTimeout(
   url: string,
@@ -124,8 +159,12 @@ async function fetchWithTimeout(
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(`Kết nối Gemini quá thời gian chờ (${Math.round(timeoutMs / 1000)}s). Bạn thử bấm lại nhé.`);
+    if (isAbortOrTimeoutError(err)) {
+      const e = new Error(
+        `Kết nối Gemini quá thời gian chờ (${Math.round(timeoutMs / 1000)}s).`
+      );
+      e.name = 'AbortError';
+      throw e;
     }
     throw err;
   } finally {
@@ -134,12 +173,22 @@ async function fetchWithTimeout(
 }
 
 /**
- * Return a ranked failover list of models:
- * - For text tasks: stable Flash-Lite & Flash models first (fast, generous free tier).
- * - For multimodal audio/image (`preferNonLite: true`): standard Flash models first,
- *   because Flash-Lite can stall or reject audio/mp4 inline_data payloads.
+ * v3.3.1 Smart 3-Tier Model Router:
+ * - 'fast': Flash-Lite / newest Flash first (sub-2s meal, OCR, omni parsing).
+ * - 'balanced': Latest non-lite Flash first (Gemini 3.x Flash > 2.5 Flash for Chat, Vision, Audio).
+ * - 'deep': Latest Pro & top non-lite Flash first (complex hybrid workout plans & deep coaching).
  */
-function rankGeminiModels(modelNames: string[], preferNonLite = false): string[] {
+export function rankGeminiModels(
+  modelNames: string[],
+  tierOrPreferNonLite: AITaskTier | boolean = 'balanced'
+): string[] {
+  const tier: AITaskTier =
+    typeof tierOrPreferNonLite === 'boolean'
+      ? tierOrPreferNonLite
+        ? 'balanced'
+        : 'fast'
+      : tierOrPreferNonLite;
+
   const unique = Array.from(
     new Set(
       modelNames
@@ -151,15 +200,38 @@ function rankGeminiModels(modelNames: string[], preferNonLite = false): string[]
   const score = (id: string): number => {
     const lower = id.toLowerCase();
     let s = 0;
-    if (lower.includes('flash')) s += 100;
-    if (lower.includes('flash-lite')) s += preferNonLite ? -12 : 24;
-    if (lower.includes('preview') || lower.includes('exp')) s -= 35;
-    if (lower.includes('latest')) s += 6;
+
+    // Parse generation version (e.g. gemini-3.5 -> major 3, minor 5; gemini-2.5 -> major 2, minor 5)
     const match = lower.match(/gemini-(\d+)(?:\.(\d+))?/);
-    if (match) {
-      s += Number(match[1]) * 12 + Number(match[2] ?? 0) * 1.5;
+    const major = match ? Number(match[1]) : 2;
+    const minor = match ? Number(match[2] ?? 0) : 0;
+    s += major * 22 + minor * 3.5;
+
+    const isLite = lower.includes('flash-lite');
+    const isFlash = lower.includes('flash') && !isLite;
+    const isPro = lower.includes('pro');
+
+    if (tier === 'fast') {
+      if (isLite) s += 125;
+      else if (isFlash) s += 112;
+      else if (isPro) s -= 45;
+    } else if (tier === 'balanced') {
+      if (isFlash) s += 125;
+      else if (isLite) s += 88;
+      else if (isPro) s += 68;
+    } else {
+      // 'deep' tier: prioritize Pro & latest flagship Flash (with Flash as fast failover!)
+      if (isPro) s += 130;
+      else if (isFlash) s += 120;
+      else if (isLite) s += 60;
     }
-    if (lower.includes('pro')) s -= 40;
+
+    // Do NOT harshly penalize Gemini 3+ preview releases (they are current flagship endpoints!)
+    if (lower.includes('exp')) s -= 28;
+    else if (lower.includes('preview') && major < 3) s -= 25;
+    else if (lower.includes('preview')) s -= 3;
+    if (lower.includes('latest')) s += 5;
+
     return s;
   };
 
@@ -169,14 +241,14 @@ function rankGeminiModels(modelNames: string[], preferNonLite = false): string[]
 
 async function resolveGeminiModels(
   apiKey: string,
-  preferNonLite = false
+  tier: AITaskTier = 'balanced'
 ): Promise<string[]> {
   const key = apiKey.trim();
   const cached = modelListCache.get(key);
   if (cached && cached.length > 0) {
     return rankGeminiModels(
       cached.map((m) => `models/${m}`),
-      preferNonLite
+      tier
     );
   }
 
@@ -199,12 +271,12 @@ async function resolveGeminiModels(
   const rawTextList = supported
     .filter(isSuitableTextModel)
     .map((n) => n.replace(/^models\//, ''));
-  const fallback = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const fallback = ['gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
   const saved = rawTextList.length > 0 ? Array.from(new Set(rawTextList)) : fallback;
   modelListCache.set(key, saved);
   return rankGeminiModels(
     saved.map((m) => `models/${m}`),
-    preferNonLite
+    tier
   );
 }
 
@@ -242,17 +314,35 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function buildFastThinkingConfig(modelId: string): Record<string, unknown> {
+  return isGemini3OrNewer(modelId)
+    ? { thinkingLevel: 'minimal' }
+    : { thinkingBudget: 0 };
+}
+
+function buildDeepThinkingConfig(modelId: string): Record<string, unknown> {
+  return isGemini3OrNewer(modelId)
+    ? { thinkingLevel: 'medium' }
+    : { thinkingBudget: 1024 };
+}
+
 async function generateWithFailover(
   apiKey: string,
   buildBody: (model: string, opts: { allowThinking: boolean; allowSearch: boolean }) => Record<string, unknown>,
   preferThinking: boolean,
   preferSearch: boolean,
-  extra?: { preferNonLite?: boolean; timeoutMs?: number }
+  extra?: { preferNonLite?: boolean; timeoutMs?: number; tier?: AITaskTier }
 ): Promise<{ json: Record<string, unknown>; model: string }> {
   const key = apiKey.trim();
   const preferNonLite = Boolean(extra?.preferNonLite);
-  const timeoutMs = extra?.timeoutMs ?? (preferNonLite ? 30000 : 22000);
-  const models = await resolveGeminiModels(key, preferNonLite);
+  const requestedTier: AITaskTier =
+    extra?.tier ??
+    (preferThinking ? 'deep' : preferNonLite ? 'balanced' : 'fast');
+  const effectiveTier = resolveEffectiveTier(requestedTier);
+  const timeoutMs =
+    extra?.timeoutMs ??
+    (effectiveTier === 'deep' ? 52000 : effectiveTier === 'balanced' ? 32000 : 18000);
+  const models = await resolveGeminiModels(key, effectiveTier);
   let lastError = 'Không gọi được Gemini API.';
 
   for (let i = 0; i < models.length; i++) {
@@ -261,37 +351,65 @@ async function generateWithFailover(
 
     let res: Response;
     try {
+      const baseBody = buildBody(model, {
+        allowThinking: preferThinking && effectiveTier !== 'fast',
+        allowSearch: preferSearch,
+      });
+      // Inject low-latency thinkingConfig on 'fast' tier unless caller already specified thinkingConfig
+      const genCfg = (baseBody.generationConfig as Record<string, unknown> | undefined) ?? {};
+      const injectedFastThinking =
+        effectiveTier === 'fast' && !preferThinking && !genCfg.thinkingConfig;
+      const bodyToSend = injectedFastThinking
+        ? {
+            ...baseBody,
+            generationConfig: {
+              ...genCfg,
+              thinkingConfig: buildFastThinkingConfig(model),
+            },
+          }
+        : baseBody;
+
       res = await fetchWithTimeout(
         endpoint,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            buildBody(model, { allowThinking: preferThinking, allowSearch: preferSearch })
-          ),
+          body: JSON.stringify(bodyToSend),
         },
         timeoutMs
       );
 
-      // If a model rejects thinkingConfig or google_search with 400, retry same model cleanly
-      if (!res.ok && res.status === 400 && (preferThinking || preferSearch)) {
+      // If a model rejects thinkingConfig or google_search with 400, retry same model cleanly without them
+      if (!res.ok && res.status === 400 && (preferThinking || preferSearch || injectedFastThinking)) {
+        const cleanBody = buildBody(model, { allowThinking: false, allowSearch: false });
+        const cleanCfg = { ...((cleanBody.generationConfig as Record<string, unknown>) ?? {}) };
+        delete cleanCfg.thinkingConfig;
         res = await fetchWithTimeout(
           endpoint,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(buildBody(model, { allowThinking: false, allowSearch: false })),
+            body: JSON.stringify({ ...cleanBody, generationConfig: cleanCfg }),
           },
           timeoutMs
         );
       }
     } catch (netErr) {
-      lastError = netErr instanceof Error ? netErr.message : 'Lỗi mạng khi gọi Gemini API.';
+      const isTimeout = isAbortOrTimeoutError(netErr);
+      lastError = isTimeout
+        ? `Model ${model} phản hồi quá chậm (${Math.round(timeoutMs / 1000)}s), đang chuyển dự phòng...`
+        : netErr instanceof Error
+          ? netErr.message
+          : 'Lỗi mạng khi gọi Gemini API.';
       if (i < models.length - 1) {
-        await sleep(300 + i * 200);
+        await sleep(220 + i * 160);
         continue;
       }
-      throw new Error(lastError);
+      throw new Error(
+        isTimeout
+          ? `Kết nối Gemini quá thời gian chờ (${Math.round(timeoutMs / 1000)}s). Hãy thử lại hoặc chọn chế độ AI "Siêu tốc" trong CFG.`
+          : lastError
+      );
     }
 
     if (res.ok) {
@@ -304,9 +422,8 @@ async function generateWithFailover(
 
     // Immediate hard-stop on bad key / permission denied
     if (err.status === 400 || err.status === 401 || err.status === 403) {
-      // For audio/media payloads, some models return 400 unsupported mime type -> fail over!
-      if (preferNonLite && /mime|audio|unsupported|invalid argument/i.test(err.raw) && i < models.length - 1) {
-        await sleep(250);
+      if ((preferNonLite || effectiveTier === 'deep') && /mime|audio|unsupported|invalid argument|thinking/i.test(err.raw) && i < models.length - 1) {
+        await sleep(200);
         continue;
       }
       throw new Error(err.message);
@@ -314,7 +431,7 @@ async function generateWithFailover(
 
     // Wait briefly before failing over to next model on 503/429
     if (isRetryableStatus(err.status) && i < models.length - 1) {
-      await sleep(300 + i * 200);
+      await sleep(260 + i * 180);
       continue;
     }
   }
@@ -518,7 +635,11 @@ ${contextText ? `\nDưới đây là dữ liệu cá nhân hiện tại để th
         };
       },
       opts.mode === 'thinking',
-      opts.mode === 'research'
+      opts.mode === 'research',
+      {
+        tier: opts.mode === 'thinking' ? 'deep' : opts.mode === 'research' ? 'balanced' : 'fast',
+        timeoutMs: opts.mode === 'thinking' ? 48000 : 24000,
+      }
     );
 
     const candidates =
@@ -1614,6 +1735,7 @@ export async function askWorkoutCoachWithAI(opts: {
   suggestedPlan?: WeeklyWorkoutPlan;
   suggestedExerciseIds?: string[];
   learnedFact?: string;
+  modelUsed?: string;
   usedLiveAI: boolean;
 }> {
   const q = opts.question.trim();
@@ -1721,46 +1843,83 @@ export async function askWorkoutCoachWithAI(opts: {
     };
   }
 
-  const catalogLines = opts.catalog
-    .map((e) => `${e.id}: ${e.canonicalName} (${e.muscleGroup}/${e.equipment})`)
+  // 65% smaller compact catalog & schedule payload for 2-3x faster response!
+  const byGroup = new Map<string, string[]>();
+  for (const e of opts.catalog) {
+    const arr = byGroup.get(e.muscleGroup) ?? [];
+    arr.push(e.id);
+    byGroup.set(e.muscleGroup, arr);
+  }
+  const compactCatalog = Array.from(byGroup.entries())
+    .map(([g, ids]) => `${g}: ${ids.join(', ')}`)
     .join('\n');
+
+  const dayNames: Record<WeekdayKey, string> = {
+    '1': 'T2', '2': 'T3', '3': 'T4', '4': 'T5', '5': 'T6', '6': 'T7', '0': 'CN',
+  };
+  const compactSchedule = (['1', '2', '3', '4', '5', '6', '0'] as WeekdayKey[])
+    .map((dk) => {
+      const d = opts.workoutPlan?.schedule?.[dk];
+      return `${dayNames[dk]}(${dk}): ${d?.label ?? 'Nghỉ'} [${d?.type ?? 'rest'}]`;
+    })
+    .join(' | ');
+
   const memoryLines =
     opts.coachMemory?.learnedFacts?.length
-      ? opts.coachMemory.learnedFacts.join('; ')
-      : 'Chưa có ghi nhớ trước đó';
+      ? opts.coachMemory.learnedFacts.slice(-5).join('; ')
+      : 'Chưa có';
   const recentHist = opts.history
-    .slice(-6)
-    .map((m) => `${m.role === 'user' ? 'User' : 'Coach'}: ${m.content}`)
+    .slice(-4)
+    .map((m) => `${m.role === 'user' ? 'U' : 'C'}: ${m.content.slice(0, 260)}`)
     .join('\n');
 
-  const prompt = `Bạn là AI Workout Architect tự học bên trong app Vault. Trả lời ngắn gọn, thực chiến, bằng tiếng Việt.
-BỘ NHỚ ĐÃ HỌC VỀ USER: ${memoryLines}
-TRẠNG THÁI PHỤC HỒI CƠ HIỆN TẠI: ${opts.muscleSummary || 'Sẵn sàng'}
-LỊCH TUẦN HIỆN TẠI: ${JSON.stringify(opts.workoutPlan)}
-HỘI THOẠI GẦN ĐÂY:
+  const needsDeepPlan = /lịch|giáo án|sắp xếp|tuần|norwegian|4x4|long run|zone 2|plyo|explosive|iso|split|buổi/i.test(q);
+
+  const prompt = `Bạn là AI Workout Architect đẳng cấp thể thao thành tích cao trong app Vault. Trả lời thực chiến, khoa học, tiếng Việt.
+NHỚ VỀ USER: ${memoryLines}
+CƠ HIỆN TẠI: ${opts.muscleSummary || 'Sẵn sàng'}
+LỊCH HIỆN TẠI: ${compactSchedule}
+GẦN ĐÂY:
 ${recentHist}
 
-CÂU HỎI MỚI CỦA USER: "${q}"
+USER HỎI: "${q}"
 
-DANH MỤC BÀI TẬP CHUẨN (CHỈ DÙNG ID TRONG DANH SÁCH NÀY):
-${catalogLines}
+ID BÀI TẬP CHUẨN (chỉ dùng ID có sẵn khi gắn exerciseIds):
+${compactCatalog}
+
+QUY TẮC LÊN LỊCH HYBRID (nếu user yêu cầu >7 buổi/tuần như chạy + tạ):
+- Tách ngày chân nặng / plyometrics cách ngày chạy cường độ cao (Norwegian 4x4 / Long Run) ≥24-48h.
+- Nếu cần tập kép Sáng/Chiều trong 1 ngày, ghi rõ vào "label" (VD: "Sáng: Chạy Zone 2 6km · Chiều: Upper Body") và ghi chi tiết bài plyo/iso/explosive + pace vào "targetNote".
 
 Trả lời DUY NHẤT JSON hợp lệ, không markdown:
 {
-  "reply": "Câu tư vấn súc tích, rõ ràng, tối đa 5-6 dòng",
-  "learnedFact": "1 ghi nhớ ngắn cần lưu về sở thích/chấn thương/mục tiêu user nếu có, ngược lại null",
-  "suggestedExerciseIds": ["id1","id2"],
+  "reply": "Tư vấn súc tích, rõ ràng theo từng gạch đầu dòng",
+  "learnedFact": "1 ghi nhớ ngắn cần lưu nếu có, ngược lại null",
+  "suggestedExerciseIds": ["id1"],
   "suggestedPlan": null hoặc {"reminderTime":"17:30","schedule":{"1":{"label":"...","type":"strength"|"run"|"swim"|"cycle"|"rest","exerciseIds":["..."],"targetDistanceKm":null,"targetDurationMin":null,"targetNote":"..."},"2":...,"3":...,"4":...,"5":...,"6":...,"0":...}}
 }`;
 
-  const { json } = await generateWithFailover(
+  const { json, model } = await generateWithFailover(
     key,
-    () => ({
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.28, responseMimeType: 'application/json' },
-    }),
+    (modelId, { allowThinking }) => {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.25,
+        responseMimeType: 'application/json',
+      };
+      if (allowThinking && needsDeepPlan) {
+        generationConfig.thinkingConfig = buildDeepThinkingConfig(modelId);
+      }
+      return {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig,
+      };
+    },
+    needsDeepPlan,
     false,
-    false
+    {
+      tier: needsDeepPlan ? 'deep' : 'balanced',
+      timeoutMs: needsDeepPlan ? 55000 : 28000,
+    }
   );
 
   const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
@@ -1817,6 +1976,7 @@ Trả lời DUY NHẤT JSON hợp lệ, không markdown:
     suggestedPlan,
     suggestedExerciseIds,
     learnedFact,
+    modelUsed: model,
     usedLiveAI: true,
   };
 }

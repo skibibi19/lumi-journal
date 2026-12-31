@@ -130,6 +130,7 @@ export interface ChatMessage {
   content: string;
   createdAt: string;
   mode?: 'standard' | 'thinking' | 'research';
+  modelUsed?: string;
   sources?: Array<{ title: string; uri: string }>;
 }
 
@@ -264,6 +265,8 @@ export interface SavedMealCombo {
   createdAt: string;
 }
 
+export type AIModelProfile = 'auto' | 'fast' | 'deep';
+
 export interface UserSettings {
   name: string;
   dailyCalorieGoal: number;
@@ -296,6 +299,8 @@ export interface UserSettings {
   coachMemory?: CoachMemory;
   timeCapsules?: TimeCapsule[];
   lifeArcs?: LifeArc[];
+  /** v3.3.1: AI Engine v2 speed/intelligence router preference */
+  aiModelProfile?: AIModelProfile;
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';

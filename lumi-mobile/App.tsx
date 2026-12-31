@@ -58,6 +58,7 @@ import { formatDateKey } from './src/lib/dateUtils';
 import { COLORS, DISPLAY, MONO, ThemeContext, applyThemeToColors } from './src/theme';
 import { getThemePreset, type ThemeId } from './src/lib/themePresets';
 import { configureSoundEngine, playSound } from './src/lib/soundEngine';
+import { configureAIService } from './src/lib/aiService';
 import {
   computeSideloadStatus,
   syncStandingLocalReminders,
@@ -1196,6 +1197,9 @@ function LumiApp() {
       volume: settings.soundVolume ?? 0.72,
     });
   }, [activeLayout.id, settings.soundEnabled, settings.soundVolume]);
+  useEffect(() => {
+    configureAIService({ profile: settings.aiModelProfile ?? 'auto' });
+  }, [settings.aiModelProfile]);
   const todayPlan = useMemo(() => {
     const key = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
     return workoutPlan.schedule[key];

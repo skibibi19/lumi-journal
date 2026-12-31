@@ -14,8 +14,8 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import type { ActivityLevel, AnimeLayoutId, Biometrics, CustomHeroConfig, GoalType, LayoutMode, SexType, UserSettings } from '../types';
-import { testGeminiApiKey } from '../lib/aiService';
+import type { AIModelProfile, ActivityLevel, AnimeLayoutId, Biometrics, CustomHeroConfig, GoalType, LayoutMode, SexType, UserSettings } from '../types';
+import { configureAIService, testGeminiApiKey } from '../lib/aiService';
 import {
   ACTIVITY_META,
   DEFAULT_BIOMETRICS,
@@ -1735,12 +1735,49 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Ionicons name="key-outline" size={18} color={c.cobalt} />
           <Text style={[styles.cardTitle, { color: c.ink }]}>
-            Gemini AI Key (iOS Keychain)
+            Gemini AI Key & Engine v2
           </Text>
         </View>
         <Text style={[styles.desc, { color: c.inkSecondary }]}>
-          Key được mã hóa trong SecureStore / Keychain trên máy. Tự động chọn model Flash ổn định nhất và tự chuyển dự phòng khi quá tải.
+          Key được mã hóa trong SecureStore / Keychain trên máy. Tự động chọn model Gemini 3 / 2.5 mới nhất theo độ khó câu hỏi và tự chuyển dự phòng khi quá tải.
         </Text>
+
+        {/* AI Engine v2 Speed / Quality Profile Switcher */}
+        <View style={{ gap: 6, marginTop: 2 }}>
+          <Text style={[styles.macroLabel, { color: c.inkSecondary }]}>
+            CHẾ ĐỘ TỐC ĐỘ & MÔ HÌNH AI
+          </Text>
+          <SlidingSegmented<AIModelProfile>
+            options={[
+              { key: 'auto', label: 'Tự động', icon: 'sparkles-outline' },
+              { key: 'fast', label: 'Siêu tốc', icon: 'flash-outline' },
+              { key: 'deep', label: 'Chuyên sâu', icon: 'bulb-outline' },
+            ]}
+            value={settings.aiModelProfile ?? 'auto'}
+            onChange={(next) => {
+              Haptics.selectionAsync();
+              playSound('switch', lp.id);
+              configureAIService({ profile: next });
+              onSaveSettings({ ...settings, aiModelProfile: next });
+            }}
+            trackBg={c.bg}
+            trackBorder={c.line}
+            pillBg={c.cobalt}
+            activeColor="#FFFFFF"
+            inactiveColor={c.inkSecondary}
+            fontFamily={MONO}
+            fontSize={10.5}
+            height={36}
+            radius={lp.chipRadius}
+          />
+          <Text style={[styles.desc, { color: c.inkTertiary, fontSize: 11 }]}>
+            {(settings.aiModelProfile ?? 'auto') === 'fast'
+              ? '⚡ Siêu tốc: tắt Thinking ẩn trên mọi tác vụ để phản hồi nhanh nhất (~1–2s).'
+              : (settings.aiModelProfile ?? 'auto') === 'deep'
+                ? '🧠 Chuyên sâu: ưu tiên model Pro / Gemini 3 mới nhất để lập giáo án & phân tích chi tiết.'
+                : '✦ Tự động (khuyên dùng): tác vụ nhanh tắt Thinking (nhanh 2–3×), lên lịch tập / tư duy sâu tự gọi model mạnh nhất.'}
+          </Text>
+        </View>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TextInput
