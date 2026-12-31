@@ -191,15 +191,63 @@ export interface StrengthSession {
 export type WeekdayKey = '1' | '2' | '3' | '4' | '5' | '6' | '0'; // JS getDay(): 1=T2 ... 0=CN
 
 export interface DaySplitPlan {
-  label: string; // e.g. "Push Day", "Chạy bộ 5km", "Nghỉ"
+  label: string; // e.g. "Push Day", "Bơi tự do 1000m", "Chạy bộ 5km", "Nghỉ"
   type: 'strength' | 'run' | 'swim' | 'cycle' | 'rest';
   exerciseIds: string[];
   targetNote?: string;
+  /** v3.3.0: Optional structured cardio goal so Daily Quest auto-verifies distance/duration cleanly */
+  targetDistanceKm?: number;
+  targetDurationMin?: number;
 }
 
 export interface WeeklyWorkoutPlan {
   schedule: Record<WeekdayKey, DaySplitPlan>;
   reminderTime: string; // "17:30"
+}
+
+export type BossQuestMetric = 'pr_count' | 'cardio_km' | 'streak_days' | 'strength_sessions' | 'custom';
+
+export interface BossQuest {
+  id: string;
+  title: string;
+  subtitle: string;
+  metric: BossQuestMetric;
+  targetValue: number;
+  unit: string;
+  rewardTitle: string; // e.g. "SHADOW MONARCH"
+  xpReward: number;
+  createdAt: string;
+}
+
+export interface CoachMemory {
+  goalSummary?: string;
+  injuryNotes?: string[];
+  preferredDaysOff?: WeekdayKey[];
+  learnedFacts: string[]; // concise memory bullets updated automatically from coach chats & workout logs
+  updatedAt: string;
+}
+
+export interface TimeCapsule {
+  id: string;
+  title: string;
+  message: string;
+  createdDate: string; // YYYY-MM-DD
+  unlockDate: string; // YYYY-MM-DD
+  lockDays: 30 | 90 | 180 | 365;
+  photoUri?: string;
+  snapshotWeightKg?: number;
+  snapshotBest1RM?: number;
+  snapshotStreak?: number;
+  openedAt?: string;
+}
+
+export interface LifeArc {
+  id: string;
+  title: string; // e.g. "Chương 1 · Cut 68kg → 64kg"
+  startDate: string; // YYYY-MM-DD
+  endDate?: string;
+  accentColor: string;
+  goalNote?: string;
 }
 
 export type DailyStepsMap = Record<string, number>;
@@ -239,6 +287,15 @@ export interface UserSettings {
   diaryLockEnabled?: boolean;
   /** v3.2.0: Gentle weekly calorie rebalance (Cheat Day Shield) */
   calorieShieldEnabled?: boolean;
+  /** v3.3.0: Solo Leveling System Quest settings, DAY/N customization, AI Coach Memory & Legacy */
+  dayCounterGoal?: number; // 7 .. 365 (default 66)
+  showDayCounterGoal?: boolean; // default true; false shows clean "DAY 12"
+  penaltyQuestEnabled?: boolean; // default true (toggleable Penalty/Redemption quest)
+  lastSeenBuildNumber?: string; // auto-resets 7-day sideload shield when user installs a new IPA build
+  bossQuests?: BossQuest[];
+  coachMemory?: CoachMemory;
+  timeCapsules?: TimeCapsule[];
+  lifeArcs?: LifeArc[];
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';

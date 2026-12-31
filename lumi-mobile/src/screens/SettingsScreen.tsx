@@ -927,12 +927,87 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     Khóa Face ID cho Sổ viết
                   </Text>
                   <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
-                    Chỉ khóa mục Viết nhật ký; mục Tập tạ & ghi Calo vẫn mở tức thì
+                    Chỉ khóa mục Viết nhật ký; mục Tập luyện & ghi Calo vẫn mở tức thì
                   </Text>
                 </View>
                 <Switch
                   value={lockOn}
                   onValueChange={toggleDiaryLock}
+                  trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
+                />
+              </View>
+
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: lp.boldFont, fontSize: 13, color: lp.ink }}>
+                    Hiện mẫu số DAY / Mục tiêu ({settings.dayCounterGoal ?? 66} ngày)
+                  </Text>
+                  <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
+                    Cho phép bật/tắt hoặc chọn mốc 30 · 66 · 90 · 180 · 365 ngày ở Home Anime
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.showDayCounterGoal !== false}
+                  onValueChange={(v) => {
+                    Haptics.selectionAsync();
+                    onSaveSettings({ ...settings, showDayCounterGoal: v });
+                  }}
+                  trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
+                />
+              </View>
+
+              {settings.showDayCounterGoal !== false && (
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {[30, 66, 90, 180, 365].map((n) => {
+                    const active = (settings.dayCounterGoal ?? 66) === n;
+                    return (
+                      <Pressable
+                        key={`goal-${n}`}
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          playSound('tap', activeLayout.id);
+                          onSaveSettings({ ...settings, dayCounterGoal: n });
+                        }}
+                        style={{
+                          flex: 1,
+                          alignItems: 'center',
+                          paddingVertical: 7,
+                          borderRadius: lp.chipRadius,
+                          borderWidth: 1,
+                          borderColor: active ? 'transparent' : lp.border,
+                          backgroundColor: active ? lp.accent2 : lp.surfaceAlt,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontFamily: lp.monoFont,
+                            fontSize: 10,
+                            color: active ? lp.onAccent2 : lp.ink,
+                          }}
+                        >
+                          /{n}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontFamily: lp.boldFont, fontSize: 13, color: lp.ink }}>
+                    Penalty / Redemption Quest (Solo Leveling)
+                  </Text>
+                  <Text style={{ fontFamily: lp.bodyFont, fontSize: 11, color: lp.muted }}>
+                    Thử thách nhẹ 24h cứu chuỗi khi bỏ lỡ lịch tập hôm qua
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.penaltyQuestEnabled !== false}
+                  onValueChange={(v) => {
+                    Haptics.selectionAsync();
+                    onSaveSettings({ ...settings, penaltyQuestEnabled: v });
+                  }}
                   trackColor={{ false: lp.surfaceAlt, true: lp.accent }}
                 />
               </View>

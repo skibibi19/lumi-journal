@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -24,12 +25,14 @@ import type { DailyTargets } from '../lib/tdee';
 import { DISPLAY, DISPLAY_BLACK, MONO, SANS, SANS_BOLD } from '../theme';
 import { EntryVisual } from './EntryVisual';
 import { GlassCard } from './LiquidGlass';
+import { SwipeableRow } from './SwipeableRow';
 
 export interface LayoutViewProps {
   layoutMode: LayoutMode;
   selectedDate: string;
   onChangeDate: (date: string) => void;
   dayEntries: LogEntry[];
+  favorites?: LogEntry[];
   eaten: number;
   burned: number;
   protein: number;
@@ -37,9 +40,12 @@ export interface LayoutViewProps {
   fat: number;
   targets: DailyTargets;
   todayPlan?: DaySplitPlan;
-  onOpenStrengthToday: () => void;
+  onOpenStrengthToday: (subTab?: 'strength' | 'cardio') => void;
   onOpenCapture: (type: EntryType) => void;
   onEditEntry: (entry: LogEntry) => void;
+  onDeleteEntry?: (id: string) => void;
+  onToggleFavorite?: (id: string) => void;
+  onQuickAddFavorite?: (entry: LogEntry) => void;
   onGoToAI: () => void;
   onGoToMoments: () => void;
 }
@@ -117,6 +123,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
     selectedDate,
     onChangeDate,
     dayEntries,
+    favorites = [],
     eaten,
     burned,
     protein,
@@ -127,9 +134,66 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
     onOpenStrengthToday,
     onOpenCapture,
     onEditEntry,
+    onDeleteEntry,
+    onToggleFavorite,
+    onQuickAddFavorite,
     onGoToAI,
     onGoToMoments,
   } = props;
+
+  const confirmDelete = (entry: LogEntry) => {
+    if (!onDeleteEntry) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Alert.alert('XÓA GHI CHÉP?', `"${entry.title}" sẽ bị xóa khỏi log.`, [
+      { text: 'HỦY', style: 'cancel' },
+      { text: 'XÓA', style: 'destructive', onPress: () => onDeleteEntry(entry.id) },
+    ]);
+  };
+
+  const renderFavoritesStrip = (dark: boolean) => {
+    if (!favorites.length || !onQuickAddFavorite) return null;
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 7, paddingVertical: 2 }}
+      >
+        {favorites.slice(0, 8).map((fav) => (
+          <Pressable
+            key={`lfav-${fav.id}`}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              onQuickAddFavorite(fav);
+            }}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: dark ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.14)',
+              backgroundColor: dark ? 'rgba(24,27,36,0.86)' : 'rgba(255,255,255,0.88)',
+            }}
+          >
+            <Text style={{ fontSize: 11, color: '#F59E0B' }}>★</Text>
+            <Text
+              style={{ fontFamily: SANS_BOLD, fontSize: 11, color: dark ? '#FFFFFF' : '#151513' }}
+              numberOfLines={1}
+            >
+              {fav.title}
+            </Text>
+            {fav.calories ? (
+              <Text style={{ fontFamily: MONO, fontSize: 9.5, color: dark ? '#D4FF00' : '#0057FF' }}>
+                +{fav.calories}
+              </Text>
+            ) : null}
+          </Pressable>
+        ))}
+      </ScrollView>
+    );
+  };
 
   const cap = Math.max(1, targets.effectiveCalories);
   const rem = cap - eaten;
@@ -265,15 +329,21 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
           </View>
         </GlassCard>
 
-        <WorkoutBanner plan={todayPlan} onPress={onOpenStrengthToday} />
+        <WorkoutBanner plan={todayPlan} onPress={() => onOpenStrengthToday()} />
+        {renderFavoritesStrip(false)}
 
-        <GlassCard variant="light" radius={26} contentStyle={{ paddingHorizontal: 16, paddingVertical: 4 }}>
+        <GlassCard variant="light" radius={26} contentStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 4 }}>
           {dayEntries.length === 0 ? (
             <Text style={styles.emptyLight}>Chưa có món ăn hoặc buổi tập hôm nay.</Text>
           ) : (
             dayEntries.map((e, i) => (
-              <Pressable
+              <SwipeableRow
                 key={e.id}
+                isFavorite={Boolean(e.isFavorite)}
+                onDelete={() => confirmDelete(e)}
+                onToggleFavorite={() => onToggleFavorite?.(e.id)}
+              >
+              <Pressable
                 onPress={() => onEditEntry(e)}
                 style={[styles.kfRow, i > 0 && { borderTopWidth: 1, borderTopColor: 'rgba(29,27,24,0.06)' }]}
               >
@@ -288,7 +358,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                     }}
                     numberOfLines={1}
                   >
-                    {e.title}
+                    {e.isFavorite ? '★ ' : ''}{e.title}
                   </Text>
                   <Text style={styles.kfRowSub}>
                     {e.type === 'workout'
@@ -300,6 +370,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                 </View>
                 <EntryVisual entry={e} style={styles.sqThumb44} emojiSize={22} />
               </Pressable>
+              </SwipeableRow>
             ))
           )}
         </GlassCard>
@@ -442,7 +513,8 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
           </GlassCard>
         </View>
 
-        <WorkoutBanner plan={todayPlan} onPress={onOpenStrengthToday} />
+        <WorkoutBanner plan={todayPlan} onPress={() => onOpenStrengthToday()} />
+        {renderFavoritesStrip(false)}
 
         {/* Quick Apple Sheet List */}
         <GlassCard variant="light" radius={26} contentStyle={{ padding: 10, gap: 8 }}>
@@ -450,15 +522,20 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
             <Text style={styles.emptyLight}>Chạm + để ghi món ăn hoặc buổi tập đầu tiên.</Text>
           ) : (
             dayEntries.map((e) => (
-              <Pressable
+              <SwipeableRow
                 key={e.id}
+                isFavorite={Boolean(e.isFavorite)}
+                onDelete={() => confirmDelete(e)}
+                onToggleFavorite={() => onToggleFavorite?.(e.id)}
+              >
+              <Pressable
                 onPress={() => onEditEntry(e)}
                 style={styles.apRow}
               >
                 <EntryVisual entry={e} style={styles.sqThumb48} emojiSize={24} />
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontFamily: SANS_BOLD, fontSize: 14, color: '#1D1D1F' }} numberOfLines={1}>
-                    {e.title}
+                    {e.isFavorite ? '★ ' : ''}{e.title}
                   </Text>
                   <Text style={{ fontFamily: SANS, fontSize: 11.5, color: '#6C7280' }}>
                     {formatTime(e.createdAt)} ·{' '}
@@ -479,6 +556,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                   </Text>
                 </View>
               </Pressable>
+              </SwipeableRow>
             ))
           )}
         </GlassCard>
@@ -551,7 +629,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
 
         {/* Workout + Quick Action */}
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Pressable style={{ flex: 1.5 }} onPress={() => onOpenCapture('workout')}>
+          <Pressable style={{ flex: 1.5 }} onPress={() => onOpenStrengthToday()}>
             <LinearGradient colors={['#FF7A2F', '#F04A00']} style={styles.metroActTile}>
               <Text style={styles.mtLbl}>Tập luyện hôm nay</Text>
               <Text style={{ fontFamily: DISPLAY, fontSize: 22, color: '#FFFFFF', marginTop: 4 }}>
@@ -567,15 +645,22 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
           </Pressable>
         </View>
 
-        <WorkoutBanner plan={todayPlan} dark onPress={onOpenStrengthToday} />
+        <WorkoutBanner plan={todayPlan} dark onPress={() => onOpenStrengthToday()} />
+        {renderFavoritesStrip(true)}
 
-        {/* Smoked glass strips */}
+        {/* Smoked glass strips with Swipe Left Delete / Swipe Right Favorite ★ */}
         <View style={{ gap: 7 }}>
           {dayEntries.map((e) => (
-            <Pressable key={e.id} onPress={() => onEditEntry(e)}>
+            <SwipeableRow
+              key={e.id}
+              isFavorite={Boolean(e.isFavorite)}
+              onDelete={() => confirmDelete(e)}
+              onToggleFavorite={() => onToggleFavorite?.(e.id)}
+            >
+            <Pressable onPress={() => onEditEntry(e)}>
               <GlassCard variant="dark" radius={18} contentStyle={styles.metroStrip}>
                 <Text style={{ fontFamily: SANS_BOLD, fontSize: 13.5, color: '#FFFFFF', flex: 1 }} numberOfLines={1}>
-                  {e.title}
+                  {e.isFavorite ? '★ ' : ''}{e.title}
                 </Text>
                 <Text style={{ fontFamily: MONO, fontSize: 12.5, color: e.type === 'workout' ? '#4ADE80' : e.type === 'moment' ? '#93C5FD' : '#FFD043' }}>
                   {e.type === 'workout'
@@ -586,6 +671,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                 </Text>
               </GlassCard>
             </Pressable>
+            </SwipeableRow>
           ))}
         </View>
       </ScrollView>
@@ -704,7 +790,37 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
           </View>
         </GlassCard>
 
-        <WorkoutBanner plan={todayPlan} dark onPress={onOpenStrengthToday} />
+        <WorkoutBanner plan={todayPlan} dark onPress={() => onOpenStrengthToday()} />
+        {renderFavoritesStrip(true)}
+
+        {/* Darkroom Contact Log with Swipe Left Delete / Swipe Right Favorite ★ */}
+        {dayEntries.length > 0 && (
+          <View style={{ gap: 7 }}>
+            {dayEntries.map((e) => (
+              <SwipeableRow
+                key={e.id}
+                isFavorite={Boolean(e.isFavorite)}
+                onDelete={() => confirmDelete(e)}
+                onToggleFavorite={() => onToggleFavorite?.(e.id)}
+              >
+                <Pressable onPress={() => onEditEntry(e)}>
+                  <GlassCard variant="dark" radius={18} contentStyle={styles.metroStrip}>
+                    <Text style={{ fontFamily: SANS_BOLD, fontSize: 13, color: '#FFFFFF', flex: 1 }} numberOfLines={1}>
+                      {e.isFavorite ? '★ ' : ''}{e.title}
+                    </Text>
+                    <Text style={{ fontFamily: MONO, fontSize: 11.5, color: e.type === 'workout' ? '#4ADE80' : '#FFD166' }}>
+                      {e.type === 'workout'
+                        ? `+${fmt(e.workout?.caloriesBurned ?? e.calories ?? 0)}`
+                        : e.type === 'moment'
+                          ? '✦ SHOT'
+                          : `${fmt(e.calories ?? 0)}`}
+                    </Text>
+                  </GlassCard>
+                </Pressable>
+              </SwipeableRow>
+            ))}
+          </View>
+        )}
       </ScrollView>
     );
   }
@@ -760,9 +876,10 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
           </GlassCard>
 
           {dateShiftRow(false)}
-          <WorkoutBanner plan={todayPlan} onPress={onOpenStrengthToday} />
+          <WorkoutBanner plan={todayPlan} onPress={() => onOpenStrengthToday()} />
+          {renderFavoritesStrip(false)}
 
-          {/* Metro route stations */}
+          {/* Metro route stations with Swipe Left Delete / Swipe Right Favorite ★ */}
           <View style={styles.ttTrackWrap}>
             {ordered.map((e) => {
               const isWorkout = e.type === 'workout';
@@ -774,6 +891,12 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                       isWorkout && { backgroundColor: '#FF6024', borderColor: '#FFFFFF' },
                     ]}
                   />
+                  <View style={{ flex: 1 }}>
+                  <SwipeableRow
+                    isFavorite={Boolean(e.isFavorite)}
+                    onDelete={() => confirmDelete(e)}
+                    onToggleFavorite={() => onToggleFavorite?.(e.id)}
+                  >
                   <Pressable style={{ flex: 1 }} onPress={() => onEditEntry(e)}>
                     <GlassCard variant="light" radius={18} contentStyle={styles.ttStopCard}>
                       <View style={{ flex: 1 }}>
@@ -790,7 +913,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                           </Text>
                         </View>
                         <Text style={{ fontFamily: SANS_BOLD, fontSize: 13.5, color: '#14171A' }} numberOfLines={1}>
-                          {e.title}
+                          {e.isFavorite ? '★ ' : ''}{e.title}
                         </Text>
                       </View>
                       {e.photoUri && (
@@ -798,6 +921,8 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
                       )}
                     </GlassCard>
                   </Pressable>
+                  </SwipeableRow>
+                  </View>
                 </View>
               );
             })}
@@ -843,7 +968,8 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
       showsVerticalScrollIndicator={false}
     >
       {dateShiftRow(true)}
-      <WorkoutBanner plan={todayPlan} dark onPress={onOpenStrengthToday} />
+      <WorkoutBanner plan={todayPlan} dark onPress={() => onOpenStrengthToday()} />
+      {renderFavoritesStrip(true)}
 
       <View style={styles.rcShadow}>
         <View style={styles.rcPaper}>
@@ -860,18 +986,31 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
           </View>
 
           <View style={styles.rcSection}>
-            {meals.length === 0 ? (
+            {dayEntries.length === 0 ? (
               <Text style={{ fontFamily: MONO, fontSize: 11, color: '#646962', textAlign: 'center', paddingVertical: 8 }}>
-                (CHƯA CÓ MÓN NÀO)
+                (CHƯA CÓ MỤC NÀO)
               </Text>
             ) : (
-              meals.map((m) => (
-                <Pressable key={m.id} onPress={() => onEditEntry(m)} style={styles.rowBetween}>
-                  <Text style={styles.rcLineTxt} numberOfLines={1}>
-                    {m.title}
-                  </Text>
-                  <Text style={styles.rcLineVal}>{fmtComma(m.calories ?? 0)}</Text>
-                </Pressable>
+              dayEntries.map((m) => (
+                <SwipeableRow
+                  key={m.id}
+                  isFavorite={Boolean(m.isFavorite)}
+                  onDelete={() => confirmDelete(m)}
+                  onToggleFavorite={() => onToggleFavorite?.(m.id)}
+                >
+                  <Pressable onPress={() => onEditEntry(m)} style={[styles.rowBetween, { backgroundColor: '#FAFBF8', paddingVertical: 5 }]}>
+                    <Text style={styles.rcLineTxt} numberOfLines={1}>
+                      {m.isFavorite ? '★ ' : ''}{m.title}
+                    </Text>
+                    <Text style={[styles.rcLineVal, m.type === 'workout' && { color: '#15803D' }]}>
+                      {m.type === 'workout'
+                        ? `+${fmtComma(m.workout?.caloriesBurned ?? m.calories ?? 0)}`
+                        : m.type === 'moment'
+                          ? '✦ SHOT'
+                          : fmtComma(m.calories ?? 0)}
+                    </Text>
+                  </Pressable>
+                </SwipeableRow>
               ))
             )}
             <View style={[styles.rowBetween, styles.rcSubtotal]}>

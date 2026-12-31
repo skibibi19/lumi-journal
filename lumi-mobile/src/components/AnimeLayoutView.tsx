@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -13,13 +17,17 @@ import {
   MEAL_META,
   SPORT_META,
   type AnimeLayoutId,
+  type BossQuest,
   type CustomHeroConfig,
+  type DailyStepsMap,
+  type DailyWeightMap,
   type DaySplitPlan,
   type DiaryEntry,
   type EntryType,
   type LogEntry,
   type StrengthSession,
   type UserSettings,
+  type WeeklyWorkoutPlan,
 } from '../types';
 import {
   formatDateKey,
@@ -29,10 +37,16 @@ import {
 } from '../lib/dateUtils';
 import type { DailyTargets } from '../lib/tdee';
 import type { ReactiveAtmosphereState } from '../lib/atmosphereEngine';
+import {
+  evaluateSoloQuestBoard,
+  resolveDayCounterDisplay,
+} from '../lib/questEngine';
 import { isValidCustomHero, resolveHeroPalette } from '../lib/heroThemes';
 import { playSound } from '../lib/soundEngine';
 import { DISPLAY, DISPLAY_BLACK, MONO, SANS, SANS_BOLD } from '../theme';
 import { SlidingSegmented } from './SlidingSegmented';
+import { SwipeableRow } from './SwipeableRow';
+import { SoloQuestBoard } from './SoloQuestBoard';
 import { EntryVisual } from './EntryVisual';
 import { HeroSceneLayers, type DefaultSceneAssets } from './HeroSceneLayers';
 import { HeroPortraitModal } from './HeroPortraitModal';
@@ -102,9 +116,14 @@ export interface AnimeLayoutViewProps {
   onChangeDate: (date: string) => void;
   allEntries: LogEntry[];
   dayEntries: LogEntry[];
+  favorites?: LogEntry[];
   diary?: DiaryEntry;
+  diaries?: DiaryEntry[];
   diariesCount: number;
   strengthSessions: StrengthSession[];
+  workoutPlan?: WeeklyWorkoutPlan;
+  stepsMap?: DailyStepsMap;
+  weightsMap?: DailyWeightMap;
   settings: UserSettings;
   eaten: number;
   burned: number;
@@ -113,9 +132,13 @@ export interface AnimeLayoutViewProps {
   fat: number;
   targets: DailyTargets;
   todayPlan?: DaySplitPlan;
-  onOpenStrengthToday: () => void;
+  onOpenStrengthToday: (subTab?: 'strength' | 'cardio') => void;
   onOpenCapture: (type: EntryType) => void;
   onEditEntry: (entry: LogEntry) => void;
+  onDeleteEntry?: (id: string) => void;
+  onToggleFavorite?: (id: string) => void;
+  onQuickAddFavorite?: (entry: LogEntry) => void;
+  onSaveSettings?: (next: UserSettings) => void;
   onGoToDiary: () => void;
   paused?: boolean;
   atmosphere?: ReactiveAtmosphereState;
@@ -134,9 +157,14 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
   onChangeDate,
   allEntries,
   dayEntries,
+  favorites = [],
   diary,
+  diaries = [],
   diariesCount,
   strengthSessions,
+  workoutPlan,
+  stepsMap = {},
+  weightsMap = {},
   settings,
   eaten,
   burned,
@@ -148,6 +176,10 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
   onOpenStrengthToday,
   onOpenCapture,
   onEditEntry,
+  onDeleteEntry,
+  onToggleFavorite,
+  onQuickAddFavorite,
+  onSaveSettings,
   onGoToDiary,
   paused,
   atmosphere,
@@ -159,6 +191,36 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
   const pal = resolveHeroPalette(layoutMode, usingCustom ? customHero.auraPreset : 'auto');
   const [filter, setFilter] = useState<MissionFilter>('all');
   const [studioOpen, setStudioOpen] = useState(false);
+  const [dayGoalModalOpen, setDayGoalModalOpen] = useState(false);
+  const [dayGoalDraft, setDayGoalDraft] = useState(String(settings.dayCounterGoal ?? 66));
+
+  const todayKey = formatDateKey(new Date());
+  const questBoard = useMemo(
+    () =>
+      workoutPlan
+        ? evaluateSoloQuestBoard({
+            selectedDate,
+            todayKey,
+            workoutPlan,
+            entries: allEntries,
+            diaries,
+            strengthSessions,
+            stepsMap,
+            weightsMap,
+            settings,
+          })
+        : null,
+    [selectedDate, todayKey, workoutPlan, allEntries, diaries, strengthSessions, stepsMap, weightsMap, settings]
+  );
+
+  const confirmDelete = (entry: LogEntry) => {
+    if (!onDeleteEntry) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    Alert.alert('XÓA GHI CHÉP?', `"${entry.title}" sẽ bị xóa khỏi danh sách.`, [
+      { text: 'HỦY', style: 'cancel' },
+      { text: 'XÓA', style: 'destructive', onPress: () => onDeleteEntry(entry.id) },
+    ]);
+  };
 
   const activeCode = usingCustom ? 'CUSTOM // LIVE HERO' : meta.code;
   const activeTagline =
@@ -309,7 +371,10 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         </View>
       </View>
 
-      {/* Bold DAY Counter + Date Keys */}
+      {/* Bold DAY Counter (Customizable / 7..365 + On/Off) + Date Keys */}
+      {(() => {
+        const dayDisp = resolveDayCounterDisplay(rpg.streak, settings);
+        return (
       <View style={styles.dayHeader}>
         <Pressable
           onPress={() => {
@@ -317,15 +382,24 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
               Haptics.selectionAsync();
               playSound('switch');
               onChangeDate(formatDateKey(new Date()));
+            } else if (onSaveSettings) {
+              Haptics.selectionAsync();
+              setDayGoalDraft(String(dayDisp.goalDays));
+              setDayGoalModalOpen(true);
             }
           }}
           style={{ flex: 1 }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
             <Text style={styles.dayBig} allowFontScaling={false}>
-              DAY {Math.max(1, rpg.streak || 1)}
+              DAY {dayDisp.currentDay}
             </Text>
-            <Text style={styles.dayCap}>/ 66</Text>
+            {dayDisp.showGoal && (
+              <Text style={styles.dayCap}>/ {dayDisp.goalDays}</Text>
+            )}
+            {onSaveSettings && isToday && (
+              <Ionicons name="options-outline" size={13} color={pal.secondary} style={{ marginLeft: 2 }} />
+            )}
             {!isToday && (
               <Text style={[styles.dayReset, { color: pal.secondary }]}>↺ HÔM NAY</Text>
             )}
@@ -358,6 +432,8 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           </Pressable>
         </View>
       </View>
+        );
+      })()}
 
       {/* =========================================================
           MULTI-LAYER LIVE WALLPAPER ENGINE / CUSTOM HERO CARD
@@ -515,7 +591,11 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             playSound('capture');
-            onOpenCapture(filter === 'workout' ? 'workout' : filter === 'moment' ? 'moment' : 'meal');
+            if (filter === 'workout') {
+              onOpenStrengthToday(todayPlan && todayPlan.type !== 'rest' && todayPlan.type !== 'strength' ? 'cardio' : 'strength');
+            } else {
+              onOpenCapture(filter === 'moment' ? 'moment' : 'meal');
+            }
           }}
           style={[styles.addMissionBtn, { backgroundColor: pal.primary, borderColor: pal.secondary }]}
         >
@@ -523,46 +603,83 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         </Pressable>
       </View>
 
-      {/* Pinned Daily Quest (Today's Workout Plan) */}
-      {todayPlan && todayPlan.type !== 'rest' && (
-        <Pressable
-          onPress={() => {
-            Haptics.selectionAsync();
-            playSound('switch');
-            onOpenStrengthToday();
+      {/* Full Canon Solo Leveling System Quest Board */}
+      {questBoard && (
+        <SoloQuestBoard
+          board={questBoard}
+          palette={pal}
+          penaltyEnabled={settings.penaltyQuestEnabled !== false}
+          onTogglePenalty={
+            onSaveSettings
+              ? (next) => onSaveSettings({ ...settings, penaltyQuestEnabled: next })
+              : undefined
+          }
+          onAddBossQuest={
+            onSaveSettings
+              ? (bq: BossQuest) =>
+                  onSaveSettings({
+                    ...settings,
+                    bossQuests: [bq, ...(settings.bossQuests ?? [])],
+                  })
+              : undefined
+          }
+          onQuestAction={(action) => {
+            if (action === 'open_training_cardio') onOpenStrengthToday('cardio');
+            else if (action === 'open_training_strength') onOpenStrengthToday('strength');
+            else if (action === 'open_diary') onGoToDiary();
+            else if (action === 'open_meal') onOpenCapture('meal');
           }}
-          style={[styles.questCard, { borderColor: pal.borderGlow }]}
-        >
-          <LinearGradient
-            colors={[`${pal.primary}3E`, 'rgba(10,10,16,0.92)']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.questInner}
-          >
-            <View style={{ flex: 1, gap: 4 }}>
-              <View style={[styles.questBadge, { backgroundColor: pal.secondary }]}>
-                <Text style={{ fontFamily: MONO, fontSize: 9, color: pal.onSecondary }}>
-                  ★ DAILY QUEST
-                </Text>
-              </View>
-              <Text style={styles.questTitle} numberOfLines={1}>
-                {todayPlan.label}
-              </Text>
-              <Text style={styles.questMeta}>
-                {todayPlan.type === 'strength'
-                  ? `${todayPlan.exerciseIds.length} bài tập chuẩn · +80 XP`
-                  : `${todayPlan.type.toUpperCase()} · +80 XP`}
-              </Text>
-            </View>
-            <View style={[styles.checkBox, { borderColor: pal.secondary }]}>
-              <Ionicons name="flash" size={16} color={pal.secondary} />
-            </View>
-          </LinearGradient>
-        </Pressable>
+        />
       )}
 
-      {/* Full-Bleed Mission Cards */}
+      {/* Quick-Add Favorites Strip (10-Layout Interaction Parity!) */}
+      {favorites.length > 0 && onQuickAddFavorite && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 7, paddingVertical: 2 }}
+        >
+          {favorites.slice(0, 8).map((fav) => (
+            <Pressable
+              key={`fav-${fav.id}`}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                playSound('tap');
+                onQuickAddFavorite(fav);
+              }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 999,
+                borderWidth: 1,
+                borderColor: `${pal.secondary}66`,
+                backgroundColor: 'rgba(15,17,26,0.85)',
+              }}
+            >
+              <Text style={{ fontSize: 11, color: '#FBBF24' }}>★</Text>
+              <Text style={{ fontFamily: SANS_BOLD, fontSize: 11, color: '#FFFFFF' }} numberOfLines={1}>
+                {fav.title}
+              </Text>
+              {fav.calories ? (
+                <Text style={{ fontFamily: MONO, fontSize: 9.5, color: pal.secondary }}>
+                  +{fav.calories}
+                </Text>
+              ) : null}
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      {/* Full-Bleed Mission Cards with Swipe Left Delete / Swipe Right Favorite ★ */}
       <View style={{ gap: 10 }}>
+        {filteredMissions.length > 0 && (
+          <Text style={{ fontFamily: MONO, fontSize: 8.5, color: 'rgba(255,255,255,0.46)', letterSpacing: 0.6 }}>
+            ← VUỐT TRÁI XÓA · VUỐT PHẢI THÍCH ★ →
+          </Text>
+        )}
         {filteredMissions.length === 0 ? (
           <Pressable
             onPress={() => {
@@ -600,8 +717,13 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
                 : '✦ SHOT';
 
             return (
-              <Pressable
+              <SwipeableRow
                 key={entry.id}
+                isFavorite={Boolean(entry.isFavorite)}
+                onDelete={() => confirmDelete(entry)}
+                onToggleFavorite={() => onToggleFavorite?.(entry.id)}
+              >
+              <Pressable
                 onPress={() => {
                   Haptics.selectionAsync();
                   playSound('tap');
@@ -678,6 +800,7 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
                   </View>
                 </View>
               </Pressable>
+              </SwipeableRow>
             );
           })
         )}
@@ -700,6 +823,130 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
         onSave={(hero, options) => onSaveCustomHero(layoutMode, hero, options)}
       />
     ) : null}
+
+    {/* Customizable DAY X / N (7..365 + On/Off) Modal */}
+    <Modal
+      visible={dayGoalModalOpen}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setDayGoalModalOpen(false)}
+    >
+      <Pressable
+        onPress={() => setDayGoalModalOpen(false)}
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.68)',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+        }}
+      >
+        <Pressable
+          onPress={() => {}}
+          style={{
+            width: '100%',
+            maxWidth: 360,
+            borderRadius: 22,
+            borderWidth: 1.3,
+            borderColor: pal.borderGlow,
+            backgroundColor: '#10121C',
+            padding: 18,
+            gap: 13,
+          }}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ fontFamily: DISPLAY, fontSize: 17, color: '#FFFFFF' }}>
+              Tùy chỉnh bộ đếm DAY / Mục tiêu
+            </Text>
+            <Pressable onPress={() => setDayGoalModalOpen(false)}>
+              <Ionicons name="close" size={20} color="#9CA3AF" />
+            </Pressable>
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: SANS_BOLD, fontSize: 13, color: '#FFFFFF' }}>
+                Hiển thị mẫu số mục tiêu (/ {settings.dayCounterGoal ?? 66})
+              </Text>
+              <Text style={{ fontFamily: SANS, fontSize: 11, color: '#9CA3AF' }}>
+                Tắt để chỉ hiện gọn "DAY {Math.max(1, rpg.streak || 1)}"
+              </Text>
+            </View>
+            <Switch
+              value={settings.showDayCounterGoal !== false}
+              onValueChange={(v) => {
+                onSaveSettings?.({ ...settings, showDayCounterGoal: v });
+              }}
+              trackColor={{ false: 'rgba(255,255,255,0.16)', true: pal.primary }}
+            />
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {[30, 66, 90, 180, 365].map((preset) => {
+              const active = Number(dayGoalDraft) === preset;
+              return (
+                <Pressable
+                  key={preset}
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    setDayGoalDraft(String(preset));
+                  }}
+                  style={{
+                    flex: 1,
+                    alignItems: 'center',
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: active ? pal.secondary : 'rgba(255,255,255,0.18)',
+                    backgroundColor: active ? `${pal.primary}55` : 'rgba(255,255,255,0.05)',
+                  }}
+                >
+                  <Text style={{ fontFamily: MONO, fontSize: 11, color: '#FFFFFF' }}>{preset}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TextInput
+              value={dayGoalDraft}
+              onChangeText={setDayGoalDraft}
+              keyboardType="number-pad"
+              placeholder="7 - 365"
+              placeholderTextColor="#6B7280"
+              style={{
+                flex: 1,
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.2)',
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 9,
+                fontFamily: MONO,
+                fontSize: 14,
+                color: '#FFFFFF',
+              }}
+            />
+            <Pressable
+              onPress={() => {
+                const parsed = Math.min(365, Math.max(7, Math.round(Number(dayGoalDraft) || 66)));
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                onSaveSettings?.({ ...settings, dayCounterGoal: parsed });
+                setDayGoalModalOpen(false);
+              }}
+              style={{
+                paddingHorizontal: 18,
+                borderRadius: 12,
+                backgroundColor: pal.secondary,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ fontFamily: MONO, fontSize: 11, color: pal.onSecondary }}>ÁP DỤNG</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
     </View>
   );
 };

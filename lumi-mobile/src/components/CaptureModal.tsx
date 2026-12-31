@@ -121,7 +121,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   useEffect(() => {
     if (!visible) return;
     if (editingEntry) {
-      setType(editingEntry.type);
+      setType(editingEntry.type === 'workout' ? 'meal' : editingEntry.type);
       setTitle(editingEntry.title);
       setPortionDescription(editingEntry.portionDescription ?? '');
       setNote(editingEntry.note ?? '');
@@ -151,7 +151,13 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       setNotice('Đang ở chế độ chỉnh sửa — lưu sẽ giữ nguyên ngày & giờ gốc.');
       return;
     }
-    setTabMode(initialOmni ? 'omni' : initialType);
+    setTabMode(
+      initialOmni
+        ? 'omni'
+        : initialType === 'workout'
+          ? 'meal'
+          : initialType
+    );
     setTitle('');
     setPortionDescription('');
     setNote('');
@@ -572,13 +578,11 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                 editingEntry
                   ? [
                       { key: 'meal', label: 'Món ăn' },
-                      { key: 'workout', label: 'Tập luyện' },
                       { key: 'moment', label: 'Ảnh' },
                     ]
                   : [
                       { key: 'omni', label: '⚡ Nhanh' },
                       { key: 'meal', label: 'Món' },
-                      { key: 'workout', label: 'Tập' },
                       { key: 'moment', label: 'Ảnh' },
                     ]
               }
@@ -613,9 +617,7 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
             showsVerticalScrollIndicator={false}
           >
             <DirectionalSlideView
-              activeIndex={
-                tabMode === 'omni' ? 0 : tabMode === 'meal' ? 1 : tabMode === 'workout' ? 2 : 3
-              }
+              activeIndex={tabMode === 'omni' ? 0 : tabMode === 'meal' ? 1 : 2}
               style={{ gap: 15 }}
             >
             {tabMode === 'omni' && !editingEntry ? (

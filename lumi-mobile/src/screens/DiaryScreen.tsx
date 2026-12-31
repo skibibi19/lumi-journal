@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   DIARY_TAGS,
   MOOD_META,
+  type DailyWeightMap,
   type DiaryEntry,
   type ExerciseDef,
   type LogEntry,
@@ -35,6 +36,7 @@ import { COLORS, DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { DirectionalSlideView, animateLayout } from '../components/AppleMotion';
 import { TapeLabel } from '../components/ArtElements';
 import { StrengthJournalTab } from '../components/StrengthJournalTab';
+import { LegacyTabPanel } from '../components/LegacyTabPanel';
 import { EntryVisual } from '../components/EntryVisual';
 import { DayOverviewModal } from '../components/DayOverviewModal';
 import { SlidingSegmented } from '../components/SlidingSegmented';
@@ -50,15 +52,19 @@ interface DiaryScreenProps {
   catalog: ExerciseDef[];
   strengthSessions: StrengthSession[];
   workoutPlan: WeeklyWorkoutPlan;
+  weightsMap?: DailyWeightMap;
   settings: UserSettings;
   apiKey: string;
-  initialMode?: 'write' | 'strength';
+  initialMode?: 'write' | 'strength' | 'legacy';
+  initialTrainingSubTab?: 'strength' | 'cardio';
   autoLoadTodaySplit?: boolean;
   onSaveDiary: (diary: DiaryEntry, photoBase64?: string) => void;
   onDeleteDiary: (id: string) => void;
   onSaveStrengthSession: (session: StrengthSession, photoBase64?: string) => void;
   onUpdateCatalog: (next: ExerciseDef[]) => void;
   onSaveWorkoutPlan: (plan: WeeklyWorkoutPlan) => void;
+  onSaveSettings?: (next: UserSettings) => void;
+  onSaveCoachMemoryFact?: (fact: string) => void;
   onEditEntry: (entry: LogEntry) => void;
 }
 
@@ -71,21 +77,25 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
   catalog,
   strengthSessions,
   workoutPlan,
+  weightsMap = {},
   settings,
   apiKey,
   initialMode = 'write',
+  initialTrainingSubTab,
   autoLoadTodaySplit = false,
   onSaveDiary,
   onDeleteDiary,
   onSaveStrengthSession,
   onUpdateCatalog,
   onSaveWorkoutPlan,
+  onSaveSettings,
+  onSaveCoachMemoryFact,
   onEditEntry,
 }) => {
   const { theme } = useTheme();
   const lp = useLayout();
   const tc = theme.colors;
-  const [mode, setMode] = useState<'write' | 'strength'>(initialMode);
+  const [mode, setMode] = useState<'write' | 'strength' | 'legacy'>(initialMode);
   const existing = diaries.find((d) => d.date === selectedDate);
 
   useEffect(() => {
@@ -262,30 +272,33 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
       <LayoutScreenHeader
         eyebrow={
           mode === 'strength'
-            ? lp.id === 'kinfolk' ? 'Nhật ký rèn luyện' : 'GYM // STRENGTH LOG'
-            : lp.id === 'kinfolk' ? 'Lưu giữ tâm trạng' : 'DOSSIER // ARCHIVE TAPE'
+            ? lp.id === 'kinfolk' ? 'Nhật ký rèn luyện' : 'TRAINING // STRENGTH & CARDIO'
+            : mode === 'legacy'
+              ? 'VAULT LEGACY // CAPSULE & 9:16 POSTER'
+              : lp.id === 'kinfolk' ? 'Lưu giữ tâm trạng' : 'DOSSIER // ARCHIVE TAPE'
         }
-        title={mode === 'strength' ? 'Tập tạ' : 'Nhật ký'}
+        title={mode === 'strength' ? 'Tập luyện' : mode === 'legacy' ? 'Kỷ vật' : 'Nhật ký'}
         accentColor={mode === 'strength' ? lp.accent3 : lp.accent}
-        right={
-          <SlidingSegmented
-            options={[
-              { key: 'write', label: 'VIẾT' },
-              { key: 'strength', label: 'TẬP TẠ' },
-            ]}
-            value={mode}
-            onChange={(next) => setMode(next)}
-            trackBg={lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.isPaperRoll ? '#ECEEE8' : lp.cardBg}
-            trackBorder={lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border}
-            pillBg={mode === 'strength' ? lp.accent2 : lp.id === 'metro' ? '#FFFFFF' : lp.accent}
-            activeColor={mode === 'strength' ? lp.onAccent2 : lp.id === 'metro' ? '#0030B4' : lp.onAccent}
-            inactiveColor={lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : lp.muted}
-            fontFamily={lp.monoFont}
-            fontSize={10}
-            height={32}
-            minOptionWidth={58}
-          />
-        }
+      />
+
+      {/* 3-Tab Unified SỔ Switcher: VIẾT | TẬP LUYỆN | KỶ VẬT */}
+      <SlidingSegmented
+        options={[
+          { key: 'write', label: 'VIẾT' },
+          { key: 'strength', label: 'TẬP LUYỆN' },
+          { key: 'legacy', label: 'KỶ VẬT' },
+        ]}
+        value={mode}
+        onChange={(next) => setMode(next as 'write' | 'strength' | 'legacy')}
+        trackBg={lp.id === 'metro' ? 'rgba(0,0,0,0.28)' : lp.isPaperRoll ? '#ECEEE8' : lp.cardBg}
+        trackBorder={lp.id === 'metro' ? 'rgba(255,255,255,0.25)' : lp.border}
+        pillBg={mode === 'strength' ? lp.accent2 : lp.id === 'metro' ? '#FFFFFF' : lp.accent}
+        activeColor={mode === 'strength' ? lp.onAccent2 : lp.id === 'metro' ? '#0030B4' : lp.onAccent}
+        inactiveColor={lp.id === 'metro' ? 'rgba(255,255,255,0.85)' : lp.muted}
+        fontFamily={lp.monoFont}
+        fontSize={10}
+        height={36}
+        radius={lp.chipRadius}
       />
 
       {/* 7-day index strip styled per architecture */}
@@ -337,18 +350,33 @@ export const DiaryScreen: React.FC<DiaryScreenProps> = ({
         })}
       </LayoutCard>
 
-      <DirectionalSlideView activeIndex={mode === 'write' ? 0 : 1} style={{ gap: 13 }}>
+      <DirectionalSlideView activeIndex={mode === 'write' ? 0 : mode === 'strength' ? 1 : 2} style={{ gap: 13 }}>
       {mode === 'strength' ? (
         <StrengthJournalTab
           selectedDate={selectedDate}
           catalog={catalog}
           sessions={strengthSessions}
           workoutPlan={workoutPlan}
+          coachMemory={settings.coachMemory}
           apiKey={apiKey}
           autoLoadTodaySplit={autoLoadTodaySplit}
+          initialSubTab={initialTrainingSubTab}
           onSaveSession={onSaveStrengthSession}
           onUpdateCatalog={onUpdateCatalog}
           onSavePlan={onSaveWorkoutPlan}
+          onSaveCoachMemoryFact={onSaveCoachMemoryFact}
+        />
+      ) : mode === 'legacy' ? (
+        <LegacyTabPanel
+          todayKey={todayKey}
+          entries={entries}
+          diaries={diaries}
+          sessions={strengthSessions}
+          weightsMap={weightsMap}
+          settings={settings}
+          streak={new Set(entries.map((e) => e.date)).size}
+          onSaveSettings={(next) => onSaveSettings?.(next)}
+          onOpenDayOverview={openDayOverview}
         />
       ) : lockActive && !writeUnlocked ? (
         <LayoutCard contentStyle={{ padding: 26, alignItems: 'center', gap: 11 }} routeColor={lp.accent}>

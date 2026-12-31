@@ -15,6 +15,8 @@ import {
   SPORT_META,
   type AnimeLayoutId,
   type CustomHeroConfig,
+  type DailyStepsMap,
+  type DailyWeightMap,
   type DaySplitPlan,
   type DiaryEntry,
   type EntryType,
@@ -22,6 +24,7 @@ import {
   type LogEntry,
   type StrengthSession,
   type UserSettings,
+  type WeeklyWorkoutPlan,
 } from '../types';
 import { formatDateKey, formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
 import { computeDailyTargets } from '../lib/tdee';
@@ -47,8 +50,12 @@ interface TodayScreenProps {
   onChangeDate: (date: string) => void;
   entries: LogEntry[];
   diary?: DiaryEntry;
+  diaries?: DiaryEntry[];
   diariesCount?: number;
   strengthSessions?: StrengthSession[];
+  workoutPlan?: WeeklyWorkoutPlan;
+  stepsMap?: DailyStepsMap;
+  weightsMap?: DailyWeightMap;
   todayPlan?: DaySplitPlan;
   settings: UserSettings;
   onOpenCapture: (type: EntryType) => void;
@@ -56,8 +63,9 @@ interface TodayScreenProps {
   onDeleteEntry: (id: string) => void;
   onToggleFavorite: (id: string) => void;
   onQuickAddFavorite: (entry: LogEntry) => void;
+  onSaveSettings?: (next: UserSettings) => void;
   onGoToDiary: () => void;
-  onOpenStrengthToday: () => void;
+  onOpenStrengthToday: (subTab?: 'strength' | 'cardio') => void;
   onGoToAI: () => void;
   onGoToMoments: () => void;
   paused?: boolean;
@@ -75,8 +83,12 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   onChangeDate,
   entries,
   diary,
+  diaries = [],
   diariesCount = 0,
   strengthSessions = [],
+  workoutPlan,
+  stepsMap = {},
+  weightsMap = {},
   todayPlan,
   settings,
   onOpenCapture,
@@ -84,6 +96,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   onDeleteEntry,
   onToggleFavorite,
   onQuickAddFavorite,
+  onSaveSettings,
   onGoToDiary,
   onOpenStrengthToday,
   onGoToAI,
@@ -153,9 +166,14 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         onChangeDate={onChangeDate}
         allEntries={entries}
         dayEntries={dayEntries}
+        favorites={favorites}
         diary={diary}
+        diaries={diaries}
         diariesCount={diariesCount}
         strengthSessions={strengthSessions}
+        workoutPlan={workoutPlan}
+        stepsMap={stepsMap}
+        weightsMap={weightsMap}
         settings={settings}
         eaten={eaten}
         burned={burned}
@@ -167,6 +185,10 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         onOpenStrengthToday={onOpenStrengthToday}
         onOpenCapture={onOpenCapture}
         onEditEntry={onEditEntry}
+        onDeleteEntry={onDeleteEntry}
+        onToggleFavorite={onToggleFavorite}
+        onQuickAddFavorite={onQuickAddFavorite}
+        onSaveSettings={onSaveSettings}
         onGoToDiary={onGoToDiary}
         paused={paused}
         atmosphere={atmosphere}
@@ -183,6 +205,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         selectedDate={selectedDate}
         onChangeDate={onChangeDate}
         dayEntries={dayEntries}
+        favorites={favorites}
         eaten={eaten}
         burned={burned}
         protein={protein}
@@ -193,6 +216,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         onOpenStrengthToday={onOpenStrengthToday}
         onOpenCapture={onOpenCapture}
         onEditEntry={onEditEntry}
+        onDeleteEntry={onDeleteEntry}
+        onToggleFavorite={onToggleFavorite}
+        onQuickAddFavorite={onQuickAddFavorite}
         onGoToAI={onGoToAI}
         onGoToMoments={onGoToMoments}
       />
@@ -365,7 +391,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
             shadowColor={tc.line}
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              onOpenCapture('workout');
+              onOpenStrengthToday();
             }}
             style={[styles.hwBtn, { backgroundColor: tc.volt, borderColor: tc.line, borderRadius: Math.min(theme.radius, 12) }]}
           >

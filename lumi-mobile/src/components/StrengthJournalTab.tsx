@@ -24,6 +24,7 @@ import { EntryVisual } from './EntryVisual';
 import {
   MUSCLE_META,
   type CardioMetrics,
+  type CoachMemory,
   type ExerciseDef,
   type StrengthExercise,
   type StrengthSession,
@@ -51,6 +52,11 @@ import {
 } from '../lib/gymHelpers';
 import { startGlobalRestTimer } from './RestTimerIsland';
 import { PlateWarmupModal } from './PlateWarmupModal';
+import { CardioLogPanel } from './CardioLogPanel';
+import { WorkoutCoachModal } from './WorkoutCoachModal';
+import { SlidingSegmented } from './SlidingSegmented';
+import { DirectionalSlideView } from './AppleMotion';
+import { computeMuscleRecovery } from '../lib/muscleRecovery';
 import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { GlassCard } from './LiquidGlass';
 import { ExercisePickerModal } from './ExercisePickerModal';
@@ -63,11 +69,14 @@ interface StrengthJournalTabProps {
   catalog: ExerciseDef[];
   sessions: StrengthSession[];
   workoutPlan: WeeklyWorkoutPlan;
+  coachMemory?: CoachMemory;
   apiKey: string;
   autoLoadTodaySplit?: boolean;
+  initialSubTab?: 'strength' | 'cardio';
   onSaveSession: (session: StrengthSession, photoBase64?: string) => void;
   onUpdateCatalog: (next: ExerciseDef[]) => void;
   onSavePlan: (plan: WeeklyWorkoutPlan) => void;
+  onSaveCoachMemoryFact?: (fact: string) => void;
 }
 
 interface DraftExercise extends StrengthExercise {
@@ -147,11 +156,14 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
   catalog,
   sessions,
   workoutPlan,
+  coachMemory,
   apiKey,
   autoLoadTodaySplit,
+  initialSubTab,
   onSaveSession,
   onUpdateCatalog,
   onSavePlan,
+  onSaveCoachMemoryFact,
 }) => {
   const { theme } = useTheme();
   const lp = useLayout();
@@ -164,6 +176,27 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
 
   const dayKey = String(new Date(`${selectedDate}T12:00:00`).getDay()) as WeekdayKey;
   const todayPlan = workoutPlan.schedule[dayKey];
+
+  const defaultSubTab: 'strength' | 'cardio' =
+    initialSubTab ??
+    (todayPlan && todayPlan.type !== 'rest' && todayPlan.type !== 'strength'
+      ? 'cardio'
+      : 'strength');
+  const [subTab, setSubTab] = useState<'strength' | 'cardio'>(defaultSubTab);
+  const [coachOpen, setCoachOpen] = useState(false);
+
+  useEffect(() => {
+    if (initialSubTab) setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  const muscleSummary = useMemo(() => {
+    const rep = computeMuscleRecovery({
+      strengthSessions: sessions,
+      catalog,
+      todayKey: selectedDate,
+    });
+    return rep.recommendation;
+  }, [sessions, catalog, selectedDate]);
 
   const [sessionTitle, setSessionTitle] = useState(
     existing?.title ?? (todayPlan?.type === 'strength' ? todayPlan.label : 'Buổi tập tạ')
@@ -805,10 +838,29 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
 
   return (
     <View style={{ gap: 12, width: '100%', minWidth: 0 }}>
-      {/* Today Split Banner + Quick Load */}
+      {/* Unified Training Sub-Tab Switcher: 🏋️ TẬP TẠ | 🏃 CARDIO */}
+      <SlidingSegmented
+        options={[
+          { key: 'strength', label: '🏋️ TẬP TẠ' },
+          { key: 'cardio', label: '🏃 CARDIO' },
+        ]}
+        value={subTab}
+        onChange={(v) => setSubTab(v as 'strength' | 'cardio')}
+        trackBg={lp.surfaceAlt}
+        trackBorder={lp.border}
+        pillBg={lp.accent}
+        activeColor={lp.onAccent}
+        inactiveColor={lp.ink}
+        fontFamily={lp.monoFont}
+        fontSize={10.5}
+        height={38}
+        radius={lp.chipRadius}
+      />
+
+      {/* Today Split Banner + AI Workout Architect + Weekly Split */}
       <LayoutCard contentStyle={{ padding: 13, gap: 9 }} routeColor={lp.accent3}>
         <View style={styles.rowBetween}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.microLbl, { fontFamily: lp.monoFont, color: lp.accent3 }]}>
               LỊCH HÔM NAY · {todayPlan?.type === 'rest' ? 'NGHỈ PHỤC HỒI' : todayPlan?.type.toUpperCase()}
             </Text>
@@ -816,15 +868,28 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
               {todayPlan?.label || 'Chưa đặt lịch tập'}
             </Text>
           </View>
-          <Pressable
-            onPress={() => setSplitOpen(true)}
-            style={[styles.planEditBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
-          >
-            <Ionicons name="calendar-outline" size={14} color={lp.ink} />
-            <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.ink }}>LỊCH TUẦN</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync();
+                playSound('switch');
+                setCoachOpen(true);
+              }}
+              style={[styles.planEditBtn, { backgroundColor: lp.accent2, borderColor: 'transparent' }]}
+            >
+              <Ionicons name="sparkles" size={13} color={lp.onAccent2} />
+              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.onAccent2 }}>AI COACH</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSplitOpen(true)}
+              style={[styles.planEditBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
+            >
+              <Ionicons name="calendar-outline" size={13} color={lp.ink} />
+              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink }}>LỊCH</Text>
+            </Pressable>
+          </View>
         </View>
-        {todayPlan?.type === 'strength' && todayPlan.exerciseIds.length > 0 && (
+        {subTab === 'strength' && todayPlan?.type === 'strength' && todayPlan.exerciseIds.length > 0 && (
           <Pressable
             onPress={loadTodaySplit}
             style={[styles.loadSplitBtn, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.buttonRadius }]}
@@ -836,6 +901,18 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
           </Pressable>
         )}
       </LayoutCard>
+
+      <DirectionalSlideView activeIndex={subTab === 'strength' ? 0 : 1} style={{ gap: 12 }}>
+      {subTab === 'cardio' ? (
+        <CardioLogPanel
+          selectedDate={selectedDate}
+          todayPlan={todayPlan}
+          existingSession={existing}
+          apiKey={apiKey}
+          onSaveSession={onSaveSession}
+        />
+      ) : (
+        <>
 
       {/* AI Text + Native Voice Input */}
       <LayoutCard contentStyle={{ padding: 13, gap: 9 }} routeColor={lp.accent}>
@@ -1486,6 +1563,50 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
             : `LƯU BUỔI TẬP (+${estimatedCals} KCAL VÀO NGÀY)`}
         </Text>
       </Pressable>
+        </>
+      )}
+      </DirectionalSlideView>
+
+      <WorkoutCoachModal
+        visible={coachOpen}
+        catalog={catalog}
+        workoutPlan={workoutPlan}
+        coachMemory={coachMemory}
+        muscleSummary={muscleSummary}
+        apiKey={apiKey}
+        onClose={() => setCoachOpen(false)}
+        onApplyPlan={(nextPlan) => {
+          onSavePlan(nextPlan);
+        }}
+        onAddExerciseToToday={(exId) => {
+          const def = catalog.find((c) => c.id === exId);
+          if (!def) return;
+          setSubTab(def.muscleGroup === 'cardio' ? 'cardio' : 'strength');
+          const hist = getExerciseHistory(def.id, sessions, existing?.id);
+          setExercises((prev) => [
+            ...prev,
+            def.muscleGroup === 'cardio'
+              ? {
+                  draftId: makeDraftId(),
+                  exerciseId: def.id,
+                  name: def.canonicalName,
+                  sets: [],
+                  cardio: defaultCardioMetrics(hist.lastCardio),
+                }
+              : {
+                  draftId: makeDraftId(),
+                  exerciseId: def.id,
+                  name: def.canonicalName,
+                  sets:
+                    hist.lastSets.length > 0
+                      ? hist.lastSets.slice(0, 3).map((s) => makeSet(s.weightKg, s.reps))
+                      : [makeSet(0, 10), makeSet(0, 10), makeSet(0, 10)],
+                },
+          ]);
+          setCoachOpen(false);
+        }}
+        onSaveMemoryFact={onSaveCoachMemoryFact}
+      />
 
       <ExercisePickerModal
         visible={pickerOpen}

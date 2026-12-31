@@ -63,7 +63,11 @@ import {
   syncStandingLocalReminders,
 } from './src/lib/notificationGuardian';
 import { computeReactiveAtmosphere } from './src/lib/atmosphereEngine';
-import { formatVersionStamp } from './src/lib/versionInfo';
+import { APP_BUILD_NUMBER, formatVersionStamp } from './src/lib/versionInfo';
+import {
+  buildUnifiedCardioSession,
+  updateAdaptiveCoachMemory,
+} from './src/lib/workoutSync';
 import { BootIntroOverlay } from './src/components/BootIntroOverlay';
 import type { OmniParsedItem } from './src/lib/omniParser';
 import { SPORT_META } from './src/types';
@@ -115,7 +119,8 @@ function LumiApp() {
   const [captureType, setCaptureType] = useState<EntryType>('meal');
   const [captureOmni, setCaptureOmni] = useState(false);
   const [editingEntry, setEditingEntry] = useState<LogEntry | null>(null);
-  const [diaryMode, setDiaryMode] = useState<'write' | 'strength'>('write');
+  const [diaryMode, setDiaryMode] = useState<'write' | 'strength' | 'legacy'>('write');
+  const [trainingSubTab, setTrainingSubTab] = useState<'strength' | 'cardio' | undefined>(undefined);
   const [autoLoadSplit, setAutoLoadSplit] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
@@ -166,10 +171,17 @@ function LumiApp() {
           ]);
           boot = { ...boot, seeded: true, entries: seed.entries, diaries: seed.diaries, chats: seed.chats };
         }
-        const ensuredSettings: UserSettings = boot.settings.sideloadRefreshedAt
-          ? boot.settings
-          : { ...boot.settings, sideloadRefreshedAt: new Date().toISOString() };
-        if (!boot.settings.sideloadRefreshedAt) {
+        // Auto-reset 7-day sideload shield whenever a fresh IPA buildNumber is installed!
+        const buildChanged = boot.settings.lastSeenBuildNumber !== APP_BUILD_NUMBER;
+        const needsShieldInit = !boot.settings.sideloadRefreshedAt || buildChanged;
+        const ensuredSettings: UserSettings = needsShieldInit
+          ? {
+              ...boot.settings,
+              sideloadRefreshedAt: new Date().toISOString(),
+              lastSeenBuildNumber: APP_BUILD_NUMBER,
+            }
+          : boot.settings;
+        if (needsShieldInit) {
           storage.saveSettings(ensuredSettings).catch(() => {});
         }
         setEntries(boot.entries);
@@ -507,7 +519,27 @@ function LumiApp() {
     }
   };
 
+  const openTrainingLog = (subTab?: 'strength' | 'cardio', dateOverride?: string, loadSplit = false) => {
+    if (dateOverride) setSelectedDate(dateOverride);
+    const targetPlan = dateOverride
+      ? workoutPlan.schedule[String(new Date(`${dateOverride}T12:00:00`).getDay()) as WeekdayKey]
+      : todayPlan;
+    const resolvedSub: 'strength' | 'cardio' =
+      subTab ??
+      (targetPlan && targetPlan.type !== 'rest' && targetPlan.type !== 'strength'
+        ? 'cardio'
+        : 'strength');
+    setDiaryMode('strength');
+    setTrainingSubTab(resolvedSub);
+    setAutoLoadSplit(loadSplit);
+    switchTab('diary');
+  };
+
   const openCapture = (type: EntryType) => {
+    if (type === 'workout') {
+      openTrainingLog();
+      return;
+    }
     setEditingEntry(null);
     setCaptureOmni(false);
     setCaptureType(type);
@@ -522,10 +554,28 @@ function LumiApp() {
   };
 
   const openEditEntry = (entry: LogEntry) => {
+    if (entry.type === 'workout') {
+      const sub: 'strength' | 'cardio' =
+        entry.workout?.sport && entry.workout.sport !== 'gym' ? 'cardio' : 'strength';
+      openTrainingLog(sub, entry.date, false);
+      return;
+    }
     setEditingEntry(entry);
     setCaptureOmni(false);
     setCaptureType(entry.type);
     setCaptureOpen(true);
+  };
+
+  const handleSaveCoachMemoryFact = async (fact: string) => {
+    const nextMem = updateAdaptiveCoachMemory({
+      current: settings.coachMemory,
+      sessions: strengthRef.current,
+      entries: entriesRef.current,
+      plan: workoutPlan,
+      catalog,
+      newUserFact: fact,
+    });
+    await handleSaveSettings({ ...settings, coachMemory: nextMem });
   };
 
   const handleSaveCombo = async (combo: SavedMealCombo) => {
@@ -579,30 +629,21 @@ function LumiApp() {
         const attachPhoto = !usedPhoto && photoUri ? photoUri : undefined;
         const attachB64 = attachPhoto ? photoBase64 : undefined;
         if (attachPhoto) usedPhoto = true;
-        await handleSaveEntry(
-          {
-            id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            type: 'workout',
-            date: selectedDate,
-            createdAt: new Date().toISOString(),
-            title: item.title,
-            photoUri: attachPhoto,
-            accentEmoji: SPORT_META[item.sport].icon,
-            accentBg1: '#EBF3FF',
-            accentBg2: '#D9E8FF',
-            calories: item.caloriesBurned,
-            workout: {
-              sport: item.sport,
-              durationMin: item.durationMin,
-              distanceKm: item.distanceKm,
-              pace: item.pace,
-              avgHr: item.avgHr,
-              caloriesBurned: item.caloriesBurned,
-              source: 'ai',
-            },
-          },
-          attachB64
-        );
+        // Unified 2-way sync: Omni workouts write into StrengthSession + FIELD LOG + Daily Quest!
+        const existingSess = strengthRef.current.find((s) => s.date === selectedDate);
+        const { session } = buildUnifiedCardioSession({
+          date: selectedDate,
+          sport: item.sport,
+          title: item.title,
+          durationMin: item.durationMin,
+          distanceKm: item.distanceKm,
+          pace: item.pace,
+          avgHr: item.avgHr,
+          caloriesBurned: item.caloriesBurned,
+          photoUri: attachPhoto,
+          existingSession: existingSess,
+        });
+        await handleSaveStrengthSession(session, attachB64);
       } else if (item.kind === 'diary') {
         const existingDiary = diariesRef.current.find((d) => d.date === selectedDate);
         const mergedContent = existingDiary?.content
@@ -1436,8 +1477,12 @@ function LumiApp() {
             onChangeDate={setSelectedDate}
             entries={entries}
             diary={todayDiary}
+            diaries={diaries}
             diariesCount={diaries.length}
             strengthSessions={strengthSessions}
+            workoutPlan={workoutPlan}
+            stepsMap={stepsMap}
+            weightsMap={weightsMap}
             todayPlan={todayPlan}
             settings={settings}
             onOpenCapture={openCapture}
@@ -1445,16 +1490,13 @@ function LumiApp() {
             onDeleteEntry={handleDeleteEntry}
             onToggleFavorite={handleToggleFavorite}
             onQuickAddFavorite={handleQuickAddFavorite}
+            onSaveSettings={handleSaveSettings}
             onGoToDiary={() => {
               setDiaryMode('write');
               setAutoLoadSplit(false);
               switchTab('diary');
             }}
-            onOpenStrengthToday={() => {
-              setDiaryMode('strength');
-              setAutoLoadSplit(true);
-              switchTab('diary');
-            }}
+            onOpenStrengthToday={(subTab) => openTrainingLog(subTab, undefined, true)}
             onGoToAI={() => switchTab('ai')}
             onGoToMoments={() => switchTab('moments')}
             paused={homeBackdropPaused}
@@ -1481,15 +1523,19 @@ function LumiApp() {
             catalog={catalog}
             strengthSessions={strengthSessions}
             workoutPlan={workoutPlan}
+            weightsMap={weightsMap}
             settings={settings}
             apiKey={settings.geminiApiKey}
             initialMode={diaryMode}
+            initialTrainingSubTab={trainingSubTab}
             autoLoadTodaySplit={autoLoadSplit}
             onSaveDiary={handleSaveDiary}
             onDeleteDiary={handleDeleteDiary}
             onSaveStrengthSession={handleSaveStrengthSession}
             onUpdateCatalog={handleUpdateCatalog}
             onSaveWorkoutPlan={handleSaveWorkoutPlan}
+            onSaveSettings={handleSaveSettings}
+            onSaveCoachMemoryFact={handleSaveCoachMemoryFact}
             onEditEntry={openEditEntry}
           />
         )}

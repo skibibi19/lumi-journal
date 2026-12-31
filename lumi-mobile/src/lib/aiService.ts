@@ -1,5 +1,6 @@
 import type {
   CardioMetrics,
+  CoachMemory,
   DailyWeightMap,
   DaySplitPlan,
   DiaryEntry,
@@ -1595,4 +1596,227 @@ Lưu ý: "weightKg" chỉ điền khi người dùng nói về cân nặng cơ t
       : undefined;
 
   return { meals, weightKg, workouts, diary, modelUsed: model };
+}
+
+/**
+ * v3.3.0: Self-learning AI Workout Architect inside Unified Training Log.
+ */
+export async function askWorkoutCoachWithAI(opts: {
+  question: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  catalog: ExerciseDef[];
+  workoutPlan: WeeklyWorkoutPlan;
+  coachMemory?: CoachMemory;
+  muscleSummary?: string;
+  apiKey?: string;
+}): Promise<{
+  reply: string;
+  suggestedPlan?: WeeklyWorkoutPlan;
+  suggestedExerciseIds?: string[];
+  learnedFact?: string;
+  usedLiveAI: boolean;
+}> {
+  const q = opts.question.trim();
+  const key = opts.apiKey?.trim();
+
+  if (!key) {
+    const low = q.toLowerCase();
+    const wantsPlan = /lịch|giáo án|split|buổi\/tuần|tuần|bơi|chạy/.test(low);
+    const wantsSwap = /đau|mỏi|thay|bài|vai|lưng|ngực|chân|tay/.test(low);
+    if (wantsPlan) {
+      const includeSwim = /bơi|swim/.test(low);
+      const includeRun = /chạy|run/.test(low);
+      const base = opts.workoutPlan;
+      const nextSchedule: Record<WeekdayKey, WeeklyWorkoutPlan['schedule'][WeekdayKey]> = {
+        ...base.schedule,
+        '1': {
+          label: 'Push · Ngực Vai Tay sau',
+          type: 'strength',
+          exerciseIds: ['barbell_bench_press', 'incline_db_press', 'db_lateral_raise', 'triceps_pushdown'],
+          targetNote: 'Tập trung kỹ thuật & Progressive Overload',
+        },
+        '2': includeSwim
+          ? {
+              label: 'Bơi tự do 1000m',
+              type: 'swim',
+              exerciseIds: ['swimming'],
+              targetDistanceKm: 1,
+              targetDurationMin: 30,
+              targetNote: 'Giữ nhịp thở đều 1000m',
+            }
+          : {
+              label: 'Pull · Lưng Xô Tay trước',
+              type: 'strength',
+              exerciseIds: ['pull_up', 'lat_pulldown', 'barbell_row', 'barbell_curl'],
+            },
+        '3': {
+          label: 'Legs · Đùi Mông Core',
+          type: 'strength',
+          exerciseIds: ['barbell_squat', 'romanian_deadlift', 'leg_press', 'plank'],
+        },
+        '4': {
+          label: 'Nghỉ phục hồi',
+          type: 'rest',
+          exerciseIds: [],
+          targetNote: 'Giãn cơ, ngủ đủ & nạp đủ Đạm',
+        },
+        '5': {
+          label: 'Upper · Thân trên cân bằng',
+          type: 'strength',
+          exerciseIds: ['overhead_press', 'cable_row', 'db_bench_press', 'face_pull'],
+        },
+        '6': includeRun
+          ? {
+              label: 'Chạy bộ Zone 2 · 5km',
+              type: 'run',
+              exerciseIds: ['treadmill_run'],
+              targetDistanceKm: 5,
+              targetDurationMin: 32,
+            }
+          : includeSwim
+            ? {
+                label: 'Bơi bền 1000m',
+                type: 'swim',
+                exerciseIds: ['swimming'],
+                targetDistanceKm: 1,
+                targetDurationMin: 30,
+              }
+            : {
+                label: 'Cardio 5km hoặc Core',
+                type: 'run',
+                exerciseIds: ['treadmill_run'],
+                targetDistanceKm: 5,
+                targetDurationMin: 30,
+              },
+        '0': {
+          label: 'Nghỉ phục hồi',
+          type: 'rest',
+          exerciseIds: [],
+        },
+      };
+      return {
+        reply:
+          'Mình đã dựng sẵn giáo án cân bằng Tạ + Cardio (có ngày nghỉ phục hồi rõ ràng, tự đồng bộ Daily Quest). Bạn bấm "Áp dụng vào Lịch Tuần" bên dưới để nạp ngay — gắn thêm Gemini API Key trong CFG nếu muốn AI tùy biến sâu hơn nhé!',
+        suggestedPlan: { reminderTime: base.reminderTime || '17:30', schedule: nextSchedule },
+        learnedFact: includeSwim ? 'Ưu tiên giáo án kết hợp Tạ + Bơi 1000m' : undefined,
+        usedLiveAI: false,
+      };
+    }
+
+    if (wantsSwap) {
+      const hits = suggestExercises(q, opts.catalog, 3);
+      return {
+        reply:
+          hits.length > 0
+            ? `Gợi ý nhanh từ danh mục chuẩn của bạn: ${hits.map((h) => h.canonicalName).join(', ')}. ${opts.muscleSummary ?? ''}`
+            : `Bạn có thể chọn bài nhẹ khớp hơn từ danh mục bài tập. ${opts.muscleSummary ?? ''}`,
+        suggestedExerciseIds: hits.map((h) => h.id),
+        usedLiveAI: false,
+      };
+    }
+
+    return {
+      reply: `Trợ lý cục bộ sẵn sàng! ${opts.muscleSummary ?? ''} Hãy hỏi kiểu: "Lên lịch 4 buổi tạ + 2 buổi bơi 1000m" hoặc "Đau vai nên thay bài ngực nào?".`,
+      usedLiveAI: false,
+    };
+  }
+
+  const catalogLines = opts.catalog
+    .map((e) => `${e.id}: ${e.canonicalName} (${e.muscleGroup}/${e.equipment})`)
+    .join('\n');
+  const memoryLines =
+    opts.coachMemory?.learnedFacts?.length
+      ? opts.coachMemory.learnedFacts.join('; ')
+      : 'Chưa có ghi nhớ trước đó';
+  const recentHist = opts.history
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? 'User' : 'Coach'}: ${m.content}`)
+    .join('\n');
+
+  const prompt = `Bạn là AI Workout Architect tự học bên trong app Vault. Trả lời ngắn gọn, thực chiến, bằng tiếng Việt.
+BỘ NHỚ ĐÃ HỌC VỀ USER: ${memoryLines}
+TRẠNG THÁI PHỤC HỒI CƠ HIỆN TẠI: ${opts.muscleSummary || 'Sẵn sàng'}
+LỊCH TUẦN HIỆN TẠI: ${JSON.stringify(opts.workoutPlan)}
+HỘI THOẠI GẦN ĐÂY:
+${recentHist}
+
+CÂU HỎI MỚI CỦA USER: "${q}"
+
+DANH MỤC BÀI TẬP CHUẨN (CHỈ DÙNG ID TRONG DANH SÁCH NÀY):
+${catalogLines}
+
+Trả lời DUY NHẤT JSON hợp lệ, không markdown:
+{
+  "reply": "Câu tư vấn súc tích, rõ ràng, tối đa 5-6 dòng",
+  "learnedFact": "1 ghi nhớ ngắn cần lưu về sở thích/chấn thương/mục tiêu user nếu có, ngược lại null",
+  "suggestedExerciseIds": ["id1","id2"],
+  "suggestedPlan": null hoặc {"reminderTime":"17:30","schedule":{"1":{"label":"...","type":"strength"|"run"|"swim"|"cycle"|"rest","exerciseIds":["..."],"targetDistanceKm":null,"targetDurationMin":null,"targetNote":"..."},"2":...,"3":...,"4":...,"5":...,"6":...,"0":...}}
+}`;
+
+  const { json } = await generateWithFailover(
+    key,
+    () => ({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.28, responseMimeType: 'application/json' },
+    }),
+    false,
+    false
+  );
+
+  const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(cands[0]?.content?.parts ?? []));
+  const reply = String(parsed.reply || 'Mình đã cập nhật phân tích buổi tập cho bạn.');
+  const learnedFact =
+    typeof parsed.learnedFact === 'string' && parsed.learnedFact.trim().length >= 4
+      ? parsed.learnedFact.trim()
+      : undefined;
+
+  const validCatIds = new Set(opts.catalog.map((e) => e.id));
+  const suggestedExerciseIds = Array.isArray(parsed.suggestedExerciseIds)
+    ? (parsed.suggestedExerciseIds as unknown[])
+        .map((x) => String(x))
+        .filter((id) => validCatIds.has(id))
+        .slice(0, 4)
+    : undefined;
+
+  let suggestedPlan: WeeklyWorkoutPlan | undefined;
+  const rawPlan = parsed.suggestedPlan as Record<string, unknown> | null | undefined;
+  if (rawPlan && typeof rawPlan === 'object' && rawPlan.schedule && typeof rawPlan.schedule === 'object') {
+    const rawSched = rawPlan.schedule as Record<string, Record<string, unknown>>;
+    const days: WeekdayKey[] = ['1', '2', '3', '4', '5', '6', '0'];
+    const validTypes = ['strength', 'run', 'swim', 'cycle', 'rest'];
+    const built = {} as Record<WeekdayKey, WeeklyWorkoutPlan['schedule'][WeekdayKey]>;
+    for (const dk of days) {
+      const d = rawSched[dk] ?? {};
+      const t = validTypes.includes(String(d.type)) ? String(d.type) : 'rest';
+      const exIds = Array.isArray(d.exerciseIds)
+        ? (d.exerciseIds as unknown[]).map((x) => String(x)).filter((id) => validCatIds.has(id))
+        : [];
+      const distKm = Number(d.targetDistanceKm);
+      const durMin = Number(d.targetDurationMin);
+      built[dk] = {
+        label: String(d.label || (t === 'rest' ? 'Nghỉ phục hồi' : 'Buổi tập')),
+        type: t as WeeklyWorkoutPlan['schedule'][WeekdayKey]['type'],
+        exerciseIds: exIds,
+        targetDistanceKm: Number.isFinite(distKm) && distKm > 0 ? Number(distKm.toFixed(2)) : undefined,
+        targetDurationMin: Number.isFinite(durMin) && durMin > 0 ? Math.round(durMin) : undefined,
+        targetNote: d.targetNote ? String(d.targetNote) : undefined,
+      };
+    }
+    suggestedPlan = {
+      reminderTime:
+        typeof rawPlan.reminderTime === 'string' && rawPlan.reminderTime.includes(':')
+          ? rawPlan.reminderTime
+          : opts.workoutPlan.reminderTime || '17:30',
+      schedule: built,
+    };
+  }
+
+  return {
+    reply,
+    suggestedPlan,
+    suggestedExerciseIds,
+    learnedFact,
+    usedLiveAI: true,
+  };
 }
