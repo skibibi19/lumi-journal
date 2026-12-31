@@ -21,6 +21,7 @@ import type {
   WeeklyWorkoutPlan,
 } from '../types';
 import { askWorkoutCoachWithAI, getActiveAIProfile } from '../lib/aiService';
+import { resolveWeeklyPlanPreview } from '../lib/planPreview';
 import { playSound } from '../lib/soundEngine';
 import { useLayout } from '../lib/layoutContext';
 import { DISPLAY, MONO, SANS, SANS_BOLD } from '../theme';
@@ -311,40 +312,109 @@ export const WorkoutCoachModal: React.FC<WorkoutCoachModalProps> = ({
                       </Text>
                     ) : null}
 
-                    {/* 1-Tap Apply Suggested Weekly Plan */}
+                    {/* Structured T2-CN Preview + 1-Tap Apply Suggested Weekly Plan */}
                     {m.suggestedPlan && (
-                      <Pressable
-                        onPress={() => {
-                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                          playSound('success', lp.id);
-                          onApplyPlan(m.suggestedPlan!);
-                          setMessages((prev) =>
-                            prev.map((x) => (x.id === m.id ? { ...x, appliedPlan: true } : x))
-                          );
-                        }}
-                        style={[
-                          styles.applyBtn,
-                          {
-                            backgroundColor: m.appliedPlan ? '#16A34A' : lp.accent2,
-                            borderRadius: lp.chipRadius,
-                          },
-                        ]}
-                      >
-                        <Ionicons
-                          name={m.appliedPlan ? 'checkmark-circle' : 'calendar'}
-                          size={15}
-                          color={m.appliedPlan ? '#FFFFFF' : lp.onAccent2}
-                        />
-                        <Text
+                      <View style={{ marginTop: 10, gap: 7 }}>
+                        <View
                           style={{
-                            fontFamily: lp.monoFont,
-                            fontSize: 10.5,
-                            color: m.appliedPlan ? '#FFFFFF' : lp.onAccent2,
+                            borderWidth: 1,
+                            borderColor: lp.border,
+                            backgroundColor: lp.cardBg,
+                            borderRadius: 12,
+                            padding: 9,
+                            gap: 6,
                           }}
                         >
-                          {m.appliedPlan ? 'ĐÃ ÁP DỤNG VÀO LỊCH TUẦN ✓' : 'ÁP DỤNG NGAY VÀO LỊCH TUẦN'}
-                        </Text>
-                      </Pressable>
+                          <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.accent3 }}>
+                            XEM TRƯỚC LỊCH TUẦN (T2–CN)
+                          </Text>
+                          {resolveWeeklyPlanPreview(m.suggestedPlan, catalog).map((row) => (
+                            <View
+                              key={row.weekday}
+                              style={{
+                                flexDirection: 'row',
+                                gap: 7,
+                                alignItems: 'flex-start',
+                                paddingTop: 4,
+                                borderTopWidth: row.weekday === '1' ? 0 : StyleSheet.hairlineWidth,
+                                borderTopColor: lp.border,
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  fontFamily: lp.monoFont,
+                                  fontSize: 10,
+                                  color: row.plan.type === 'rest' ? lp.tertiary : lp.accent,
+                                  width: 24,
+                                }}
+                              >
+                                {row.shortLabel}
+                              </Text>
+                              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                <Text
+                                  style={{
+                                    fontFamily: SANS_BOLD,
+                                    fontSize: 12,
+                                    color: row.plan.type === 'rest' ? lp.muted : lp.ink,
+                                  }}
+                                >
+                                  {row.plan.label}
+                                </Text>
+                                {row.plan.type !== 'rest' && (
+                                  <Text
+                                    style={{
+                                      fontFamily: SANS,
+                                      fontSize: 11,
+                                      color: lp.muted,
+                                      lineHeight: 15,
+                                    }}
+                                  >
+                                    {row.exercises.length > 0
+                                      ? row.exercises.map((e) => e.canonicalName).join(' · ')
+                                      : row.targetBadges.length > 0
+                                        ? `🎯 ${row.targetBadges.join(' · ')}`
+                                        : row.plan.targetNote || 'Xem & tùy chỉnh thêm trong Lịch tuần'}
+                                  </Text>
+                                )}
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+
+                        <Pressable
+                          onPress={() => {
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                            playSound('success', lp.id);
+                            onApplyPlan(m.suggestedPlan!);
+                            setMessages((prev) =>
+                              prev.map((x) => (x.id === m.id ? { ...x, appliedPlan: true } : x))
+                            );
+                          }}
+                          style={[
+                            styles.applyBtn,
+                            {
+                              marginTop: 0,
+                              backgroundColor: m.appliedPlan ? '#16A34A' : lp.accent2,
+                              borderRadius: lp.chipRadius,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name={m.appliedPlan ? 'checkmark-circle' : 'calendar'}
+                            size={15}
+                            color={m.appliedPlan ? '#FFFFFF' : lp.onAccent2}
+                          />
+                          <Text
+                            style={{
+                              fontFamily: lp.monoFont,
+                              fontSize: 10.5,
+                              color: m.appliedPlan ? '#FFFFFF' : lp.onAccent2,
+                            }}
+                          >
+                            {m.appliedPlan ? 'ĐÃ ÁP DỤNG VÀO LỊCH TUẦN ✓' : 'ÁP DỤNG NGAY VÀO LỊCH TUẦN'}
+                          </Text>
+                        </Pressable>
+                      </View>
                     )}
 
                     {/* 1-Tap Insert Suggested Exercises into Today */}

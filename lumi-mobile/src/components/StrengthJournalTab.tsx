@@ -23,6 +23,7 @@ import { persistPhotoToDocuments } from '../lib/photoHelpers';
 import { EntryVisual } from './EntryVisual';
 import {
   MUSCLE_META,
+  WEEKDAY_ORDER,
   type CardioMetrics,
   type CoachMemory,
   type ExerciseDef,
@@ -61,6 +62,7 @@ import { DISPLAY, MONO, SANS, SANS_BOLD, useTheme } from '../theme';
 import { GlassCard } from './LiquidGlass';
 import { ExercisePickerModal } from './ExercisePickerModal';
 import { WeeklySplitModal } from './WeeklySplitModal';
+import { formatDayPlanTargets, resolveDayPlanExercises } from '../lib/planPreview';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutCard } from './LayoutPrimitives';
 
@@ -229,6 +231,19 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     Array<{ id: string; name: string; confidence: number }>
   >([]);
   const [splitOpen, setSplitOpen] = useState(false);
+  const [peekWeekday, setPeekWeekday] = useState<WeekdayKey>(dayKey);
+
+  useEffect(() => {
+    setPeekWeekday(dayKey);
+  }, [dayKey]);
+
+  const peekPlan = workoutPlan.schedule[peekWeekday];
+  const peekMeta = WEEKDAY_ORDER.find((w) => w.key === peekWeekday);
+  const peekExercises = useMemo(
+    () => resolveDayPlanExercises(peekPlan, catalog),
+    [peekPlan, catalog]
+  );
+  const peekTargets = useMemo(() => formatDayPlanTargets(peekPlan), [peekPlan]);
 
   useEffect(() => {
     const found = sessions.find((s) => s.date === selectedDate);
@@ -338,14 +353,17 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
     return count;
   }, [exercises, catalog, sessions, existing?.id]);
 
-  const loadTodaySplit = () => {
-    if (!todayPlan || todayPlan.exerciseIds.length === 0) {
+  const loadSplitForDay = (targetDayKey: WeekdayKey) => {
+    const planForDay = workoutPlan.schedule[targetDayKey];
+    if (!planForDay || planForDay.exerciseIds.length === 0) {
+      setPeekWeekday(targetDayKey);
       setSplitOpen(true);
       return;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    setSessionTitle(todayPlan.label);
-    const loaded: DraftExercise[] = todayPlan.exerciseIds
+    playSound('success', lp.id);
+    setSessionTitle(planForDay.label);
+    const loaded: DraftExercise[] = planForDay.exerciseIds
       .map((id) => catalog.find((c) => c.id === id))
       .filter((x): x is ExerciseDef => Boolean(x))
       .map((def) => {
@@ -370,7 +388,8 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         };
       });
     setExercises(loaded);
-    setNotice(`Đã nạp ${loaded.length} bài từ lịch "${todayPlan.label}".`);
+    setSubTab('strength');
+    setNotice(`Đã nạp ${loaded.length} bài từ lịch "${planForDay.label}".`);
   };
 
   const appendParsedItems = (items: ParsedStrengthExerciseItem[]) => {
@@ -857,15 +876,18 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         radius={lp.chipRadius}
       />
 
-      {/* Today Split Banner + AI Workout Architect + Weekly Split */}
+      {/* Weekly Schedule Quick-Peek (T2-CN) + Exercise Preview + AI Coach */}
       <LayoutCard contentStyle={{ padding: 13, gap: 9 }} routeColor={lp.accent3}>
         <View style={styles.rowBetween}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[styles.microLbl, { fontFamily: lp.monoFont, color: lp.accent3 }]}>
-              LỊCH HÔM NAY · {todayPlan?.type === 'rest' ? 'NGHỈ PHỤC HỒI' : todayPlan?.type.toUpperCase()}
+              {peekWeekday === dayKey
+                ? `LỊCH HÔM NAY (${peekMeta?.short ?? ''})`
+                : `XEM LỊCH ${peekMeta?.full.toUpperCase() ?? ''}`}{' '}
+              · {peekPlan?.type === 'rest' ? 'NGHỈ PHỤC HỒI' : peekPlan?.type.toUpperCase()}
             </Text>
-            <Text style={[styles.planTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]} numberOfLines={1}>
-              {todayPlan?.label || 'Chưa đặt lịch tập'}
+            <Text style={[styles.planTitle, { fontFamily: lp.cardTitleFont, color: lp.ink }]} numberOfLines={2}>
+              {peekPlan?.label || 'Chưa đặt lịch tập'}
             </Text>
           </View>
           <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
@@ -881,22 +903,147 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
               <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.onAccent2 }}>AI COACH</Text>
             </Pressable>
             <Pressable
-              onPress={() => setSplitOpen(true)}
+              onPress={() => {
+                Haptics.selectionAsync();
+                setSplitOpen(true);
+              }}
               style={[styles.planEditBtn, { backgroundColor: lp.surfaceAlt, borderColor: lp.border }]}
             >
               <Ionicons name="calendar-outline" size={13} color={lp.ink} />
-              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink }}>LỊCH</Text>
+              <Text style={{ fontFamily: lp.monoFont, fontSize: 9.5, color: lp.ink }}>SỬA LỊCH</Text>
             </Pressable>
           </View>
         </View>
-        {subTab === 'strength' && todayPlan?.type === 'strength' && todayPlan.exerciseIds.length > 0 && (
+
+        {/* T2 -> CN Quick-Peek Strip */}
+        <View style={{ flexDirection: 'row', gap: 5 }}>
+          {WEEKDAY_ORDER.map(({ key, short }) => {
+            const d = workoutPlan.schedule[key];
+            const active = peekWeekday === key;
+            const isToday = dayKey === key;
+            const isRest = !d || d.type === 'rest';
+            return (
+              <Pressable
+                key={key}
+                onPress={() => {
+                  Haptics.selectionAsync();
+                  playSound('tap', lp.id);
+                  setPeekWeekday(key);
+                }}
+                style={{
+                  flex: 1,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  paddingVertical: 6,
+                  borderRadius: lp.chipRadius,
+                  borderWidth: 1,
+                  borderColor: active ? lp.accent3 : lp.border,
+                  backgroundColor: active ? lp.accent3 : lp.surfaceAlt,
+                  opacity: isRest && !active ? 0.62 : 1,
+                }}
+              >
+                <Text
+                  style={{
+                    fontFamily: lp.monoFont,
+                    fontSize: 10,
+                    color: active ? '#FFFFFF' : lp.ink,
+                  }}
+                >
+                  {short}
+                </Text>
+                <View
+                  style={{
+                    width: 4,
+                    height: 4,
+                    borderRadius: 2,
+                    marginTop: 2,
+                    backgroundColor: isToday
+                      ? active
+                        ? '#FFFFFF'
+                        : lp.accent
+                      : 'transparent',
+                  }}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {/* Scheduled Targets + Note + Exercise Chips for the peeked day */}
+        {(peekTargets.length > 0 || peekPlan?.targetNote || peekExercises.length > 0) && (
+          <View
+            style={{
+              backgroundColor: lp.surfaceAlt,
+              borderColor: lp.border,
+              borderWidth: 1,
+              borderRadius: lp.innerRadius,
+              padding: 9,
+              gap: 6,
+            }}
+          >
+            {peekTargets.length > 0 && (
+              <Text style={{ fontFamily: lp.monoFont, fontSize: 10, color: lp.accent3 }}>
+                🎯 MỤC TIÊU: {peekTargets.join(' · ')}
+              </Text>
+            )}
+            {peekPlan?.targetNote ? (
+              <Text style={{ fontFamily: SANS, fontSize: 12, color: lp.muted, lineHeight: 17 }}>
+                {peekPlan.targetNote}
+              </Text>
+            ) : null}
+            {peekExercises.length > 0 ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                {peekExercises.map((exDef, i) => (
+                  <View
+                    key={`${peekWeekday}-${exDef.id}`}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      paddingHorizontal: 8,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      backgroundColor: lp.cardBg,
+                      borderWidth: 1,
+                      borderColor: lp.border,
+                    }}
+                  >
+                    <Text style={{ fontFamily: lp.monoFont, fontSize: 9, color: lp.tertiary }}>
+                      {i + 1}.
+                    </Text>
+                    <Text style={{ fontFamily: SANS_BOLD, fontSize: 11, color: lp.ink }}>
+                      {exDef.canonicalName}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : peekPlan?.type !== 'rest' ? (
+              <Pressable onPress={() => setSplitOpen(true)}>
+                <Text style={{ fontFamily: SANS, fontSize: 11.5, color: lp.accent3 }}>
+                  Chưa gắn bài mẫu cho {peekMeta?.full} — chạm "SỬA LỊCH" để thêm bài →
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
+
+        {peekExercises.length > 0 && (
           <Pressable
-            onPress={loadTodaySplit}
-            style={[styles.loadSplitBtn, { backgroundColor: lp.accent2, borderColor: 'transparent', borderRadius: lp.buttonRadius }]}
+            onPress={() => loadSplitForDay(peekWeekday)}
+            style={[
+              styles.loadSplitBtn,
+              {
+                backgroundColor: lp.accent2,
+                borderColor: 'transparent',
+                borderRadius: lp.buttonRadius,
+              },
+            ]}
           >
             <Ionicons name="flash-outline" size={15} color={lp.onAccent2} />
             <Text style={{ fontFamily: lp.monoFont, fontSize: 11, color: lp.onAccent2 }}>
-              NẠP {todayPlan.exerciseIds.length} BÀI TỪ LỊCH HÔM NAY
+              {peekWeekday === dayKey
+                ? `NẠP ${peekExercises.length} BÀI TỪ LỊCH HÔM NAY`
+                : `NẠP ${peekExercises.length} BÀI CỦA ${peekMeta?.short} VÀO HÔM NAY`}
             </Text>
           </Pressable>
         )}
@@ -1623,8 +1770,10 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         plan={workoutPlan}
         catalog={catalog}
         apiKey={apiKey}
+        initialFocusDay={peekWeekday}
         onClose={() => setSplitOpen(false)}
         onSave={onSavePlan}
+        onUpdateCatalog={onUpdateCatalog}
       />
 
       <PlateWarmupModal
