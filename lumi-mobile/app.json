@@ -2,7 +2,7 @@
   "expo": {
     "name": "Vault",
     "slug": "lumi-journal",
-    "version": "3.3.2",
+    "version": "3.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -12,7 +12,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.lumi.journal",
-      "buildNumber": "21",
+      "buildNumber": "22",
       "infoPlist": {
         "NSCameraUsageDescription": "Vault cần quyền camera để chụp nhanh khoảnh khắc kiểu Locket và món ăn của bạn.",
         "NSPhotoLibraryUsageDescription": "Vault cần quyền thư viện ảnh để lưu và chọn ảnh cho nhật ký & món ăn.",
@@ -22,7 +22,7 @@
     },
     "android": {
       "package": "com.lumi.journal",
-      "versionCode": 21,
+      "versionCode": 22,
       "adaptiveIcon": {
         "backgroundColor": "#1D1D1F",
         "foregroundImage": "./assets/android-icon-foreground.png",

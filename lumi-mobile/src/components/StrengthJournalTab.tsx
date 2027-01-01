@@ -63,6 +63,7 @@ import { GlassCard } from './LiquidGlass';
 import { ExercisePickerModal } from './ExercisePickerModal';
 import { WeeklySplitModal } from './WeeklySplitModal';
 import { formatDayPlanTargets, resolveDayPlanExercises } from '../lib/planPreview';
+import { mergeClipExercisesIntoDay } from '../lib/videoClipHelpers';
 import { useLayout } from '../lib/layoutContext';
 import { LayoutCard } from './LayoutPrimitives';
 
@@ -1724,6 +1725,24 @@ export const StrengthJournalTab: React.FC<StrengthJournalTabProps> = ({
         onClose={() => setCoachOpen(false)}
         onApplyPlan={(nextPlan) => {
           onSavePlan(nextPlan);
+        }}
+        onAddExercisesToCatalog={(defs) => {
+          const existingIds = new Set(catalog.map((c) => c.id));
+          const toAdd = defs.filter((d) => !existingIds.has(d.id));
+          if (toAdd.length > 0) {
+            onUpdateCatalog([...catalog, ...toAdd]);
+          }
+        }}
+        onApplyExercisesToDay={(weekday, exerciseIds, mode, noteAppend) => {
+          const nextPlan = mergeClipExercisesIntoDay(
+            workoutPlan,
+            weekday,
+            exerciseIds,
+            mode,
+            noteAppend
+          );
+          onSavePlan(nextPlan);
+          setPeekWeekday(weekday);
         }}
         onAddExerciseToToday={(exId) => {
           const def = catalog.find((c) => c.id === exId);

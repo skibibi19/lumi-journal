@@ -17,6 +17,15 @@ import { matchExerciseByAlias, suggestExercises } from './exerciseCatalog';
 import { shiftDateKey } from './dateUtils';
 import { computeDailyTargets } from './tdee';
 import { matchLocalFood } from './vietnameseFoods';
+import {
+  normalizeClipExercises,
+  resolveClipMediaResolution,
+  type RawClipExerciseInput,
+  type VideoClipAnalysisResult,
+  type VideoClipDetailMode,
+  type VideoClipFormFix,
+  type VideoClipMode,
+} from './videoClipHelpers';
 
 export interface EstimatedWorkoutResult {
   sport: SportType;
@@ -379,11 +388,13 @@ async function generateWithFailover(
         timeoutMs
       );
 
-      // If a model rejects thinkingConfig or google_search with 400, retry same model cleanly without them
-      if (!res.ok && res.status === 400 && (preferThinking || preferSearch || injectedFastThinking)) {
+      // If a model rejects thinkingConfig, mediaResolution or google_search with 400, retry same model cleanly without them
+      const hasMediaRes = Boolean(genCfg.mediaResolution);
+      if (!res.ok && res.status === 400 && (preferThinking || preferSearch || injectedFastThinking || hasMediaRes)) {
         const cleanBody = buildBody(model, { allowThinking: false, allowSearch: false });
         const cleanCfg = { ...((cleanBody.generationConfig as Record<string, unknown>) ?? {}) };
         delete cleanCfg.thinkingConfig;
+        delete cleanCfg.mediaResolution;
         res = await fetchWithTimeout(
           endpoint,
           {
@@ -1976,6 +1987,262 @@ Trả lời DUY NHẤT JSON hợp lệ, không markdown:
     suggestedPlan,
     suggestedExerciseIds,
     learnedFact,
+    modelUsed: model,
+    usedLiveAI: true,
+  };
+}
+
+/**
+ * AI Engine v3 — Native Video Clip Coach & Form Checker:
+ * Watches both visual movement/on-screen text AND spoken audio from:
+ * - Uploaded local video clips (TikTok / Instagram Reels / Self-recorded form check via Gemini Files API)
+ * - Public YouTube / YouTube Shorts URLs (direct zero-upload fileUri!)
+ * Evaluates scientific validity, compares directly with user's WeeklyWorkoutPlan, MuscleRecovery & CoachMemory,
+ * and returns 1-tap structured exercises ready to add into Exercise Catalog & Weekly Plan.
+ */
+export async function analyzeWorkoutVideoClipWithAI(opts: {
+  source:
+    | { kind: 'uploaded_file'; fileUri: string; mimeType: string; label?: string }
+    | { kind: 'youtube_url'; url: string; label?: string };
+  mode: VideoClipMode;
+  detailMode?: VideoClipDetailMode;
+  userNote?: string;
+  catalog: ExerciseDef[];
+  workoutPlan: WeeklyWorkoutPlan;
+  coachMemory?: CoachMemory;
+  muscleSummary?: string;
+  apiKey?: string;
+}): Promise<VideoClipAnalysisResult> {
+  const key = opts.apiKey?.trim() || '';
+  const detailMode: VideoClipDetailMode = opts.detailMode ?? 'fast';
+
+  if (!key) {
+    // Rich offline demo preview so UI & 1-tap import can still be inspected without an API key
+    const demoExercises = normalizeClipExercises(
+      opts.mode === 'form_check'
+        ? [
+            {
+              name: 'Barbell Squat',
+              muscleGroup: 'legs',
+              equipment: 'barbell',
+              setsRepsHint: '4×5 @ RPE 7.5',
+              techniqueCue: 'Giữ gồng core (brace), gối mở theo mũi chân và hạ hông song song.',
+            },
+          ]
+        : [
+            {
+              name: 'Plyo Depth Jump',
+              muscleGroup: 'legs',
+              equipment: 'bodyweight',
+              setsRepsHint: '3×5 · nghỉ 120s',
+              techniqueCue: 'Tiếp đất êm bằng nửa trước bàn chân, bật ngay lên cao nhất có thể.',
+            },
+            {
+              name: 'Nordic Hamstring Curl',
+              muscleGroup: 'legs',
+              equipment: 'bodyweight',
+              setsRepsHint: '3×6 · hạ chậm 3s',
+              techniqueCue: 'Giữ thẳng trục vai-hông-gối, kiểm soát pha hạ gân kheo.',
+            },
+          ],
+      opts.catalog
+    );
+    return {
+      clipTitle:
+        opts.mode === 'form_check'
+          ? 'Demo Chấm Form Video (Chưa gắn Gemini API Key)'
+          : 'Demo Phân Tích Clip Giáo Án (Chưa gắn Gemini API Key)',
+      mode: opts.mode,
+      verdictScore: 8,
+      verdictBadge: opts.mode === 'form_check' ? 'CẦN KEY ĐỂ SOI FORM THẬT' : 'BẢN XEM TRƯỚC OFFLINE',
+      summary:
+        opts.mode === 'form_check'
+          ? 'Gắn Gemini API Key trong Cài đặt (CFG) để AI Engine v3 xem trực tiếp video tự quay, chấm góc lưng/gối/quỹ đạo tạ và chỉ từng lỗi cần sửa.'
+          : 'Gắn Gemini API Key trong Cài đặt (CFG) để AI Engine v3 xem trọn hình động tác + chữ + lời giảng trong clip TikTok/Reels/Shorts rồi so sánh thẳng với lịch tuần của bạn.',
+      pros: [
+        'Hỗ trợ nạp clip trực tiếp từ Ảnh iPhone qua Gemini Files API (không tràn RAM)',
+        'Hỗ trợ dán thẳng link YouTube Shorts (0 MB upload)',
+      ],
+      risksOrMyths: [
+        'Chưa có API Key nên kết quả trên là mẫu minh họa nút bấm 1 chạm.',
+      ],
+      fitWithUserSchedule:
+        'Sau khi gắn Gemini Key, AI sẽ đối chiếu clip với lịch T2–CN và trạng thái phục hồi cơ của bạn để cảnh báo trùng tải hoặc quá tải gân kheo/khớp.',
+      recommendedWeekday: '4',
+      recommendedAction: 'append',
+      extractedExercises: demoExercises,
+      formFixes:
+        opts.mode === 'form_check'
+          ? [
+              {
+                area: 'Góc thân & Core',
+                issue: 'Mẫu minh họa: cần gắn Gemini Key để soi khung hình thật',
+                fix: 'Quay ngang 45°–90°, đủ sáng, dài 10–20 giây để AI chấm chuẩn nhất.',
+              },
+            ]
+          : undefined,
+      learnedFact: undefined,
+      usedLiveAI: false,
+    };
+  }
+
+  const dayNames: Record<WeekdayKey, string> = {
+    '1': 'T2', '2': 'T3', '3': 'T4', '4': 'T5', '5': 'T6', '6': 'T7', '0': 'CN',
+  };
+  const compactSchedule = (['1', '2', '3', '4', '5', '6', '0'] as WeekdayKey[])
+    .map((dk) => {
+      const d = opts.workoutPlan?.schedule?.[dk];
+      return `${dayNames[dk]}(${dk}): ${d?.label ?? 'Nghỉ'} [${d?.type ?? 'rest'}] (${d?.exerciseIds?.length ?? 0} bài)`;
+    })
+    .join(' | ');
+
+  const memoryLines = opts.coachMemory?.learnedFacts?.length
+    ? opts.coachMemory.learnedFacts.slice(-6).join('; ')
+    : 'Chưa có';
+
+  const mediaResolution = resolveClipMediaResolution(detailMode, opts.mode);
+  const filePart: Record<string, unknown> =
+    opts.source.kind === 'youtube_url'
+      ? {
+          file_data: {
+            file_uri: opts.source.url,
+          },
+        }
+      : {
+          file_data: {
+            file_uri: opts.source.fileUri,
+            mime_type: opts.source.mimeType || 'video/mp4',
+          },
+        };
+
+  const modeInstruction =
+    opts.mode === 'form_check'
+      ? `CHẾ ĐỘ: CHẤM FORM CÁ NHÂN (FORM CHECK) — Đây là clip user tự quay khi tập tạ hoặc chạy bộ/bơi.
+Hãy quan sát kỹ từng khung hình động tác: trục cột sống/lưng, góc gối/hông, độ sâu (ROM), quỹ đạo thanh đòn/bước chân, tốc độ kiểm soát (tempo) và đối xứng trái-phải.
+Liệt kê cụ thể các lỗi form + cách sửa thực chiến trong "formFixes", đồng thời nhận diện bài tập đang thực hiện vào "extractedExercises".`
+      : `CHẾ ĐỘ: HỌC & PHẢN BIỆN CLIP GIÁO ÁN (TIKTOK / REELS / SHORTS) — Xem cả động tác, chữ trên màn hình và nghe lời giảng trong clip.
+Hãy:
+1. Bóc tách chính xác các bài tập / giáo án trong clip (tên tiếng Anh hoặc Việt chuẩn, nhóm cơ, dụng cụ, gợi ý sets×reps/pace, cue kỹ thuật).
+2. Kiểm định khoa học nghiêm túc: vạch rõ điểm hay đáng học VÀ điểm thổi phồng / bro-science / rủi ro chấn thương nếu có.
+3. So sánh trực tiếp với LỊCH TẬP HIỆN TẠI, TRẠNG THÁI CƠ & TRÍ NHỚ CỦA USER để kết luận bài này có hợp không và nên xếp vào thứ nào ("1".."6","0") để không bị chồng tải (VD tách chân nặng/plyo khỏi chạy Norwegian 4x4 hoặc Long Run).`;
+
+  const prompt = `Bạn là Tiến sĩ Khoa học Thể thao & AI Workout Architect trong app Vault. Trả lời 100% tiếng Việt súc tích, sắc bén, thực chiến.
+${modeInstruction}
+
+HỒ SƠ USER:
+- Trí nhớ & tiền sử: ${memoryLines}
+- Trạng thái cơ hiện tại: ${opts.muscleSummary || 'Sẵn sàng'}
+- Lịch tuần hiện tại: ${compactSchedule}
+${opts.userNote?.trim() ? `- Câu hỏi thêm của user: "${opts.userNote.trim()}"` : ''}
+
+Trả lời DUY NHẤT JSON hợp lệ, không markdown:
+{
+  "clipTitle": "Tiêu đề ngắn gọn mô tả nội dung clip",
+  "verdictScore": 1 đến 10,
+  "verdictBadge": "Nhãn ngắn IN HOA 2-4 từ (VD: RẤT ĐÁNG TẬP / CẦN ĐIỀU CHỈNH / CẨN THẬN BRO-SCIENCE / FORM TỐT)",
+  "summary": "Tóm tắt 2-3 câu về nội dung/động tác chính trong clip",
+  "pros": ["Điểm tốt 1", "Điểm tốt 2"],
+  "risksOrMyths": ["Cảnh báo/lỗi/bro-science 1 (nếu có)"],
+  "fitWithUserSchedule": "So sánh trực tiếp với lịch T2-CN & cơ hiện tại của user: nên dùng hay bỏ, tránh xếp sát ngày nào",
+  "recommendedWeekday": "1"|"2"|"3"|"4"|"5"|"6"|"0"|null,
+  "recommendedAction": "append"|"replace",
+  "extractedExercises": [
+    {
+      "name": "Tên bài tập chuẩn (EN hoặc VI phổ biến)",
+      "muscleGroup": "chest"|"back"|"legs"|"shoulders"|"arms"|"core"|"cardio"|"other",
+      "equipment": "barbell"|"dumbbell"|"machine"|"cable"|"bodyweight"|"other",
+      "setsRepsHint": "VD: 3×8-10 hoặc 4×4p 90% HR",
+      "techniqueCue": "1 câu kỹ thuật đắt giá nhất rút từ clip"
+    }
+  ],
+  "formFixes": [
+    {"area": "Vùng cơ thể (VD: Lưng dưới / Gối / Đáp chân)", "issue": "Lỗi quan sát thấy", "fix": "Cách sửa cụ thể"}
+  ],
+  "learnedFact": "1 ghi nhớ ngắn cần lưu vào trí nhớ AI Coach nếu hữu ích, ngược lại null"
+}`;
+
+  const { json, model } = await generateWithFailover(
+    key,
+    (modelId, { allowThinking }) => {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.22,
+        responseMimeType: 'application/json',
+        mediaResolution,
+      };
+      if (allowThinking) {
+        generationConfig.thinkingConfig = buildDeepThinkingConfig(modelId);
+      }
+      return {
+        contents: [
+          {
+            role: 'user',
+            parts: [filePart, { text: prompt }],
+          },
+        ],
+        generationConfig,
+      };
+    },
+    opts.mode === 'form_check' || detailMode === 'detailed',
+    false,
+    {
+      tier: opts.mode === 'form_check' || detailMode === 'detailed' ? 'deep' : 'balanced',
+      timeoutMs: 75000,
+    }
+  );
+
+  const cands = (json.candidates as Array<{ content?: { parts?: GeminiPart[] } }>) ?? [];
+  const parsed = safeParseJsonObject(extractVisibleText(cands[0]?.content?.parts ?? []));
+
+  const validDays: WeekdayKey[] = ['1', '2', '3', '4', '5', '6', '0'];
+  const rawDay = String(parsed.recommendedWeekday ?? '');
+  const recommendedWeekday = validDays.includes(rawDay as WeekdayKey)
+    ? (rawDay as WeekdayKey)
+    : undefined;
+
+  const rawExercises = Array.isArray(parsed.extractedExercises)
+    ? (parsed.extractedExercises as RawClipExerciseInput[])
+    : [];
+  const extractedExercises = normalizeClipExercises(rawExercises, opts.catalog);
+
+  const formFixes: VideoClipFormFix[] | undefined = Array.isArray(parsed.formFixes)
+    ? (parsed.formFixes as Array<Record<string, unknown>>)
+        .map((x) => ({
+          area: String(x?.area ?? '').trim(),
+          issue: String(x?.issue ?? '').trim(),
+          fix: String(x?.fix ?? '').trim(),
+        }))
+        .filter((x) => x.area && (x.issue || x.fix))
+        .slice(0, 6)
+    : undefined;
+
+  const rawScore = Number(parsed.verdictScore);
+  const verdictScore = Number.isFinite(rawScore)
+    ? Math.max(1, Math.min(10, Math.round(rawScore)))
+    : 7;
+
+  return {
+    clipTitle: String(parsed.clipTitle || opts.source.label || 'Phân tích Clip tập luyện'),
+    mode: opts.mode,
+    verdictScore,
+    verdictBadge: String(parsed.verdictBadge || (verdictScore >= 8 ? 'RẤT ĐÁNG TẬP' : 'CẦN ĐIỀU CHỈNH')),
+    summary: String(parsed.summary || 'Đã phân tích xong nội dung video.'),
+    pros: Array.isArray(parsed.pros)
+      ? (parsed.pros as unknown[]).map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
+      : [],
+    risksOrMyths: Array.isArray(parsed.risksOrMyths)
+      ? (parsed.risksOrMyths as unknown[]).map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
+      : [],
+    fitWithUserSchedule: String(
+      parsed.fitWithUserSchedule || 'Hãy kiểm tra lại mức hồi phục cơ trước khi chèn vào lịch tuần.'
+    ),
+    recommendedWeekday,
+    recommendedAction: parsed.recommendedAction === 'replace' ? 'replace' : 'append',
+    extractedExercises,
+    formFixes: formFixes && formFixes.length > 0 ? formFixes : undefined,
+    learnedFact:
+      typeof parsed.learnedFact === 'string' && parsed.learnedFact.trim().length >= 4
+        ? parsed.learnedFact.trim()
+        : undefined,
     modelUsed: model,
     usedLiveAI: true,
   };
