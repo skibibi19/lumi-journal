@@ -31,8 +31,10 @@ import {
 import {
   type ActiveTab,
   type AnimeLayoutId,
+  type BeverageType,
   type ChatMessage,
   type CustomHeroConfig,
+  type DailyHydrationMap,
   type DailyStepsMap,
   type DailyWeightMap,
   type DiaryEntry,
@@ -69,6 +71,12 @@ import {
   buildUnifiedCardioSession,
   updateAdaptiveCoachMemory,
 } from './src/lib/workoutSync';
+import {
+  applyBeverageToHydrationMap,
+  computeDailyHydrationSummary,
+  detectBeverageFromMealTitle,
+  undoLastHydrationLog,
+} from './src/lib/hydrationEngine';
 import { BootIntroOverlay } from './src/components/BootIntroOverlay';
 import type { OmniParsedItem } from './src/lib/omniParser';
 import { SPORT_META } from './src/types';
@@ -114,6 +122,7 @@ function LumiApp() {
   const [strengthSessions, setStrengthSessions] = useState<StrengthSession[]>([]);
   const [workoutPlan, setWorkoutPlan] = useState<WeeklyWorkoutPlan>(DEFAULT_WEEKLY_PLAN);
   const [weightsMap, setWeightsMap] = useState<DailyWeightMap>({});
+  const [hydrationMap, setHydrationMap] = useState<DailyHydrationMap>({});
   const [settings, setSettings] = useState<UserSettings>(DEFAULT_SETTINGS);
 
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -193,6 +202,7 @@ function LumiApp() {
         setStrengthSessions(boot.strengthSessions);
         setWorkoutPlan(boot.workoutPlan);
         setWeightsMap(boot.dailyWeights);
+        setHydrationMap(boot.hydrationMap);
         setSettings(ensuredSettings);
         setReady(true);
 
@@ -603,6 +613,14 @@ function LumiApp() {
     for (const item of items) {
       if (item.kind === 'weight') {
         await handleUpdateWeight(selectedDate, item.weightKg);
+      } else if (item.kind === 'water') {
+        await handleAddHydration(
+          selectedDate,
+          item.beverageType,
+          item.volumeMl,
+          item.label,
+          item.caffeineMg
+        );
       } else if (item.kind === 'meal') {
         const attachPhoto = !usedPhoto && photoUri ? photoUri : undefined;
         const attachB64 = attachPhoto ? photoBase64 : undefined;
@@ -626,6 +644,18 @@ function LumiApp() {
           },
           attachB64
         );
+        if (settings.autoBeverageHydration !== false) {
+          const bev = detectBeverageFromMealTitle(item.title);
+          if (bev) {
+            await handleAddHydration(
+              selectedDate,
+              bev.type,
+              bev.volumeMl,
+              item.title,
+              bev.caffeineMg
+            );
+          }
+        }
       } else if (item.kind === 'workout') {
         const attachPhoto = !usedPhoto && photoUri ? photoUri : undefined;
         const attachB64 = attachPhoto ? photoBase64 : undefined;
@@ -670,6 +700,33 @@ function LumiApp() {
     setWeightsMap(next);
     await storage.saveDailyWeights(next);
     if (userId) cloudSync.upsertDailyWeight(userId, date, weightKg).catch(() => {});
+  };
+
+  const handleAddHydration = async (
+    date: string,
+    type: BeverageType,
+    volumeMl?: number,
+    label?: string,
+    caffeineMg?: number
+  ) => {
+    setHydrationMap((prev) => {
+      const next = applyBeverageToHydrationMap(prev, date, {
+        type,
+        volumeMl,
+        label,
+        caffeineMg,
+      });
+      storage.saveHydration(next).catch(() => {});
+      return next;
+    });
+  };
+
+  const handleUndoHydration = async (date: string) => {
+    setHydrationMap((prev) => {
+      const next = undoLastHydrationLog(prev, date);
+      storage.saveHydration(next).catch(() => {});
+      return next;
+    });
   };
 
   const handleApplyAdaptiveTDEE = async (tdee: number) => {
@@ -1232,6 +1289,18 @@ function LumiApp() {
     [entries, diaries, strengthSessions, todayKey, selectedDate]
   );
 
+  const todayHydrationRatio = useMemo(
+    () =>
+      computeDailyHydrationSummary({
+        date: todayKey,
+        hydrationMap,
+        entries,
+        strengthSessions,
+        settings,
+      }).ratio,
+    [todayKey, hydrationMap, entries, strengthSessions, settings]
+  );
+
   useEffect(() => {
     if (!ready) return;
     syncStandingLocalReminders({
@@ -1240,6 +1309,8 @@ function LumiApp() {
       hasDiaryToday,
       workoutPlan,
       sideloadRefreshedAt: settings.sideloadRefreshedAt,
+      waterReminderEnabled: Boolean(settings.waterReminderEnabled),
+      hydrationRatioToday: todayHydrationRatio,
     }).catch(() => {});
   }, [
     ready,
@@ -1248,6 +1319,8 @@ function LumiApp() {
     hasDiaryToday,
     workoutPlan,
     settings.sideloadRefreshedAt,
+    settings.waterReminderEnabled,
+    todayHydrationRatio,
   ]);
 
   const homeBackdropPaused = activeTab !== 'today' || captureOpen || authOpen;
@@ -1487,8 +1560,11 @@ function LumiApp() {
             workoutPlan={workoutPlan}
             stepsMap={stepsMap}
             weightsMap={weightsMap}
+            hydrationMap={hydrationMap}
             todayPlan={todayPlan}
             settings={settings}
+            onAddHydration={handleAddHydration}
+            onUndoHydration={handleUndoHydration}
             onOpenCapture={openCapture}
             onEditEntry={openEditEntry}
             onDeleteEntry={handleDeleteEntry}
@@ -1564,6 +1640,7 @@ function LumiApp() {
             catalog={catalog}
             stepsMap={stepsMap}
             weightsMap={weightsMap}
+            hydrationMap={hydrationMap}
             strengthSessions={strengthSessions}
             settings={settings}
             userEmail={userEmail}
@@ -1646,6 +1723,8 @@ function LumiApp() {
         onSaveCombo={handleSaveCombo}
         onDeleteCombo={handleDeleteCombo}
         onSaveOmniBatch={handleSaveOmniBatch}
+        autoBeverageHydration={settings.autoBeverageHydration !== false}
+        onAddHydration={handleAddHydration}
         onClose={() => {
           setCaptureOpen(false);
           setEditingEntry(null);

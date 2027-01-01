@@ -17,8 +17,10 @@ import {
   MEAL_META,
   SPORT_META,
   type AnimeLayoutId,
+  type BeverageType,
   type BossQuest,
   type CustomHeroConfig,
+  type DailyHydrationMap,
   type DailyStepsMap,
   type DailyWeightMap,
   type DaySplitPlan,
@@ -29,6 +31,8 @@ import {
   type UserSettings,
   type WeeklyWorkoutPlan,
 } from '../types';
+import type { DailyHydrationSummary } from '../lib/hydrationEngine';
+import { HydrationStrip } from './HydrationStrip';
 import {
   formatDateKey,
   formatReadableDate,
@@ -124,6 +128,10 @@ export interface AnimeLayoutViewProps {
   workoutPlan?: WeeklyWorkoutPlan;
   stepsMap?: DailyStepsMap;
   weightsMap?: DailyWeightMap;
+  hydrationMap?: DailyHydrationMap;
+  hydrationSummary?: DailyHydrationSummary;
+  onAddHydration?: (type: BeverageType, volumeMl?: number, label?: string) => void;
+  onUndoHydration?: () => void;
   settings: UserSettings;
   eaten: number;
   burned: number;
@@ -165,6 +173,10 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
   workoutPlan,
   stepsMap = {},
   weightsMap = {},
+  hydrationMap = {},
+  hydrationSummary,
+  onAddHydration,
+  onUndoHydration,
   settings,
   eaten,
   burned,
@@ -207,10 +219,11 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
             strengthSessions,
             stepsMap,
             weightsMap,
+            hydrationMap,
             settings,
           })
         : null,
-    [selectedDate, todayKey, workoutPlan, allEntries, diaries, strengthSessions, stepsMap, weightsMap, settings]
+    [selectedDate, todayKey, workoutPlan, allEntries, diaries, strengthSessions, stepsMap, weightsMap, hydrationMap, settings]
   );
 
   const confirmDelete = (entry: LogEntry) => {
@@ -602,6 +615,17 @@ export const AnimeLayoutView: React.FC<AnimeLayoutViewProps> = ({
           <Ionicons name="add" size={20} color={pal.onPrimary} />
         </Pressable>
       </View>
+
+      {/* MP // Mana Hydration Strip (#8 Toji / #9 Jinwoo / #10 Batman) */}
+      {hydrationSummary && onAddHydration && onUndoHydration && (
+        <HydrationStrip
+          summary={hydrationSummary}
+          layoutMode={layoutMode}
+          accentOverride={pal.secondary}
+          onAddDrink={onAddHydration}
+          onUndoDrink={onUndoHydration}
+        />
+      )}
 
       {/* Full Canon Solo Leveling System Quest Board */}
       {questBoard && (

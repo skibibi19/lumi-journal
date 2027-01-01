@@ -1,5 +1,6 @@
 import type {
   BossQuest,
+  DailyHydrationMap,
   DaySplitPlan,
   DailyStepsMap,
   DailyWeightMap,
@@ -12,6 +13,7 @@ import type {
   WeeklyWorkoutPlan,
 } from '../types';
 import { isValidDateKey, shiftDateKey } from './dateUtils';
+import { computeDailyHydrationSummary } from './hydrationEngine';
 import { computeDailyTargets } from './tdee';
 
 export type SystemQuestKind = 'daily' | 'side' | 'main' | 'hidden' | 'penalty';
@@ -231,6 +233,7 @@ export function evaluateSoloQuestBoard(params: {
   strengthSessions: StrengthSession[];
   stepsMap: DailyStepsMap;
   weightsMap: DailyWeightMap;
+  hydrationMap?: DailyHydrationMap;
   settings: UserSettings;
 }): SoloQuestBoardState {
   const entries = Array.isArray(params.entries) ? params.entries : [];
@@ -402,8 +405,32 @@ export function evaluateSoloQuestBoard(params: {
     eaten >= targets.effectiveCalories * 0.82 &&
     eaten <= targets.effectiveCalories * 1.12;
   const stepsOrWeightDone = todaySteps >= stepsGoal * 0.8 || hasWeight;
+  const hydro = computeDailyHydrationSummary({
+    date: selectedDate,
+    hydrationMap: params.hydrationMap,
+    entries,
+    strengthSessions: sessions,
+    settings,
+  });
+  const hydroDone = hydro.ratio >= 0.9;
 
   const sideQuests: SystemQuestItem[] = [
+    {
+      id: `side-water-${selectedDate}`,
+      kind: 'side',
+      code: 'SIDE QUEST · MANA HYDRATION',
+      title: `Uống đủ ≥90% nước (${(hydro.effectiveGoalMl / 1000).toFixed(2)}L)`,
+      subtitle:
+        hydro.workoutBonusMl > 0
+          ? `Đã cộng +${hydro.workoutBonusMl}ml bù mồ hôi tập luyện`
+          : 'Hồi Mana & giữ hiệu suất trao đổi chất cả ngày',
+      progressText: `${(hydro.totalMl / 1000).toFixed(2)}/${(hydro.effectiveGoalMl / 1000).toFixed(2)}L`,
+      progressRatio: hydroDone ? 1 : clamp(hydro.ratio / 0.9, 0, 1),
+      completed: hydroDone,
+      xpReward: 35,
+      rewardTag: '+35 XP · +1 MP',
+      actionType: 'none',
+    },
     {
       id: `side-protein-${selectedDate}`,
       kind: 'side',

@@ -152,6 +152,8 @@ export async function syncStandingLocalReminders(opts: {
   hasDiaryToday: boolean;
   workoutPlan: WeeklyWorkoutPlan;
   sideloadRefreshedAt?: string;
+  waterReminderEnabled?: boolean;
+  hydrationRatioToday?: number;
 }): Promise<void> {
   const Notifications = await getNotificationsMod();
   if (!Notifications) return;
@@ -205,7 +207,31 @@ export async function syncStandingLocalReminders(opts: {
       });
     }
 
-    // 3. 6-Day Sideload Expiry Shield (fires 24h before 7-day Free Apple ID limit)
+    // 3. Smart Daytime Hydration Nudges (10:30, 14:00, 17:00, 19:30 — strictly before 21:00, silent when >=90%)
+    if (opts.waterReminderEnabled && (opts.hydrationRatioToday ?? 0) < 0.9) {
+      const slots = [
+        { hour: 10, minute: 30, body: 'Nạp 1 ly 250ml nước lọc để giữ đầu óc tỉnh táo nhé!' },
+        { hour: 14, minute: 0, body: 'Chiều rồi — uống thêm 250–500ml để giữ nhịp trao đổi chất.' },
+        { hour: 17, minute: 0, body: 'Bù nước trước hoặc sau buổi tập để cơ hồi nhanh hơn.' },
+        { hour: 19, minute: 30, body: 'Kiểm tra thanh nước Vault trước khi khép ngày (ngừng sau 21h để ngủ sâu).' },
+      ];
+      for (const s of slots) {
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'Vault Hydration · Nhắc uống nước',
+            body: s.body,
+            sound: false,
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DAILY,
+            hour: s.hour,
+            minute: s.minute,
+          },
+        });
+      }
+    }
+
+    // 4. 6-Day Sideload Expiry Shield (fires 24h before 7-day Free Apple ID limit)
     if (opts.sideloadRefreshedAt) {
       const startMs = new Date(opts.sideloadRefreshedAt).getTime();
       const alertAtMs = startMs + 6 * DAY_MS;

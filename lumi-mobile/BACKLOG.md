@@ -2,7 +2,7 @@
 
 > Ghi chú tích lũy lỗi và ý tưởng mới trong chu kỳ 7 ngày.
 > Chỉ bắt đầu sửa & build lại `.ipa` mới khi bạn yêu cầu kích hoạt.
-> Phiên bản hiện tại: **v3.4.0** (`Vault-v3.4.0-unsigned.ipa`, `buildNumber: 22`).
+> Phiên bản hiện tại: **v3.5.0** (`Vault-v3.5.0-unsigned.ipa`, `buildNumber: 23`).
 
 ## Lộ trình Phát triển Tối ưu 3 Chặng (Roadmap v3.1 → v3.3)
 - [x] **Phase 1 — `v3.1.0` (Tốc độ thao tác + Lõi `VaultMotion` 60/120fps + Khiên bảo vệ 7 ngày):**
@@ -78,6 +78,24 @@
 - [x] **2026-12-31 · [P1] `JRN → TẬP TẠ` (`StrengthJournalTab.tsx`) & `STAT` (`ProgressScreen.tsx`):** Đã thêm `minWidth: 0` cho toàn bộ `TextInput` hàng ngang và cố định cột `RPE` `48px` (`flexShrink: 0`), không còn tràn ngang trên `375px–430px`.
 
 ## Tính năng / Cải tiến muốn thêm
+- [x] **2027-01-01 · `Smart Hydration Pro` (Kết hợp B + C — Gọn hằng ngày, Sâu theo ngữ cảnh cho dân chạy/bơi/tạ) (`v3.5.0`):**
+  - **Mục tiêu nước ĐỘNG (`computeDailyHydration`):**
+    - Nền cá nhân hóa `35 ml / kg` từ `biometrics.weightKg` (cho phép user tự đặt mục tiêu riêng + kích cỡ cốc/bình ưa thích trong `CFG`).
+    - **Tự cộng bù mồ hôi theo buổi tập:** `+15 ml/phút` cho Cardio (Chạy/Bơi/Đạp) và `+8 ml/phút` cho Tập tạ.
+    - **Bù âm nước khi uống Bia/Rượu (`−50%` BHI):** tự cộng thêm lượng nước lọc cần bù vào mục tiêu ngày.
+  - **Đồ uống thông minh chuẩn BHI + Ngữ cảnh B+C (chỉ hiện khi cần, 0 rối mắt):**
+    - Bảng hệ số bù nước **BHI**: Nước lọc (`100%`), Điện giải/Nước dừa/Oresol (`100% + ⚡`), Sữa/Whey (`100%`), Trà/Nước ép (`90%`), Cà phê/Matcha (`80% + Caffeine mg`), Trà sữa/Nước ngọt (`70%`), Bia/Rượu (`−50%` bù nước).
+    - **Tự động nhận diện 1 chạm** khi chụp ảnh / log món trong `CaptureModal` & `⚡ Nhanh (Omni-Capture)` (hiện pill `💧 +200ml · Cà phê sữa (80%) [✓]` có thể chạm tắt nếu không muốn cộng; không tự cộng Phở/Canh tránh ảo số).
+    - **Caffeine Watch (tự ẩn khi `0mg`):** chỉ hiện chip `☕ X mg` khi có uống caffeine; nhắc nhẹ khi `> 300mg` hoặc uống sau `15:00` để bảo vệ giấc ngủ sâu hồi cơ.
+    - **Electrolyte Shield (`⚡`, tự ẩn ngày nhẹ):** chỉ sáng nhắc khi Cardio `≥ 45 phút` hoặc đốt `≥ 450 kcal`; chạm `⚡ Điện giải / Nước dừa` chuyển ngay sang `⚡ ĐÃ BÙ ĐIỆN GIẢI ✓`.
+  - **Thanh thao tác 1 giây biến hình theo 10 giao diện (`HydrationStrip` ~54px trên `LOG`):**
+    - Mặc định siêu gọn: thanh mực nước + `1.450 / 2.700 ml` + `+250` `+500` `🥤` (bung 5 đồ uống BHI tại chỗ, 0 modal rời) + `−`.
+    - Riêng `#8 Toji`, `#9 Jinwoo`, `#10 Batman`: hiển thị thành **Thanh MANA / POTION (`MP · H2O`)** + thêm **`[SIDE QUEST]` Uống đủ nước (`≥ 90%`)** thưởng XP trong `SoloQuestBoard`.
+  - **Tích hợp hệ sinh thái Vault:**
+    - `STAT → Tổng quan`: chuỗi ngày uống đủ nước & trung bình 7/14/30 ngày.
+    - `STAT → Khám phá` (`Personal Correlation Engine`): so sánh ngày uống đủ nước (`≥ 85%`) vs thiếu nước (`< 65%`) ảnh hưởng tâm trạng & hiệu suất buổi tập.
+    - **Nhắc uống nước thông minh (`Local Notifications`):** khung `09:00–21:00` mỗi `2–3h`, chỉ nhắc khi tiến độ tụt, im lặng khi đã đủ hoặc sau 21h.
+    - **Cloud Sync & Backup:** lưu `dailyWaterMap` + `dailyHydrationMeta` (caffeine/electrolyte/alcohol offset) đồng bộ Supabase & `account-backup` v3.
 - [x] **2027-01-01 · `AI Video Clip Coach` + `Form Check` (Import Clip TikTok / Reels / YouTube Shorts / Video tự quay để AI học, phản biện & nạp 1 chạm vào Kho bài + Lịch tuần) + AI Engine v3 (`v3.4.0`):**
   - **2 luồng nạp clip thực tế & bền vững nhất trên iPhone:**
     1. **Chọn Video từ Thư viện Ảnh iPhone (`expo-image-picker` `videos`):** Lưu clip từ TikTok/Reels về Photos rồi chọn trực tiếp trong `AI Coach` (`🎬 Import Clip`) → upload binary thẳng qua **Gemini Files API** (`resumable upload`, tối đa `2 GB`, không ngốn RAM base64, đọc trọn cả hình động tác + chữ trên màn hình + tiếng nói giảng giải).
@@ -215,4 +233,5 @@
 - `2026-12-31` — **v3.3.0** (Run #22, `15c0c51`, `buildNumber: 19`) — **Phase 3: Hợp nhất `Nhật ký Tập Luyện` (`🏋️ TẬP TẠ` | `🏃 CARDIO` + AI đọc ảnh đồng hồ & tự đồng bộ 2 chiều, gỡ tab `Tập` thừa ở `+`), `Trợ lý AI Lịch Tập Tự Học` (`WorkoutCoachModal` + `CoachMemory`), Hệ thống 5 loại Quest chuẩn *Solo Leveling* (`Daily` tự chấm `1000m = 1km` & ẩn ngày Rest, `Side`, `Main/Job Change`, `Hidden`, `Penalty`), tùy chỉnh `DAY X / 7..365`, đồng nhất `SwipeableRow` & Favorites cho cả 10 layout (`#1`–`#10`), `SỔ → KỶ VẬT` (`Time Capsule`, `Life Arcs`, Poster Tháng `9:16`) & tự reset 7-Day Shield khi lên Build mới (`9500/9500 PASS`)** (`Vault-v3.3.0-unsigned-ipa`, 17.7 MB).
 - `2026-12-31` — **v3.3.1** (Run #23, `b749640`, `buildNumber: 20`) — **AI Engine v2 (Smart 3-Tier Model Router hỗ trợ Gemini 3/3.1 & 2.5, tắt Thinking ẩn tăng tốc 2–3× cho tác vụ nhanh, timeout 55s & nén 65% prompt cho giáo án hybrid phức tạp, chuẩn hóa failover cho lỗi `Fetch request has been canceled` trên iOS, thanh chọn `Tự động | Siêu tốc | Chuyên sâu` trong `CFG`, gắn nhãn `✦ model` trong chat) + Fix triệt để bàn phím iOS che ô nhập trong `AI Coach` (`WorkoutCoachModal`) & `AIScreen` (`10000/10000 PASS`)** (`Vault-v3.3.1-unsigned-ipa`, 17.7 MB).
 - `2027-01-01` — **v3.3.2** (Run #25, `f99500d`, `buildNumber: 21`) — **Xem & chỉnh toàn bộ bài tập mẫu cho từng ngày T2–CN: thanh soi nhanh `T2–CN` + dải chip bài tập ngay trên `SỔ → TẬP LUYỆN`, mở rộng danh sách bài (`01, 02...`, đổi thứ tự, thêm/gỡ bài bằng bộ chọn đa bài tích hợp 0 nested Modal, chỉnh cự ly/thời gian/ghi chú cardio & kỹ thuật) trong `WeeklySplitModal`, và bảng xem trước 7 ngày T2–CN ngay trong bong bóng `AI Coach` (`10500/10500 PASS`)** (`Vault-v3.3.2-unsigned-ipa`, 17.7 MB).
-- `2027-01-01` — **v3.4.0** (Run #26, `buildNumber: 22`) — **`AI Video Clip Coach` & `Form Check` + AI Engine v3: nạp video TikTok/Reels/clip tự quay từ Photos (nén H.264 540p + upload stream binary qua `Gemini Files API` không tràn RAM + tự dọn file sau phân tích) hoặc dán thẳng link YouTube Shorts (0 MB upload), hỗ trợ chỉnh độ nét `LOW / MEDIUM` tăng tốc 2–3×, thanh tiến độ 3 bước trực tiếp, chấm điểm khoa học `/10` + đối chiếu lịch tuần & cơ thể của user + 3 nút 1 chạm (`+ Thêm vào Kho bài tập`, chọn thứ `T2–CN` nạp thẳng vào Lịch tuần, `Lưu trí nhớ Coach`) (`11000/11000 PASS`)**.
+- `2027-01-01` — **v3.4.0** (Run #26, `db3eb6a`, `buildNumber: 22`) — **`AI Video Clip Coach` & `Form Check` + AI Engine v3: nạp video TikTok/Reels/clip tự quay từ Photos (nén H.264 540p + upload stream binary qua `Gemini Files API` không tràn RAM + tự dọn file sau phân tích) hoặc dán thẳng link YouTube Shorts (0 MB upload), hỗ trợ chỉnh độ nét `LOW / MEDIUM` tăng tốc 2–3×, thanh tiến độ 3 bước trực tiếp, chấm điểm khoa học `/10` + đối chiếu lịch tuần & cơ thể của user + 3 nút 1 chạm (`+ Thêm vào Kho bài tập`, chọn thứ `T2–CN` nạp thẳng vào Lịch tuần, `Lưu trí nhớ Coach`) (`11000/11000 PASS`)** (`Vault-v3.4.0-unsigned-ipa`, 17.8 MB).
+- `2027-01-01` — **v3.5.0** (Run #27, `buildNumber: 23`) — **`Smart Hydration Pro` (Kết hợp B + C): mục tiêu nước động `35 ml/kg` + tự bù mồ hôi tập luyện (`+15 ml/p` cardio, `+8 ml/p` tạ) + bù âm nước bia/rượu (`−50%`), bảng quy đổi đồ uống chuẩn BHI tự bật pill 1 chạm trong `CaptureModal` & `⚡ Nhanh` (loại trừ Phở/Canh), thanh `HydrationStrip` siêu gọn biến hình đủ 10 layout (hóa thành `MP // MANA HYDRATION` + `[SIDE QUEST]` trên `#8`–`#10`), Caffeine Watch (tự ẩn khi `0mg`, nhắc sau `15:00` / `>300mg`), Electrolyte Shield (`⚡` ngày cardio `≥45p` hoặc đốt `≥450 kcal`), thống kê chuỗi nước & tương quan `Uống đủ nước → Tỉnh táo` trong `STAT`, nhắc uống nước thông minh `09:00–21:00` trong `CFG` (`11500/11500 PASS`)**.

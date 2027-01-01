@@ -14,7 +14,9 @@ import {
   MOOD_META,
   SPORT_META,
   type AnimeLayoutId,
+  type BeverageType,
   type CustomHeroConfig,
+  type DailyHydrationMap,
   type DailyStepsMap,
   type DailyWeightMap,
   type DaySplitPlan,
@@ -28,6 +30,7 @@ import {
 } from '../types';
 import { formatDateKey, formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
 import { computeDailyTargets } from '../lib/tdee';
+import { computeDailyHydrationSummary } from '../lib/hydrationEngine';
 import { computeWeeklyCalorieShield } from '../lib/muscleRecovery';
 import type { ReactiveAtmosphereState } from '../lib/atmosphereEngine';
 import { COLORS, DISPLAY, DISPLAY_BLACK, MONO, useTheme } from '../theme';
@@ -35,6 +38,7 @@ import { CalorieRing } from '../components/CalorieRing';
 import { EntryVisual } from '../components/EntryVisual';
 import { AltLayoutView } from '../components/LayoutHeroes';
 import { AnimeLayoutView } from '../components/AnimeLayoutView';
+import { HydrationStrip } from '../components/HydrationStrip';
 import { GlassCard } from '../components/LiquidGlass';
 import {
   AnimatedBar,
@@ -56,8 +60,11 @@ interface TodayScreenProps {
   workoutPlan?: WeeklyWorkoutPlan;
   stepsMap?: DailyStepsMap;
   weightsMap?: DailyWeightMap;
+  hydrationMap?: DailyHydrationMap;
   todayPlan?: DaySplitPlan;
   settings: UserSettings;
+  onAddHydration?: (date: string, type: BeverageType, volumeMl?: number, label?: string) => void;
+  onUndoHydration?: (date: string) => void;
   onOpenCapture: (type: EntryType) => void;
   onEditEntry: (entry: LogEntry) => void;
   onDeleteEntry: (id: string) => void;
@@ -89,8 +96,11 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
   workoutPlan,
   stepsMap = {},
   weightsMap = {},
+  hydrationMap = {},
   todayPlan,
   settings,
+  onAddHydration,
+  onUndoHydration,
   onOpenCapture,
   onEditEntry,
   onDeleteEntry,
@@ -157,6 +167,19 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
     return computeDailyTargets(settings, burned);
   }, [settings, burned, entries, selectedDate]);
 
+  const hydrationSummary = useMemo(
+    () =>
+      computeDailyHydrationSummary({
+        date: selectedDate,
+        hydrationMap,
+        entries,
+        strengthSessions,
+        settings,
+      }),
+    [selectedDate, hydrationMap, entries, strengthSessions, settings]
+  );
+  const showHydration = settings.showHydrationStrip !== false && Boolean(onAddHydration && onUndoHydration);
+
   // Layouts #8 -> #10: Live Animated Anime RPG HUDs (Jujutsu / Black Clover / Breathing Blade)
   if (layoutMode === 'jujutsu' || layoutMode === 'clover' || layoutMode === 'slayer') {
     return (
@@ -174,6 +197,7 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         workoutPlan={workoutPlan}
         stepsMap={stepsMap}
         weightsMap={weightsMap}
+        hydrationMap={hydrationMap}
         settings={settings}
         eaten={eaten}
         burned={burned}
@@ -182,6 +206,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         fat={fat}
         targets={targets}
         todayPlan={todayPlan}
+        hydrationSummary={showHydration ? hydrationSummary : undefined}
+        onAddHydration={onAddHydration ? (t, v, l) => onAddHydration(selectedDate, t, v, l) : undefined}
+        onUndoHydration={onUndoHydration ? () => onUndoHydration(selectedDate) : undefined}
         onOpenStrengthToday={onOpenStrengthToday}
         onOpenCapture={onOpenCapture}
         onEditEntry={onEditEntry}
@@ -213,6 +240,9 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
         fat={fat}
         targets={targets}
         todayPlan={todayPlan}
+        hydrationSummary={showHydration ? hydrationSummary : undefined}
+        onAddHydration={onAddHydration ? (t, v, l) => onAddHydration(selectedDate, t, v, l) : undefined}
+        onUndoHydration={onUndoHydration ? () => onUndoHydration(selectedDate) : undefined}
         onOpenStrengthToday={onOpenStrengthToday}
         onOpenCapture={onOpenCapture}
         onEditEntry={onEditEntry}
@@ -426,6 +456,16 @@ export const TodayScreen: React.FC<TodayScreenProps> = ({
           </HardwareKey>
         </View>
       </View>
+
+      {/* Smart Hydration Pro Strip (#1 Field Instrument) */}
+      {showHydration && onAddHydration && onUndoHydration && (
+        <HydrationStrip
+          summary={hydrationSummary}
+          layoutMode={layoutMode}
+          onAddDrink={(t, v, l) => onAddHydration(selectedDate, t, v, l)}
+          onUndoDrink={() => onUndoHydration(selectedDate)}
+        />
+      )}
 
       {/* Synthesizer Preset Bank — Quick-Add Favorites */}
       {favorites.length > 0 && (

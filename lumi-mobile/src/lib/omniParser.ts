@@ -1,4 +1,5 @@
 import type {
+  BeverageType,
   ExerciseDef,
   MealCategory,
   MoodType,
@@ -7,6 +8,7 @@ import type {
 import { matchLocalFood } from './vietnameseFoods';
 import { parseStrengthLocally, type ParsedStrengthExerciseItem } from './aiService';
 import { estimateCardioCalories, estimateStrengthCalories, computeExerciseVolume } from './exerciseCatalog';
+import { detectBeverageFromMealTitle } from './hydrationEngine';
 
 export interface OmniMealDraft {
   kind: 'meal';
@@ -41,11 +43,22 @@ export interface OmniDiaryDraft {
   mood: MoodType;
 }
 
+export interface OmniWaterDraft {
+  kind: 'water';
+  beverageType: BeverageType;
+  label: string;
+  volumeMl: number;
+  effectiveMl: number;
+  caffeineMg?: number;
+  hasElectrolytes?: boolean;
+}
+
 export type OmniParsedItem =
   | OmniMealDraft
   | OmniWeightDraft
   | OmniWorkoutDraft
-  | OmniDiaryDraft;
+  | OmniDiaryDraft
+  | OmniWaterDraft;
 
 export interface OmniParseResult {
   items: OmniParsedItem[];
@@ -138,6 +151,26 @@ export function parseOmniTextLocally(
         mood: detectMood(dm[1]) ?? 'calm',
       });
       continue;
+    }
+
+    // Explicit water / zero-cal hydration chunk (e.g. "uống 500ml nước", "2 ly nước", "1 bình 750ml", "uống điện giải")
+    const isZeroCalDrinkChunk =
+      /(?:nước lọc|nước suối|nước khoáng|nước ấm|\bwater\b|điện giải|oresol|revive|pocari|electrolyte)/i.test(chunk) ||
+      /(?:uống|nạp)\s+(?:\d+\s*(?:ml|lít|lit|l\b|ly|cốc|chai|bình)|nước\b)/i.test(chunk);
+    if (isZeroCalDrinkChunk) {
+      const bev = detectBeverageFromMealTitle(chunk) ?? detectBeverageFromMealTitle(`${chunk} nước lọc`);
+      if (bev && (bev.type === 'water' || bev.type === 'electrolyte')) {
+        items.push({
+          kind: 'water',
+          beverageType: bev.type,
+          label: bev.label,
+          volumeMl: bev.volumeMl,
+          effectiveMl: bev.effectiveMl,
+          caffeineMg: bev.caffeineMg > 0 ? bev.caffeineMg : undefined,
+          hasElectrolytes: bev.hasElectrolytes || undefined,
+        });
+        continue;
+      }
     }
 
     // Check if chunk is strength/cardio first (unless it clearly starts with eating verbs)

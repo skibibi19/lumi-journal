@@ -22,6 +22,7 @@ import {
   MEAL_META,
   MOOD_META,
   SPORT_META,
+  type BeverageType,
   type EntryType,
   type ExerciseDef,
   type LogEntry,
@@ -30,6 +31,7 @@ import {
   type SavedMealCombo,
   type SportType,
 } from '../types';
+import { detectBeverageFromMealTitle } from '../lib/hydrationEngine';
 import {
   estimateMealWithAI,
   estimateWorkoutWithAI,
@@ -61,6 +63,14 @@ interface CaptureModalProps {
     photoUri?: string,
     photoBase64?: string
   ) => void;
+  autoBeverageHydration?: boolean;
+  onAddHydration?: (
+    date: string,
+    type: BeverageType,
+    volumeMl?: number,
+    label?: string,
+    caffeineMg?: number
+  ) => void;
   onClose: () => void;
   onSave: (entry: LogEntry, photoBase64?: string) => void;
 }
@@ -77,6 +87,8 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   onSaveCombo,
   onDeleteCombo,
   onSaveOmniBatch,
+  autoBeverageHydration = true,
+  onAddHydration,
   onClose,
   onSave,
 }) => {
@@ -112,6 +124,16 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
   const [estimating, setEstimating] = useState(false);
   const [readingLabel, setReadingLabel] = useState(false);
   const [notice, setNotice] = useState('');
+  const [includeBeverageWater, setIncludeBeverageWater] = useState(true);
+
+  const detectedBeverage = useMemo(() => {
+    if (type !== 'meal' || editingEntry || !autoBeverageHydration) return null;
+    return detectBeverageFromMealTitle(title, portionDescription);
+  }, [type, editingEntry, autoBeverageHydration, title, portionDescription]);
+
+  useEffect(() => {
+    if (detectedBeverage) setIncludeBeverageWater(true);
+  }, [detectedBeverage?.type, detectedBeverage?.volumeMl]);
   // Omni-Capture state
   const [omniText, setOmniText] = useState('');
   const [omniItems, setOmniItems] = useState<OmniParsedItem[]>([]);
@@ -536,6 +558,15 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
       },
       photoBase64
     );
+    if (type === 'meal' && !editingEntry && detectedBeverage && includeBeverageWater && onAddHydration) {
+      onAddHydration(
+        dateKey,
+        detectedBeverage.type,
+        detectedBeverage.volumeMl,
+        cleanTitle,
+        detectedBeverage.caffeineMg
+      );
+    }
     onClose();
   };
 
@@ -746,23 +777,31 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                       const badge =
                         it.kind === 'weight'
                           ? '⚖️ CÂN SÁNG'
-                          : it.kind === 'meal'
-                            ? `${MEAL_META[it.mealCategory].icon} ${MEAL_META[it.mealCategory].short.toUpperCase()}`
-                            : it.kind === 'workout'
-                              ? `${SPORT_META[it.sport].icon} ${SPORT_META[it.sport].short}`
-                              : `${MOOD_META[it.mood].emoji} NHẬT KÝ`;
+                          : it.kind === 'water'
+                            ? '💧 NƯỚC / H2O'
+                            : it.kind === 'meal'
+                              ? `${MEAL_META[it.mealCategory].icon} ${MEAL_META[it.mealCategory].short.toUpperCase()}`
+                              : it.kind === 'workout'
+                                ? `${SPORT_META[it.sport].icon} ${SPORT_META[it.sport].short}`
+                                : `${MOOD_META[it.mood].emoji} NHẬT KÝ`;
                       const headline =
                         it.kind === 'weight'
                           ? `${it.weightKg} kg`
-                          : it.kind === 'meal'
-                            ? `${it.title} · ${it.calories} kcal`
-                            : it.kind === 'workout'
-                              ? `${it.title} · +${it.caloriesBurned} kcal`
-                              : it.noteLine;
+                          : it.kind === 'water'
+                            ? `${it.label} · +${it.effectiveMl} ml`
+                            : it.kind === 'meal'
+                              ? `${it.title} · ${it.calories} kcal`
+                              : it.kind === 'workout'
+                                ? `${it.title} · +${it.caloriesBurned} kcal`
+                                : it.noteLine;
                       const sub =
-                        it.kind === 'meal'
-                          ? `P:${it.protein}g · C:${it.carbs}g · F:${it.fat}g`
-                          : it.kind === 'workout'
+                        it.kind === 'water'
+                          ? it.hasElectrolytes
+                            ? 'Bù nước + ⚡ Điện giải'
+                            : 'Tự cộng vào thanh nước hôm nay'
+                          : it.kind === 'meal'
+                            ? `P:${it.protein}g · C:${it.carbs}g · F:${it.fat}g`
+                            : it.kind === 'workout'
                             ? [
                                 it.durationMin ? `${it.durationMin}p` : '',
                                 it.distanceKm ? `${it.distanceKm} km` : '',
@@ -1264,6 +1303,45 @@ export const CaptureModal: React.FC<CaptureModalProps> = ({
                     />
                   </View>
                 </View>
+                {detectedBeverage && (
+                  <Pressable
+                    onPress={() => {
+                      Haptics.selectionAsync();
+                      setIncludeBeverageWater((v) => !v);
+                    }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      paddingHorizontal: 11,
+                      paddingVertical: 8,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: includeBeverageWater ? '#0EA5E9' : lp.border,
+                      backgroundColor: includeBeverageWater
+                        ? 'rgba(14,165,233,0.12)'
+                        : lp.surfaceAlt,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontFamily: SANS_BOLD,
+                        fontSize: 11.5,
+                        color: includeBeverageWater ? '#0369A1' : lp.muted,
+                        flex: 1,
+                      }}
+                    >
+                      {detectedBeverage.summaryText}
+                    </Text>
+                    <Ionicons
+                      name={includeBeverageWater ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={18}
+                      color={includeBeverageWater ? '#0EA5E9' : lp.muted}
+                    />
+                  </Pressable>
+                )}
+
                 {onSaveCombo && !editingEntry && (
                   <Pressable
                     onPress={handleSaveAsCombo}

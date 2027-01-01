@@ -1,4 +1,5 @@
 import type {
+  DailyHydrationMap,
   DailyStepsMap,
   DailyWeightMap,
   DiaryEntry,
@@ -8,6 +9,7 @@ import type {
   UserSettings,
 } from '../types';
 import { isValidDateKey, shiftDateKey } from './dateUtils';
+import { computeDailyHydrationSummary } from './hydrationEngine';
 import { computeDailyTargets } from './tdee';
 
 export interface PersonalCorrelationInsight {
@@ -64,6 +66,8 @@ interface DaySnapshot {
   moodScore: number | null;
   steps: number;
   weightKg: number | null;
+  waterMl: number;
+  waterRatio: number;
 }
 
 function getHourLocal(iso?: string): number | null {
@@ -82,6 +86,7 @@ export function discoverPersonalCorrelations(params: {
   strengthSessions: StrengthSession[];
   stepsMap: DailyStepsMap;
   weightsMap: DailyWeightMap;
+  hydrationMap?: DailyHydrationMap;
   settings: UserSettings;
   todayKey: string;
   lookbackDays?: number;
@@ -146,6 +151,13 @@ export function discoverPersonalCorrelations(params: {
     const weightKg = Number.isFinite(rawW) && rawW > 20 && rawW < 300 ? rawW : null;
     const mood = diary?.mood;
     const moodScore = mood && MOOD_SCORES[mood] ? MOOD_SCORES[mood] : null;
+    const hydro = computeDailyHydrationSummary({
+      date: dKey,
+      hydrationMap: params.hydrationMap,
+      entries,
+      strengthSessions: sessions,
+      settings,
+    });
     const onTarget =
       meals.length > 0 &&
       caloriesIn >= targets.effectiveCalories * 0.8 &&
@@ -169,6 +181,8 @@ export function discoverPersonalCorrelations(params: {
       moodScore,
       steps,
       weightKg,
+      waterMl: hydro.totalMl,
+      waterRatio: hydro.ratio,
     });
   }
 
@@ -376,6 +390,41 @@ export function discoverPersonalCorrelations(params: {
         comparisonGroupCount: restMealDays.length,
         impactScore: Math.abs(pct) * 0.95,
         evidenceDates: gymMealDays
+          .slice(-4)
+          .map((d) => d.date)
+          .reverse(),
+      });
+    }
+  }
+
+  // RULE 6: Hydration (>= 85% vs < 65%) -> Daily Mood / Energy
+  const waterMoodDays = days.filter((d) => d.waterMl > 0 && d.moodScore !== null);
+  const hydratedMoodDays = waterMoodDays.filter((d) => d.waterRatio >= 0.85);
+  const dryMoodDays = waterMoodDays.filter((d) => d.waterRatio < 0.65);
+  if (
+    waterMoodDays.length >= 5 &&
+    hydratedMoodDays.length >= 2 &&
+    dryMoodDays.length >= 2
+  ) {
+    const avgHyd = avg(hydratedMoodDays.map((d) => d.moodScore!));
+    const avgDry = Math.max(0.5, avg(dryMoodDays.map((d) => d.moodScore!)));
+    const pct = Math.round(((avgHyd - avgDry) / avgDry) * 100);
+    if (Math.abs(pct) >= 8) {
+      candidates.push({
+        id: 'hydration_mood_boost',
+        category: 'mood',
+        badge: 'UỐNG ĐỦ NƯỚC → TỈNH TÁO',
+        deltaBadge: `${pct > 0 ? '+' : ''}${pct}% NĂNG LƯỢNG`,
+        title:
+          pct > 0
+            ? `Ngày uống đủ ≥85% nước có điểm tâm trạng & độ tỉnh táo cao hơn +${pct}%`
+            : `Tâm trạng chênh ${pct}% giữa ngày uống đủ nước và ngày thiếu nước`,
+        explanation: `So sánh ${hydratedMoodDays.length} ngày đủ nước (≥85%) với ${dryMoodDays.length} ngày thiếu nước (<65%) trong nhật ký viết.`,
+        sampleCount: waterMoodDays.length,
+        positiveGroupCount: hydratedMoodDays.length,
+        comparisonGroupCount: dryMoodDays.length,
+        impactScore: Math.abs(pct) * 1.15,
+        evidenceDates: hydratedMoodDays
           .slice(-4)
           .map((d) => d.date)
           .reverse(),

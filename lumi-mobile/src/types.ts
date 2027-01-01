@@ -254,6 +254,38 @@ export interface LifeArc {
 export type DailyStepsMap = Record<string, number>;
 export type DailyWeightMap = Record<string, number>;
 
+export type BeverageType =
+  | 'water'
+  | 'electrolyte'
+  | 'dairy'
+  | 'tea'
+  | 'coffee'
+  | 'sweet'
+  | 'alcohol';
+
+export interface HydrationLogEntry {
+  id: string;
+  type: BeverageType;
+  label: string;
+  volumeMl: number;
+  effectiveMl: number;
+  caffeineMg?: number;
+  hasElectrolytes?: boolean;
+  alcoholOffsetMl?: number;
+  createdAt: string;
+  hour?: number;
+}
+
+export interface DailyHydrationRecord {
+  totalMl: number;
+  caffeineMg: number;
+  hasElectrolytes: boolean;
+  alcoholOffsetMl: number;
+  logs: HydrationLogEntry[];
+}
+
+export type DailyHydrationMap = Record<string, DailyHydrationRecord>;
+
 import type { ThemeId } from './lib/themePresets';
 
 export interface SavedMealCombo {
@@ -301,6 +333,12 @@ export interface UserSettings {
   lifeArcs?: LifeArc[];
   /** v3.3.1: AI Engine v2 speed/intelligence router preference */
   aiModelProfile?: AIModelProfile;
+  /** v3.5.0: Smart Hydration Pro (B + C Hybrid) settings */
+  dailyWaterGoalMl?: number; // optional manual override; unset = auto 35ml/kg
+  showHydrationStrip?: boolean; // default true
+  autoBeverageHydration?: boolean; // default true (BHI auto-credit in CaptureModal & Omni)
+  caffeineAlertEnabled?: boolean; // default true (warns >300mg or after 15:00)
+  waterReminderEnabled?: boolean; // default false (local 09:00-21:00 smart nudges)
 }
 
 export type ActiveTab = 'today' | 'moments' | 'diary' | 'ai' | 'progress' | 'settings';

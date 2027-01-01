@@ -15,15 +15,18 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   MEAL_META,
   SPORT_META,
+  type BeverageType,
   type DaySplitPlan,
   type EntryType,
   type LayoutMode,
   type LogEntry,
 } from '../types';
 import { formatDateKey, formatFullDate, formatReadableDate, formatTime, shiftDateKey } from '../lib/dateUtils';
+import type { DailyHydrationSummary } from '../lib/hydrationEngine';
 import type { DailyTargets } from '../lib/tdee';
 import { DISPLAY, DISPLAY_BLACK, MONO, SANS, SANS_BOLD } from '../theme';
 import { EntryVisual } from './EntryVisual';
+import { HydrationStrip } from './HydrationStrip';
 import { GlassCard } from './LiquidGlass';
 import { SwipeableRow } from './SwipeableRow';
 
@@ -40,6 +43,9 @@ export interface LayoutViewProps {
   fat: number;
   targets: DailyTargets;
   todayPlan?: DaySplitPlan;
+  hydrationSummary?: DailyHydrationSummary;
+  onAddHydration?: (type: BeverageType, volumeMl?: number, label?: string) => void;
+  onUndoHydration?: () => void;
   onOpenStrengthToday: (subTab?: 'strength' | 'cardio') => void;
   onOpenCapture: (type: EntryType) => void;
   onEditEntry: (entry: LogEntry) => void;
@@ -131,6 +137,9 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
     fat,
     targets,
     todayPlan,
+    hydrationSummary,
+    onAddHydration,
+    onUndoHydration,
     onOpenStrengthToday,
     onOpenCapture,
     onEditEntry,
@@ -192,6 +201,18 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
           </Pressable>
         ))}
       </ScrollView>
+    );
+  };
+
+  const renderHydrationBar = () => {
+    if (!hydrationSummary || !onAddHydration || !onUndoHydration) return null;
+    return (
+      <HydrationStrip
+        summary={hydrationSummary}
+        layoutMode={layoutMode}
+        onAddDrink={onAddHydration}
+        onUndoDrink={onUndoHydration}
+      />
     );
   };
 
@@ -330,6 +351,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
         </GlassCard>
 
         <WorkoutBanner plan={todayPlan} onPress={() => onOpenStrengthToday()} />
+        {renderHydrationBar()}
         {renderFavoritesStrip(false)}
 
         <GlassCard variant="light" radius={26} contentStyle={{ paddingHorizontal: 12, paddingVertical: 6, gap: 4 }}>
@@ -514,6 +536,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
         </View>
 
         <WorkoutBanner plan={todayPlan} onPress={() => onOpenStrengthToday()} />
+        {renderHydrationBar()}
         {renderFavoritesStrip(false)}
 
         {/* Quick Apple Sheet List */}
@@ -646,6 +669,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
         </View>
 
         <WorkoutBanner plan={todayPlan} dark onPress={() => onOpenStrengthToday()} />
+        {renderHydrationBar()}
         {renderFavoritesStrip(true)}
 
         {/* Smoked glass strips with Swipe Left Delete / Swipe Right Favorite ★ */}
@@ -791,6 +815,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
         </GlassCard>
 
         <WorkoutBanner plan={todayPlan} dark onPress={() => onOpenStrengthToday()} />
+        {renderHydrationBar()}
         {renderFavoritesStrip(true)}
 
         {/* Darkroom Contact Log with Swipe Left Delete / Swipe Right Favorite ★ */}
@@ -877,6 +902,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
 
           {dateShiftRow(false)}
           <WorkoutBanner plan={todayPlan} onPress={() => onOpenStrengthToday()} />
+        {renderHydrationBar()}
           {renderFavoritesStrip(false)}
 
           {/* Metro route stations with Swipe Left Delete / Swipe Right Favorite ★ */}
@@ -969,6 +995,7 @@ export const AltLayoutView: React.FC<LayoutViewProps> = (props) => {
     >
       {dateShiftRow(true)}
       <WorkoutBanner plan={todayPlan} dark onPress={() => onOpenStrengthToday()} />
+        {renderHydrationBar()}
       {renderFavoritesStrip(true)}
 
       <View style={styles.rcShadow}>

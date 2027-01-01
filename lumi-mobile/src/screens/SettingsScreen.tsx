@@ -46,6 +46,9 @@ import { HardwareKey, TapeLabel } from '../components/ArtElements';
 import { Linking, Platform } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import {
+  computeBaseWaterGoalMl,
+} from '../lib/hydrationEngine';
+import {
   computeSideloadStatus,
   requestLocalNotificationPermission,
 } from '../lib/notificationGuardian';
@@ -1727,6 +1730,82 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               = {fatGoal}g
             </Text>
           </View>
+        </View>
+      </View>
+
+      {/* ============ SMART HYDRATION PRO (B + C) ============ */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Ionicons name="water-outline" size={18} color="#0EA5E9" />
+          <Text style={[styles.cardTitle, { color: c.ink }]}>
+            Smart Hydration Pro (Nước · BHI · Caffeine)
+          </Text>
+        </View>
+        <Text style={[styles.desc, { color: c.inkSecondary }]}>
+          Mục tiêu nền tự tính 35 ml/kg ({computeBaseWaterGoalMl({ ...settings, dailyWaterGoalMl: undefined }).toLocaleString('vi-VN')} ml) + tự cộng bù mồ hôi tập luyện & đồ uống chuẩn BHI.
+        </Text>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <Text style={{ fontFamily: MONO, fontSize: 10.5, color: c.inkSecondary, flex: 1 }}>
+            MỤC TIÊU NỀN TÙY CHỈNH (ML · ĐỂ TRỐNG = TỰ TÍNH)
+          </Text>
+          <TextInput
+            value={settings.dailyWaterGoalMl ? String(settings.dailyWaterGoalMl) : ''}
+            onChangeText={(raw) => {
+              const n = Number(raw.replace(/[^0-9]/g, ''));
+              onSaveSettings({
+                ...settings,
+                dailyWaterGoalMl: raw.trim() && n >= 1000 && n <= 7000 ? n : undefined,
+              });
+            }}
+            keyboardType="number-pad"
+            placeholder={String(computeBaseWaterGoalMl({ ...settings, dailyWaterGoalMl: undefined }))}
+            placeholderTextColor={c.inkTertiary}
+            style={[styles.input, inputStyle, { width: 92, textAlign: 'center', fontFamily: MONO, fontSize: 12.5 }]}
+          />
+        </View>
+
+        <View style={styles.rowBetween}>
+          <Text style={[styles.desc, { color: c.ink, flex: 1 }]}>Hiện thanh uống nước ở Trang chủ</Text>
+          <Switch
+            value={settings.showHydrationStrip !== false}
+            onValueChange={(v) => onSaveSettings({ ...settings, showHydrationStrip: v })}
+            trackColor={{ false: c.surfaceAlt, true: '#0EA5E9' }}
+          />
+        </View>
+
+        <View style={styles.rowBetween}>
+          <Text style={[styles.desc, { color: c.ink, flex: 1 }]}>Tự cộng nước từ đồ uống BHI khi log món</Text>
+          <Switch
+            value={settings.autoBeverageHydration !== false}
+            onValueChange={(v) => onSaveSettings({ ...settings, autoBeverageHydration: v })}
+            trackColor={{ false: c.surfaceAlt, true: '#0EA5E9' }}
+          />
+        </View>
+
+        <View style={styles.rowBetween}>
+          <Text style={[styles.desc, { color: c.ink, flex: 1 }]}>Cảnh báo Caffeine (&gt;300mg hoặc sau 15:00)</Text>
+          <Switch
+            value={settings.caffeineAlertEnabled !== false}
+            onValueChange={(v) => onSaveSettings({ ...settings, caffeineAlertEnabled: v })}
+            trackColor={{ false: c.surfaceAlt, true: '#D97706' }}
+          />
+        </View>
+
+        <View style={styles.rowBetween}>
+          <Text style={[styles.desc, { color: c.ink, flex: 1 }]}>Nhắc uống nước ban ngày (09:00–21:00)</Text>
+          <Switch
+            value={Boolean(settings.waterReminderEnabled)}
+            onValueChange={async (v) => {
+              if (v) await requestLocalNotificationPermission();
+              onSaveSettings({
+                ...settings,
+                waterReminderEnabled: v,
+                notificationsEnabled: v ? true : settings.notificationsEnabled,
+              });
+            }}
+            trackColor={{ false: c.surfaceAlt, true: '#0EA5E9' }}
+          />
         </View>
       </View>
 

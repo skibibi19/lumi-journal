@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import {
   SPORT_META,
+  type DailyHydrationMap,
   type DailyStepsMap,
   type DailyWeightMap,
   type DiaryEntry,
@@ -27,6 +28,7 @@ import {
   type UserSettings,
 } from '../types';
 import { formatDateKey, getDayNumber, shiftDateKey } from '../lib/dateUtils';
+import { computeHydrationStats } from '../lib/hydrationEngine';
 import { calculateTDEE, computeAdaptiveTDEE, computeDailyTargets, DEFAULT_BIOMETRICS } from '../lib/tdee';
 import { computeMuscleRecovery, computeWeeklyCalorieShield } from '../lib/muscleRecovery';
 import { discoverPersonalCorrelations } from '../lib/correlationEngine';
@@ -47,6 +49,7 @@ interface ProgressScreenProps {
   catalog?: ExerciseDef[];
   stepsMap: DailyStepsMap;
   weightsMap: DailyWeightMap;
+  hydrationMap?: DailyHydrationMap;
   strengthSessions: StrengthSession[];
   settings: UserSettings;
   userEmail: string | null;
@@ -76,6 +79,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   catalog = [],
   stepsMap,
   weightsMap,
+  hydrationMap = {},
   strengthSessions,
   settings,
   userEmail,
@@ -339,6 +343,19 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
     [entries, settings, todayKey]
   );
 
+  const hydrationStats = useMemo(
+    () =>
+      computeHydrationStats({
+        hydrationMap,
+        entries,
+        strengthSessions,
+        settings,
+        todayKey,
+        periodDays: period,
+      }),
+    [hydrationMap, entries, strengthSessions, settings, todayKey, period]
+  );
+
   const correlationReport = useMemo(
     () =>
       discoverPersonalCorrelations({
@@ -347,10 +364,11 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         strengthSessions,
         stepsMap,
         weightsMap,
+        hydrationMap,
         settings,
         todayKey,
       }),
-    [entries, diaries, strengthSessions, stepsMap, weightsMap, settings, todayKey]
+    [entries, diaries, strengthSessions, stepsMap, weightsMap, hydrationMap, settings, todayKey]
   );
 
   const handleSaveManualSteps = () => {
@@ -529,6 +547,42 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         <Text style={styles.oledHint}>
           * Ngày đạt mục tiêu = nạp trong khoảng 80%–115% (Base + Workout Burn).
         </Text>
+      </View>
+
+      {/* Hydration Pro Summary Card */}
+      <View style={[styles.card, cardStyle]}>
+        <View style={styles.rowBetween}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="water-outline" size={16} color="#0EA5E9" />
+            <Text style={[styles.cardTitle, { color: tc.ink }]}>Nước uống ({period} ngày)</Text>
+          </View>
+          <TapeLabel
+            text={`STREAK ${hydrationStats.streakDays}D`}
+            bg="#0EA5E9"
+            color="#FFFFFF"
+            style={{ borderRadius: lp.chipRadius }}
+          />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: MONO, fontSize: 9.5, color: tc.inkSecondary }}>HÔM NAY</Text>
+            <Text style={{ fontFamily: MONO, fontSize: 16, color: tc.ink, marginTop: 2 }}>
+              {hydrationStats.todaySummary.totalMl.toLocaleString('vi-VN')} ml
+            </Text>
+            <Text style={{ fontFamily: SANS, fontSize: 11, color: tc.inkSecondary }}>
+              / {hydrationStats.todaySummary.effectiveGoalMl.toLocaleString('vi-VN')} ml ({hydrationStats.todaySummary.percent}%)
+            </Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: MONO, fontSize: 9.5, color: tc.inkSecondary }}>TRUNG BÌNH</Text>
+            <Text style={{ fontFamily: MONO, fontSize: 16, color: '#0EA5E9', marginTop: 2 }}>
+              {hydrationStats.avgMl.toLocaleString('vi-VN')} ml
+            </Text>
+            <Text style={{ fontFamily: SANS, fontSize: 11, color: tc.inkSecondary }}>
+              Đạt ≥85%: {hydrationStats.daysMet}/{period} ngày
+            </Text>
+          </View>
+        </View>
       </View>
 
       {/* Interactive SVG Chart Card */}

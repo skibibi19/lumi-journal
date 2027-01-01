@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import type {
   ChatMessage,
+  DailyHydrationMap,
   DailyStepsMap,
   DailyWeightMap,
   DiaryEntry,
@@ -25,6 +26,7 @@ const KEYS = {
   strength: 'lumi_strength_sessions_v22',
   workoutPlan: 'lumi_workout_plan_v22',
   weights: 'lumi_daily_weights_v22',
+  hydration: 'vault_daily_hydration_v35',
   seeded: 'lumi_seeded_v1',
   apiKey: 'lumi_gemini_api_key',
   lastAutoBackup: 'vault_last_auto_backup_ms',
@@ -145,6 +147,7 @@ export interface BootStateSnapshot {
   strengthSessions: StrengthSession[];
   workoutPlan: WeeklyWorkoutPlan;
   dailyWeights: DailyWeightMap;
+  hydrationMap: DailyHydrationMap;
   settings: UserSettings;
 }
 
@@ -161,6 +164,7 @@ export const storage = {
       KEYS.strength,
       KEYS.workoutPlan,
       KEYS.weights,
+      KEYS.hydration,
       KEYS.settings,
     ];
     const [pairs, apiKey] = await Promise.all([
@@ -188,6 +192,7 @@ export const storage = {
           }
         : DEFAULT_WEEKLY_PLAN;
     const dailyWeights = safeParseJson<DailyWeightMap>(rawMap.get(KEYS.weights), {});
+    const hydrationMap = safeParseJson<DailyHydrationMap>(rawMap.get(KEYS.hydration), {});
     const savedSettings = safeParseJson<Partial<UserSettings>>(rawMap.get(KEYS.settings), {});
     const settings: UserSettings = {
       ...DEFAULT_SETTINGS,
@@ -207,6 +212,7 @@ export const storage = {
     memCache.set(KEYS.strength, strengthSessions);
     memCache.set(KEYS.workoutPlan, workoutPlan);
     memCache.set(KEYS.weights, dailyWeights);
+    memCache.set(KEYS.hydration, hydrationMap);
     memCache.set(KEYS.settings, savedSettings);
 
     return {
@@ -219,6 +225,7 @@ export const storage = {
       strengthSessions,
       workoutPlan,
       dailyWeights,
+      hydrationMap,
       settings,
     };
   },
@@ -268,6 +275,9 @@ export const storage = {
   getDailyWeights: () => readJson<DailyWeightMap>(KEYS.weights, {}),
   saveDailyWeights: (items: DailyWeightMap) => writeJson(KEYS.weights, items),
 
+  getHydration: () => readJson<DailyHydrationMap>(KEYS.hydration, {}),
+  saveHydration: (items: DailyHydrationMap) => writeJson(KEYS.hydration, items),
+
   getSettings: async (): Promise<UserSettings> => {
     const saved = await readJson<Partial<UserSettings>>(KEYS.settings, {});
     const apiKey = await readApiKey();
@@ -297,6 +307,7 @@ export const storage = {
       strengthSessions,
       workoutPlan,
       dailyWeights,
+      hydrationMap,
       settings,
     ] = await Promise.all([
       storage.getEntries(),
@@ -307,10 +318,11 @@ export const storage = {
       storage.getStrengthSessions(),
       storage.getWorkoutPlan(),
       storage.getDailyWeights(),
+      storage.getHydration(),
       storage.getSettings(),
     ]);
     return {
-      version: 4,
+      version: 5,
       exportedAt: new Date().toISOString(),
       entries,
       diaries,
@@ -320,6 +332,7 @@ export const storage = {
       strengthSessions,
       workoutPlan,
       dailyWeights,
+      hydrationMap,
       settings: { ...settings, geminiApiKey: '' },
     };
   },
